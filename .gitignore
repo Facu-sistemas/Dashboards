@@ -9,7 +9,8 @@ dist/
 npm-debug.log*
 
 # Local tooling / OS cruft — not project config
-.claude/
+.claude/settings.local.json
+.claude/worktrees/
 desktop.ini
 Thumbs.db
 limpio.md
