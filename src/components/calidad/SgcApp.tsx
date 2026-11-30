@@ -17,7 +17,7 @@ const VISTAS: { v: Vista; label: string }[] = [
   { v: 'colchones', label: 'Matriz colchones' },
   { v: 'hallazgos', label: 'Hallazgos de auditoría' },
   { v: 'acciones', label: 'Plan de acción' },
-  { v: 'checklists', label: 'Recall y procedimientos' },
+  { v: 'checklists', label: 'Procedimientos' },
 ];
 type EstadoGuardado = 'idle' | 'guardando' | 'ok' | 'error';
 
@@ -161,14 +161,8 @@ function SgcInner() {
       {vista === 'hallazgos' && <SgcHallazgos key={filtroH} hallazgos={datos.hallazgos} onChange={(h) => set('hallazgos', h)} filtroInicial={filtroH} />}
       {vista === 'acciones' && <SgcAcciones key={filtroA} acciones={datos.acciones} onChange={(a) => set('acciones', a)} filtroInicial={filtroA} />}
       {vista === 'checklists' && (
-        <div className="grid gap-4 xl:grid-cols-2">
-          <SgcChecklist
-            titulo="Ejercicio de trazabilidad y recall"
-            subtitulo="Lo que hay que tener listo para poder retirar un producto del mercado."
-            items={datos.recall}
-            onChange={(i) => set('recall', i)}
-            grupoNuevo=""
-          />
+        // El ejercicio de recall se sacó de la pantalla a pedido del usuario; sus datos siguen guardados en calidad_sgc.recall.
+        <div className="max-w-3xl">
           <SgcChecklist
             titulo="Procedimientos del SGC"
             subtitulo="Generales (requisitos ISO 9001) y operativos (procesos productivos)."

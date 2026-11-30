@@ -43,7 +43,6 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
   const ncSin = datos.hallazgos.filter((h) => h.estado === 'sin_tratamiento');
   const ncAbiertas = datos.hallazgos.filter((h) => h.estado !== 'finalizado').length;
   const ncCerradas = datos.hallazgos.length - ncAbiertas;
-  const recall = avanceChecklist(datos.recall);
   const proced = avanceChecklist(datos.procedimientos);
 
   const { bien, mal } = useMemo(() => {
@@ -111,11 +110,8 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
     if (vencidas) mal.push({ texto: <><b>{vencidas} acciones vencidas</b> del plan de acción</>, sem: 'rojo', ir: { vista: 'acciones', filtro: 'vencida' } });
     if (porVencer) mal.push({ texto: `${porVencer} acciones vencen esta semana`, sem: 'amarillo', ir: { vista: 'acciones', filtro: 'por_vencer' } });
     if (accFin) bien.push({ texto: `${accFin} acciones del plan finalizadas`, sem: 'verde', ir: { vista: 'acciones', filtro: 'finalizada' } });
-    if (recall !== null && recall < UMBRAL_AMARILLO)
-      mal.push({ texto: `Ejercicio de recall al ${fmtPct(recall)}: hoy no estamos listos para un retiro de producto`, sem: 'rojo', ir: { vista: 'checklists' } });
-    else if (recall !== null && recall >= UMBRAL_VERDE) bien.push({ texto: `Ejercicio de recall al ${fmtPct(recall)}`, sem: 'verde', ir: { vista: 'checklists' } });
     return { bien, mal };
-  }, [gen, col, ncSin, ncCerradas, vencidas, porVencer, accFin, recall, datos.hallazgos]);
+  }, [gen, col, ncSin, ncCerradas, vencidas, porVencer, accFin, datos.hallazgos]);
 
   const evolucion = useMemo(() => {
     const meses = [...new Set([...Object.keys(datos.general.historial), ...Object.keys(datos.colchones.historial)])].sort();
@@ -135,7 +131,7 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <Kpi label="SGC general" value={fmtPct(gen.total)} sem={semaforo(gen.total)} hint={hintAvance} sub={`${gen.conDatos} áreas`} onClick={() => ir({ vista: 'general' })} />
         <Kpi label="SGC colchones" value={fmtPct(col.total)} sem={semaforo(col.total)} hint={hintAvance} sub={`${col.conDatos} áreas`} onClick={() => ir({ vista: 'colchones' })} />
         <Kpi
@@ -154,7 +150,6 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
           sub={`${porVencer} vencen esta semana`}
           onClick={() => ir({ vista: 'acciones', filtro: 'vencida' })}
         />
-        <Kpi label="Ejercicio recall" value={fmtPct(recall)} sem={semaforo(recall)} hint="Avance de los pasos del ejercicio de trazabilidad y recall." onClick={() => ir({ vista: 'checklists' })} />
         <Kpi label="Procedimientos" value={fmtPct(proced)} sem={semaforo(proced)} hint="Avance de los procedimientos generales (ISO 9001) y operativos." onClick={() => ir({ vista: 'checklists' })} />
       </div>
 
