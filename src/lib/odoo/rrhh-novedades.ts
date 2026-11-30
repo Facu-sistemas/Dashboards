@@ -270,7 +270,8 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
     if (!a.employee_id) continue;
     const empId = a.employee_id[0];
     const dia = fechaArgentina(a.check_in);
-    if (a.check_out && a.worked_hours > JORNADA_MAXIMA_HS) {
+    // Partida: la cerró la fichada de otro día (cruza la medianoche o dura más que una jornada). En planta no hay turnos nocturnos.
+    if (a.check_out && (a.worked_hours > JORNADA_MAXIMA_HS || fechaArgentina(a.check_out) !== fechaArgentina(a.check_in))) {
       // Ese día queda como entrada sin salida; la "salida" fue en realidad la entrada del día en que se cerró.
       partidas.set(`${empId}|${dia}`, a.worked_hours);
       agregar(empId, dia, { ...a, check_out: false, worked_hours: 0 });

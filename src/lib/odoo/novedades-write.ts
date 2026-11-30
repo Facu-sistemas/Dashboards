@@ -3,7 +3,7 @@ import { ApiValidationError } from '@/lib/api-helpers';
 import { addDaysIso } from '@/lib/date';
 import { OdooError } from './types';
 import { getArgentinaTodayIso } from './oee';
-import { esFinDeSemana } from './rrhh-quincena';
+import { esFinDeSemana, fechaArgentina } from './rrhh-quincena';
 import {
   BANCO_HORAS_TIPO_ID,
   HORAS_DIA_ASIGNACION,
@@ -459,9 +459,12 @@ export async function corregirFichada(input: CorregirFichadaInput): Promise<Resu
     ['check_in', 'check_out', 'worked_hours'],
   ]);
 
-  // En "sin salida" también entra la fichada "partida": duraba más que una jornada porque la del día siguiente la cerró (ver rrhh-novedades.ts).
+  // En "sin salida" también entra la fichada "partida": la cerró la fichada de otro día (cruza la medianoche o dura más que una jornada),
+  // mismo criterio que rrhh-novedades.ts.
+  const partida = (m: { check_in: string; check_out: string | false; worked_hours: number }) =>
+    !!m.check_out && (m.worked_hours > MAX_JORNADA_FICHADA_HS || fechaArgentina(m.check_out) !== fechaArgentina(m.check_in));
   const candidatas =
-    tipo === 'sin-salida' ? marcas.filter((m) => !m.check_out || m.worked_hours > MAX_JORNADA_FICHADA_HS) : marcas.filter((m) => m.check_out && m.worked_hours < MARCA_MINIMA_HS);
+    tipo === 'sin-salida' ? marcas.filter((m) => !m.check_out || partida(m)) : marcas.filter((m) => m.check_out && m.worked_hours < MARCA_MINIMA_HS);
   if (candidatas.length === 0) {
     throw new ApiValidationError('No se encontró la fichada a corregir: puede que ya la hayan corregido. Actualizá la pantalla.');
   }
@@ -484,7 +487,7 @@ export async function corregirFichada(input: CorregirFichadaInput): Promise<Resu
     valores.check_in = entradaUtc;
     valores.in_mode = 'manual';
   }
-  const cierreOriginal = marca.check_out && marca.worked_hours > MAX_JORNADA_FICHADA_HS ? marca.check_out : null;
+  const cierreOriginal = marca.check_out && partida(marca) ? marca.check_out : null;
   // Si la salida real estaba absorbida por la fichada del día siguiente, esa fichada es la entrada de ese día: hay que dejarla
   // como entrada. Solo se puede si ese día no tiene otras fichadas (Odoo no deja solapar ni abrir dos).
   let entradaSiguiente: string | null = null;
@@ -500,6 +503,26 @@ export async function corregirFichada(input: CorregirFichadaInput): Promise<Resu
       ['id'],
     ]);
     if (otras.length === 0) entradaSiguiente = cierreOriginal;
+  }
+  // Odoo no deja dos fichadas superpuestas: si la corrección pisa otra (ej. una del día anterior que se quedó con la entrada de este
+  // día), se avisa con cuál, en vez del error genérico de Odoo.
+  const choques = await call<{ id: number; check_in: string; check_out: string | false }[]>('hr.attendance', 'search_read', [
+    [
+      ['employee_id', '=', empleadoId],
+      ['id', '!=', marca.id],
+      ['check_in', '<', salidaUtc],
+      '|',
+      ['check_out', '=', false],
+      ['check_out', '>', entradaUtc],
+    ],
+    ['check_in', 'check_out'],
+  ]);
+  if (choques.length > 0) {
+    const txt = (utc: string) => `${fechaCorta(fechaArgentina(utc))} ${new Date(Date.parse(`${utc.replace(' ', 'T')}Z`) - 3 * 3_600_000).toISOString().slice(11, 16)}`;
+    const c = choques[0]!;
+    throw new ApiValidationError(
+      `La corrección se pisa con la fichada n.º ${c.id} (${txt(c.check_in)} → ${c.check_out ? txt(c.check_out) : 'sin salida'}). Esa fichada se quedó con horas de este día: corregila primero (en Horas o en Odoo) y después volvé a intentar.`
+    );
   }
   await call<boolean>('hr.attendance', 'write', [[marca.id], valores]);
   let avisoSiguiente: string | null = null;
