@@ -38,6 +38,7 @@ import PermisosOdooTab from '@/components/test/PermisosOdooTab.astro';
 import UsoBaseDatosTab from '@/components/test/UsoBaseDatosTab.astro';
 import EspumadoTab from '@/components/test/EspumadoTab.astro';
 import ErDiagramTab from '@/components/test/ErDiagramTab.astro';
+import EncuestaIaTab from '@/components/test/EncuestaIaTab.astro';
 import LineasSillonTab from '@/components/produccion/LineasSillonTab.astro';
 import CalidadCncTab from '@/components/calidad/CalidadCncTab.astro';
 import FichajeReconocerTab from '@/components/fichaje/FichajeReconocerTab.astro';
@@ -93,6 +94,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'produccion' && tabSlug === 'optimizador-multicorte' && <MulticorteTab />}
   {area.slug === 'produccion' && tabSlug === 'optimizador-vertical' && <VerticalTab />}
   {area.slug === 'test' && tabSlug === 'diagrama-er' && <ErDiagramTab />}
+  {area.slug === 'test' && tabSlug === 'encuesta-ia' && <EncuestaIaTab />}
   {area.slug === 'produccion' && tabSlug === 'planificado-linea' && <PlanificadoLineaTab />}
   {area.slug === 'produccion' && tabSlug === 'telamax' && <TelamaxTab />}
   {area.slug === 'produccion' && tabSlug === 'lineas-sillon' && <LineasSillonTab />}

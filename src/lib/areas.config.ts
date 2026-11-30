@@ -247,6 +247,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'flujo', name: 'Flujo' },
       { slug: 'permisos-odoo', name: 'Permisos Odoo' },
       { slug: 'diagrama-er', name: 'Diagrama ER' },
+      { slug: 'encuesta-ia', name: 'Encuesta IA' },
       { slug: 'uso-base-datos', name: 'Uso de la base de datos' },
     ],
   },
