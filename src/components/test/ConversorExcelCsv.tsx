@@ -67,7 +67,7 @@ export default function ConversorExcelCsv() {
     e.target.value = '';
   };
 
-  const onDrop = (e: React.DragEvent<HTMLDivElement>) => {
+  const onDrop = (e: React.DragEvent<HTMLLabelElement>) => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
     if (file) void handleFile(file);
@@ -79,6 +79,7 @@ export default function ConversorExcelCsv() {
         <button
           type="button"
           onClick={() => setMode('xlsx-a-csv')}
+          aria-pressed={mode === 'xlsx-a-csv'}
           className={`rounded px-3 py-1.5 text-sm ${
             mode === 'xlsx-a-csv' ? 'bg-brand-500/10 text-brand-400 ring-1 ring-brand-500/30' : 'text-slate-400 hover:bg-slate-800'
           }`}
@@ -88,6 +89,7 @@ export default function ConversorExcelCsv() {
         <button
           type="button"
           onClick={() => setMode('csv-a-xlsx')}
+          aria-pressed={mode === 'csv-a-xlsx'}
           className={`rounded px-3 py-1.5 text-sm ${
             mode === 'csv-a-xlsx' ? 'bg-brand-500/10 text-brand-400 ring-1 ring-brand-500/30' : 'text-slate-400 hover:bg-slate-800'
           }`}
@@ -96,11 +98,11 @@ export default function ConversorExcelCsv() {
         </button>
       </div>
 
-      <div
+      {/* <label> en vez de <div onClick>: el input queda enfocable con Tab y Enter/Espacio abre el selector. */}
+      <label
         onDragOver={(e) => e.preventDefault()}
         onDrop={onDrop}
-        onClick={() => inputRef.current?.click()}
-        className="cursor-pointer rounded-xl border border-dashed border-slate-700 bg-slate-900/40 p-10 text-center transition hover:border-brand-500/50"
+        className="block cursor-pointer rounded-xl border border-dashed border-slate-700 bg-slate-900/40 p-10 text-center transition hover:border-brand-500/50 has-[:focus-visible]:border-brand-500 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-500/40"
       >
         <p className="text-slate-300">
           {working ? 'Convirtiendo…' : 'Arrastrá un archivo aquí o hacé click para elegirlo'}
@@ -109,8 +111,8 @@ export default function ConversorExcelCsv() {
           {mode === 'xlsx-a-csv' ? 'Acepta .xlsx / .xls — se toma la primera hoja' : 'Acepta .csv'}
         </p>
         {fileName && !error && <p className="mt-3 text-xs text-slate-400">Último archivo: {fileName}</p>}
-        <input ref={inputRef} type="file" accept={accept} className="hidden" onChange={onInputChange} />
-      </div>
+        <input ref={inputRef} type="file" accept={accept} className="sr-only" onChange={onInputChange} />
+      </label>
 
       {error && <p className="mt-3 text-sm text-red-300">{error}</p>}
     </div>

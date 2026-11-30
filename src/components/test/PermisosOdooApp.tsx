@@ -108,6 +108,7 @@ function PermisosInner() {
               key={v}
               type="button"
               onClick={() => setVista(v)}
+              aria-pressed={vista === v}
               className={`rounded px-3 py-1 ${vista === v ? 'bg-brand-500/20 text-brand-400' : 'text-slate-400 hover:text-slate-200'}`}
             >
               {v === 'matriz' ? 'Usuarios × aplicaciones' : 'Por grupo'}
@@ -118,7 +119,10 @@ function PermisosInner() {
         <label className="flex flex-col gap-1 text-sm text-slate-300">
           Buscar
           <input
-            type="text"
+            type="search"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Usuario, aplicación o nivel..."
@@ -167,13 +171,19 @@ function PermisosInner() {
             cuenta → pestaña Permisos de acceso). Los nombres están escritos igual que allá, así que podés buscarlos con Ctrl+F. Click en una cuenta
             para ver sus grupos técnicos.
           </p>
-          <section className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900">
+          <div
+            role="region"
+            aria-labelledby="permisos-caption"
+            tabIndex={0}
+            className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+          >
             <table className="w-full text-left text-sm">
+              <caption id="permisos-caption" className="sr-only">Nivel de acceso de cada usuario por aplicación de Odoo</caption>
               <thead className="bg-slate-950/60 text-xs uppercase tracking-wide text-slate-400">
                 <tr>
-                  <th className="sticky left-0 z-10 min-w-[14rem] bg-slate-950 px-4 py-3">Usuario (nombre en Odoo)</th>
+                  <th scope="col" className="sticky left-0 z-10 min-w-[14rem] bg-slate-950 px-4 py-3">Usuario (nombre en Odoo)</th>
                   {appsVisibles.map((app) => (
-                    <th key={app} className="whitespace-nowrap px-3 py-3">
+                    <th key={app} scope="col" className="whitespace-nowrap px-3 py-3">
                       {app}
                     </th>
                   ))}
@@ -190,13 +200,21 @@ function PermisosInner() {
                   return (
                     <Fragment key={u.id}>
                       <tr onClick={() => setConTecnicos(abierta ? null : u.id)} className="cursor-pointer align-top hover:bg-slate-800/40">
-                        <td className="sticky left-0 bg-slate-900 px-4 py-2.5">
-                          <p className="font-medium text-slate-100">
-                            {u.nombre}
-                            {!u.activo && <span className="ml-2 rounded bg-slate-700 px-1.5 py-0.5 text-xs text-slate-300">archivada</span>}
-                          </p>
-                          <p className="text-xs text-slate-500">{u.login}</p>
-                        </td>
+                        <th scope="row" className="sticky left-0 bg-slate-900 px-4 py-2.5 font-normal">
+                          {/* Botón real para teclado: su click sube al onClick de la fila, así el toggle vive en un solo lugar. */}
+                          <button
+                            type="button"
+                            aria-expanded={abierta}
+                            aria-controls={`tecnicos-${u.id}`}
+                            className="block w-full rounded text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                          >
+                            <span className="block font-medium text-slate-100">
+                              {u.nombre}
+                              {!u.activo && <span className="ml-2 rounded bg-slate-700 px-1.5 py-0.5 text-xs text-slate-300">archivada</span>}
+                            </span>
+                            <span className="block text-xs text-slate-500">{u.login}</span>
+                          </button>
+                        </th>
                         {appsVisibles.map((app) => (
                           <td key={app} className="px-3 py-2.5">
                             <Celda niveles={u.accesos[app]} />
@@ -204,7 +222,7 @@ function PermisosInner() {
                         ))}
                       </tr>
                       {abierta && (
-                        <tr className="bg-slate-950/40">
+                        <tr id={`tecnicos-${u.id}`} className="bg-slate-950/40">
                           <td colSpan={appsVisibles.length + 1} className="px-4 py-3">
                             <p className="mb-1.5 text-xs font-medium text-slate-400">Grupos técnicos / sin aplicación ({tecnicos.length})</p>
                             <div className="flex flex-wrap gap-1.5">
@@ -230,7 +248,7 @@ function PermisosInner() {
                 )}
               </tbody>
             </table>
-          </section>
+          </div>
         </>
       ) : (
         <section className="flex flex-col gap-2">
@@ -272,6 +290,7 @@ export default function PermisosOdooApp() {
               key={m}
               type="button"
               onClick={() => setModo(m)}
+              aria-pressed={modo === m}
               className={`rounded px-4 py-1 ${modo === m ? 'bg-brand-500/20 text-brand-400' : 'text-slate-400 hover:text-slate-200'}`}
             >
               {m === 'actual' ? 'Actual' : 'Propuesto'}

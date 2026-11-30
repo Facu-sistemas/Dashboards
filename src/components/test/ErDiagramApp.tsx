@@ -183,6 +183,7 @@ export default function ErDiagramApp() {
           <button
             type="button"
             onClick={() => setVerGrupo('todos')}
+            aria-pressed={verGrupo === 'todos'}
             className={`rounded-md px-2.5 py-1 text-xs ring-1 ring-slate-700 ${verGrupo === 'todos' ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
           >
             Todo ({TABLAS.length} tablas)
@@ -192,9 +193,10 @@ export default function ErDiagramApp() {
               key={g}
               type="button"
               onClick={() => setVerGrupo(verGrupo === g ? 'todos' : g)}
+              aria-pressed={verGrupo === g}
               className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ring-1 ring-slate-700 ${verGrupo === g ? 'bg-slate-700 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
             >
-              <span className="inline-block h-2 w-2 rounded-full" style={{ background: GRUPOS[g]!.color }} />
+              <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full" style={{ background: GRUPOS[g]!.color }} />
               {GRUPOS[g]!.nombre}
             </button>
           ))}
@@ -209,11 +211,11 @@ export default function ErDiagramApp() {
 
       <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-400">
         <span className="flex items-center gap-1.5">
-          <svg width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" className="stroke-slate-400" strokeWidth="1.5" /></svg>
+          <svg aria-hidden="true" width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" className="stroke-slate-400" strokeWidth="1.5" /></svg>
           Relación con clave foránea
         </span>
         <span className="flex items-center gap-1.5">
-          <svg width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" className="stroke-slate-400" strokeWidth="1.5" strokeDasharray="4 3" /></svg>
+          <svg aria-hidden="true" width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" className="stroke-slate-400" strokeWidth="1.5" strokeDasharray="4 3" /></svg>
           Relación lógica (la usa el código, sin FK declarada)
         </span>
         <span><b className="text-amber-400">PK</b> clave primaria</span>
@@ -228,6 +230,8 @@ export default function ErDiagramApp() {
           height={CANVAS_H * zoom}
           viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
           className="block font-sans"
+          role="group"
+          aria-label="Diagrama entidad-relación de la base de datos"
           onClick={() => setSeleccion(null)}
         >
           {grupos.filter(visibles).map((g) => {
@@ -276,10 +280,26 @@ export default function ErDiagramApp() {
               <g
                 key={t.id}
                 opacity={atenuada ? 0.25 : 1}
-                className="cursor-pointer"
+                className="cursor-pointer outline-none [&:focus-visible>rect:first-child]:stroke-brand-400 [&:focus-visible>rect:first-child]:[stroke-width:3]"
+                // SVG sin <button> nativo: role + tabIndex + Enter/Espacio para que se pueda elegir con teclado.
+                role="button"
+                tabIndex={0}
+                aria-pressed={seleccion === t.id}
+                aria-label={`Tabla ${t.id}, ${t.cols.length} columnas. Resaltar sus relaciones`}
                 onClick={(e) => {
                   e.stopPropagation();
                   setSeleccion(seleccion === t.id ? null : t.id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setSeleccion(seleccion === t.id ? null : t.id);
+                  } else if (e.key === ' ') {
+                    e.preventDefault(); // que Espacio no scrollee la página
+                  }
+                }}
+                onKeyUp={(e) => {
+                  if (e.key === ' ') setSeleccion(seleccion === t.id ? null : t.id);
                 }}
               >
                 <rect x={t.x} y={t.y} width={W} height={h} rx={6} className="fill-slate-900" stroke={color} strokeWidth={seleccion === t.id ? 2.5 : 1.2} />

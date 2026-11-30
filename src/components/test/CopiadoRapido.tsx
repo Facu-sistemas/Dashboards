@@ -63,19 +63,25 @@ export default function CopiadoRapido() {
   return (
     <div className="max-w-2xl">
       <form onSubmit={handleAgregar} className="flex flex-wrap items-center gap-3">
+        <label htmlFor="copiado-nombre" className="sr-only">Nombre del atajo (opcional)</label>
         <input
+          id="copiado-nombre"
           type="text"
           value={nombre}
           onChange={(e) => setNombre(e.target.value)}
           placeholder="Nombre (opcional)"
           className="w-40 rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-1.5 text-sm text-slate-200 focus:border-brand-500/50 focus:outline-none"
         />
+        <label htmlFor="copiado-texto" className="sr-only">Texto a copiar</label>
         <input
+          id="copiado-texto"
           type="text"
           value={texto}
           onChange={(e) => setTexto(e.target.value)}
           placeholder="Texto a copiar, ej: ?debug=1"
           spellCheck={false}
+          autoCorrect="off"
+          autoCapitalize="none"
           className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-1.5 font-mono text-sm text-slate-200 focus:border-brand-500/50 focus:outline-none"
         />
         <button

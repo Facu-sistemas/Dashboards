@@ -314,8 +314,9 @@ export default function MarkdownAPdf() {
 
   return (
     <div className="max-w-2xl">
-      <label className="mb-1 block text-sm text-slate-400">Texto en Markdown</label>
+      <label htmlFor="md-texto" className="mb-1 block text-sm text-slate-400">Texto en Markdown</label>
       <textarea
+        id="md-texto"
         value={markdown}
         onChange={(e) => setMarkdown(e.target.value)}
         rows={14}
@@ -324,9 +325,13 @@ export default function MarkdownAPdf() {
       />
 
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <label className="text-sm text-slate-400">Nombre del archivo</label>
+        <label htmlFor="md-nombre" className="text-sm text-slate-400">Nombre del archivo</label>
         <input
+          id="md-nombre"
           type="text"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           value={nombre}
           onChange={(e) => setNombre(e.target.value)}
           className="rounded-lg border border-slate-700 bg-slate-900/40 px-3 py-1.5 text-sm text-slate-200 focus:border-brand-500/50 focus:outline-none"

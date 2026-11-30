@@ -193,6 +193,7 @@ function ChoicePill({ active, tone, onClick, children }: { active: boolean; tone
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
         active ? activeClasses : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-600'
       }`}
@@ -417,8 +418,13 @@ function ProductPicker({ onSelect }: { onSelect: (p: FlujoProductOption) => void
 
   return (
     <div className="flex flex-col gap-3">
+      <label htmlFor="flujo-buscar-producto" className="sr-only">Buscar producto</label>
       <input
-        type="text"
+        id="flujo-buscar-producto"
+        type="search"
+        autoCorrect="off"
+        autoCapitalize="none"
+        spellCheck={false}
         value={input}
         onChange={(e) => setInput(e.target.value)}
         placeholder="Buscar producto (ej: Aero Rinconero)..."

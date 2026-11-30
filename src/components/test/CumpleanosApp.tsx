@@ -150,23 +150,30 @@ function CumpleanosInner() {
             </section>
           )}
 
-          <section className="overflow-hidden rounded-lg border border-slate-800 bg-slate-900">
+          {/* Región con scroll propio: en pantallas angostas la tabla se desplaza sin romper la página y se puede scrollear con teclado. */}
+          <div
+            role="region"
+            aria-labelledby="cumpleanos-caption"
+            tabIndex={0}
+            className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+          >
             <table className="w-full text-left text-sm">
+              <caption id="cumpleanos-caption" className="sr-only">Próximos cumpleaños de empleados</caption>
               <thead className="bg-slate-950/60 text-xs uppercase tracking-wide text-slate-400">
                 <tr>
-                  <th className="px-4 py-3">Empleado</th>
-                  <th className="px-4 py-3">Departamento</th>
-                  <th className="px-4 py-3">Puesto</th>
-                  <th className="px-4 py-3">Fecha</th>
-                  <th className="px-4 py-3">Edad</th>
-                  <th className="px-4 py-3">Cumple</th>
-                  <th className="px-4 py-3 text-right">Faltan</th>
+                  <th scope="col" className="px-4 py-3">Empleado</th>
+                  <th scope="col" className="px-4 py-3">Departamento</th>
+                  <th scope="col" className="px-4 py-3">Puesto</th>
+                  <th scope="col" className="px-4 py-3">Fecha</th>
+                  <th scope="col" className="px-4 py-3">Edad</th>
+                  <th scope="col" className="px-4 py-3">Cumple</th>
+                  <th scope="col" className="px-4 py-3 text-right">Faltan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800">
                 {resto.map((e) => (
                   <tr key={e.id} className="hover:bg-slate-800/40">
-                    <td className="px-4 py-2.5 font-medium text-slate-100">{e.nombre}</td>
+                    <th scope="row" className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-100">{e.nombre}</th>
                     <td className="px-4 py-2.5 text-slate-300">{e.departamento ?? '—'}</td>
                     <td className="px-4 py-2.5 text-slate-300">{e.puesto ?? '—'}</td>
                     <td className="px-4 py-2.5 text-slate-300">{formatFecha(e.proximaFecha)}</td>
@@ -184,7 +191,7 @@ function CumpleanosInner() {
                 )}
               </tbody>
             </table>
-          </section>
+          </div>
         </>
       )}
     </div>
