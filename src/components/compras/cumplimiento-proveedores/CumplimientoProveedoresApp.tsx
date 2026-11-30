@@ -1,0 +1,534 @@
+import { useId, useMemo, useState, type ReactNode } from 'react';
+import QueryProvider from '@/components/QueryProvider';
+import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import LastUpdated from '@/components/shared/LastUpdated';
+import Tip from '@/components/shared/Tip';
+import type { CumplimientoProveedoresData, LineaCumplimiento } from '@/lib/odoo/cumplimiento-proveedores';
+
+type EstadoPlazo = 'a-tiempo' | 'tarde' | 'sin-entregar' | 'en-plazo';
+type EstadoCant = 'completa' | 'faltante' | 'sobrante';
+
+interface LineaEval extends LineaCumplimiento {
+  estado: EstadoPlazo;
+  /** Días entre la fecha prometida y la 1.ª recepción (o hoy, si no llegó nada). */
+  dias: number;
+  primeraRecepcion: string | null;
+  /** Recibido neto de devoluciones (= columna "Recibido" de la OC en Odoo). */
+  neto: number;
+  pct: number;
+  cant: EstadoCant;
+}
+
+interface ResumenProveedor {
+  proveedor: string;
+  lineas: number;
+  aTiempo: number;
+  tarde: number;
+  sinEntregar: number;
+  pctATiempo: number;
+  demoraProm: number | null;
+  pctCantidad: number;
+  faltantes: number;
+  sobrantes: number;
+}
+
+const num = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
+const pctFmt = (n: number | null) => (n === null ? '—' : `${n.toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`);
+const fecha = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') : '—');
+const diasEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+const pctClass = (p: number | null) =>
+  p === null ? 'text-slate-400' : p >= 90 ? 'text-status-green' : p >= 75 ? 'text-status-yellow' : 'text-status-red';
+
+/** Tolerancia relativa para considerar "completa" una línea (redondeos de unidad). */
+const TOL_CANT = 0.001;
+const MAX_FILAS = 500;
+
+function evaluar(l: LineaCumplimiento, hoy: string, tol: number): LineaEval {
+  const primeraRecepcion = l.recepciones[0]?.fecha ?? null;
+  let estado: EstadoPlazo;
+  let dias: number;
+  if (primeraRecepcion) {
+    dias = diasEntre(l.fechaPrometida, primeraRecepcion);
+    estado = dias <= tol ? 'a-tiempo' : 'tarde';
+  } else {
+    dias = diasEntre(l.fechaPrometida, hoy);
+    estado = dias > tol ? 'sin-entregar' : 'en-plazo';
+  }
+  const neto = l.recibido - l.devuelto;
+  const pct = (neto / l.prometido) * 100;
+  const dif = neto - l.prometido;
+  const cant: EstadoCant = Math.abs(dif) <= l.prometido * TOL_CANT ? 'completa' : dif < 0 ? 'faltante' : 'sobrante';
+  return { ...l, estado, dias, primeraRecepcion, neto, pct, cant };
+}
+
+function resumir(proveedor: string, lineas: LineaEval[]): ResumenProveedor {
+  let aTiempo = 0, tarde = 0, sinEntregar = 0, demora = 0, sumPct = 0, faltantes = 0, sobrantes = 0;
+  for (const l of lineas) {
+    if (l.estado === 'a-tiempo') aTiempo++;
+    else if (l.estado === 'tarde') {
+      tarde++;
+      demora += l.dias;
+    } else sinEntregar++;
+    sumPct += Math.min(l.pct, 100);
+    if (l.cant === 'faltante') faltantes++;
+    if (l.cant === 'sobrante') sobrantes++;
+  }
+  const n = lineas.length;
+  return {
+    proveedor,
+    lineas: n,
+    aTiempo,
+    tarde,
+    sinEntregar,
+    pctATiempo: n ? (aTiempo / n) * 100 : 0,
+    demoraProm: tarde ? demora / tarde : null,
+    pctCantidad: n ? sumPct / n : 0,
+    faltantes,
+    sobrantes,
+  };
+}
+
+/* ---------- Tabla ordenable (botón dentro del th + aria-sort en el th) ---------- */
+
+interface Col<T> {
+  key: string;
+  label: string;
+  tip?: string;
+  num?: boolean;
+  value?: (r: T) => string | number | null;
+}
+
+function useOrden<T>(filas: T[], cols: Col<T>[], inicial: { key: string; dir: 'ascending' | 'descending' }) {
+  const [orden, setOrden] = useState(inicial);
+  const ordenadas = useMemo(() => {
+    const col = cols.find((c) => c.key === orden.key);
+    if (!col?.value) return filas;
+    const f = orden.dir === 'ascending' ? 1 : -1;
+    const v = col.value;
+    return [...filas].sort((a, b) => {
+      const va = v(a), vb = v(b);
+      if (va === null) return 1;
+      if (vb === null) return -1;
+      return f * (typeof va === 'number' && typeof vb === 'number' ? va - vb : collator.compare(String(va), String(vb)));
+    });
+  }, [filas, cols, orden]);
+  const ordenarPor = (key: string, num?: boolean) =>
+    setOrden((o) => (o.key === key ? { key, dir: o.dir === 'ascending' ? 'descending' : 'ascending' } : { key, dir: num ? 'descending' : 'ascending' }));
+  return { ordenadas, orden, ordenarPor };
+}
+
+function Encabezados<T>({ cols, orden, ordenarPor }: { cols: Col<T>[]; orden: { key: string; dir: string }; ordenarPor: (k: string, n?: boolean) => void }) {
+  return (
+    <tr>
+      {cols.map((c) => {
+        const activa = orden.key === c.key;
+        const label = c.tip ? (
+          <Tip text={c.tip} className="cursor-help border-b border-dotted border-slate-500">
+            {c.label}
+          </Tip>
+        ) : (
+          c.label
+        );
+        return (
+          <th
+            key={c.key}
+            scope="col"
+            aria-sort={activa ? (orden.dir as 'ascending' | 'descending') : undefined}
+            className={`whitespace-nowrap px-3 py-2 font-medium ${c.num ? 'text-right' : 'text-left'}`}
+          >
+            {c.value ? (
+              <button
+                type="button"
+                onClick={() => ordenarPor(c.key, c.num)}
+                className="inline-flex min-h-6 items-center gap-1 uppercase hover:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+              >
+                {label}
+                <span aria-hidden="true" className={activa ? 'text-slate-200' : 'text-slate-600'}>
+                  {activa ? (orden.dir === 'ascending' ? '▲' : '▼') : '↕'}
+                </span>
+              </button>
+            ) : (
+              label
+            )}
+          </th>
+        );
+      })}
+    </tr>
+  );
+}
+
+function Kpi({ label, tip, value, className }: { label: string; tip: string; value: ReactNode; className?: string }) {
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+      <Tip text={tip} className="cursor-help border-b border-dotted border-slate-600 text-xs uppercase tracking-wide text-slate-400">
+        {label}
+      </Tip>
+      <p className={`mt-1 text-2xl font-semibold tabular-nums ${className ?? 'text-slate-100'}`}>{value}</p>
+    </div>
+  );
+}
+
+const ESTADO_LABEL: Record<EstadoPlazo, string> = {
+  'a-tiempo': 'A tiempo',
+  tarde: 'Tarde',
+  'sin-entregar': 'Sin entregar',
+  'en-plazo': 'En plazo',
+};
+const ESTADO_CLS: Record<EstadoPlazo, string> = {
+  'a-tiempo': 'bg-emerald-500/15 text-status-green',
+  tarde: 'bg-amber-500/15 text-status-yellow',
+  'sin-entregar': 'bg-red-500/15 text-status-red',
+  'en-plazo': 'bg-slate-700 text-slate-300',
+};
+const CANT_LABEL: Record<EstadoCant, string> = { completa: 'Completa', faltante: 'Faltante', sobrante: 'Sobrante' };
+
+type FiltroDetalle = 'todas' | 'tarde' | 'sin-entregar' | 'faltante' | 'sobrante';
+const FILTROS: { key: FiltroDetalle; label: string }[] = [
+  { key: 'todas', label: 'Todas' },
+  { key: 'tarde', label: 'Llegaron tarde' },
+  { key: 'sin-entregar', label: 'Vencidas sin entregar' },
+  { key: 'faltante', label: 'Con faltante' },
+  { key: 'sobrante', label: 'Con sobrante' },
+];
+
+const COLS_PROV: Col<ResumenProveedor>[] = [
+  { key: 'proveedor', label: 'Proveedor', value: (r) => r.proveedor },
+  { key: 'lineas', label: 'Líneas', num: true, value: (r) => r.lineas, tip: 'Líneas de OC con fecha prometida dentro del período ya vencida (o ya recibidas). Una línea = un producto pedido en una OC.' },
+  { key: 'pctATiempo', label: '% a tiempo', num: true, value: (r) => r.pctATiempo, tip: 'Líneas cuya 1.ª recepción (remito validado en Odoo) fue el día prometido o antes, más la tolerancia elegida ÷ líneas evaluadas.\nLas vencidas sin entregar cuentan como no cumplidas.' },
+  { key: 'tarde', label: 'Tarde', num: true, value: (r) => r.tarde, tip: 'Líneas que llegaron después de la fecha prometida (+ tolerancia).' },
+  { key: 'sinEntregar', label: 'Sin entregar', num: true, value: (r) => r.sinEntregar, tip: 'Líneas con fecha prometida vencida (+ tolerancia) y ningún remito recibido todavía.' },
+  { key: 'demoraProm', label: 'Demora prom.', num: true, value: (r) => r.demoraProm, tip: 'Promedio de días de atraso de las líneas que llegaron tarde (fecha de 1.ª recepción − fecha prometida).' },
+  { key: 'pctCantidad', label: '% cantidad', num: true, value: (r) => r.pctCantidad, tip: 'Cuánto mandó contra lo que prometió: promedio por línea de (cantidad recibida por remitos ÷ cantidad de la OC), con tope 100% para que un sobrante no tape un faltante.\nLo recibido es neto de devoluciones al proveedor.' },
+  { key: 'faltantes', label: 'Con faltante', num: true, value: (r) => r.faltantes, tip: 'Líneas donde lo recibido es menor a lo pedido en la OC.' },
+  { key: 'sobrantes', label: 'Con sobrante', num: true, value: (r) => r.sobrantes, tip: 'Líneas donde lo recibido supera lo pedido en la OC.' },
+];
+
+const COLS_DET: Col<LineaEval>[] = [
+  { key: 'oc', label: 'OC', value: (r) => r.oc },
+  { key: 'proveedor', label: 'Proveedor', value: (r) => r.proveedor },
+  { key: 'producto', label: 'Producto', value: (r) => r.producto },
+  { key: 'fechaPrometida', label: 'Prometida', value: (r) => r.fechaPrometida, tip: '"Fecha prevista" de la línea de la orden de compra en Odoo.' },
+  { key: 'primeraRecepcion', label: 'Recibida', value: (r) => r.primeraRecepcion, tip: 'Fecha del primer remito de entrada (WH/IN) validado en Odoo para esta línea. Si hubo entregas parciales, se listan todas en Remitos.' },
+  { key: 'dias', label: 'Días', num: true, value: (r) => r.dias, tip: 'Días entre la fecha prometida y la 1.ª recepción (negativo = llegó antes). Si no llegó nada, días vencidos a hoy.' },
+  { key: 'prometido', label: 'Prometido', num: true, value: (r) => r.prometido, tip: 'Cantidad de la línea de la OC, en su unidad de medida.' },
+  { key: 'recibido', label: 'Mandó', num: true, value: (r) => r.neto, tip: 'Lo que entró por remitos de entrada para esta línea menos lo devuelto al proveedor, en la unidad de la OC. Es la misma cifra que la columna "Recibido" de la OC en Odoo.' },
+  { key: 'dif', label: 'Diferencia', num: true, value: (r) => r.neto - r.prometido, tip: 'Mandó − Prometido. Negativo = faltante, positivo = sobrante.' },
+  { key: 'pct', label: '%', num: true, value: (r) => r.pct, tip: 'Mandó ÷ Prometido.' },
+  { key: 'remitos', label: 'Remitos' },
+  { key: 'estado', label: 'Estado', value: (r) => r.estado },
+];
+
+/* ---------- App ---------- */
+
+function desdeMeses(meses: number): string {
+  const h = new Date();
+  return new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() - (meses - 1), 1)).toISOString().slice(0, 10);
+}
+
+function CumplimientoInner() {
+  const [meses, setMeses] = useState(6);
+  const [tol, setTol] = useState(0);
+  const [categoria, setCategoria] = useState('');
+  const [busqueda, setBusqueda] = useState('');
+  const [sel, setSel] = useState<string | null>(null);
+  const [filtro, setFiltro] = useState<FiltroDetalle>('todas');
+  const captionProv = useId();
+  const captionDet = useId();
+
+  const desde = desdeMeses(meses);
+  const query = useApiQuery<CumplimientoProveedoresData>(['cumplimiento-proveedores', desde], `/api/cumplimiento-proveedores?desde=${desde}`);
+
+  const categorias = useMemo(
+    () => [...new Set((query.data?.lineas ?? []).map((l) => l.categoria))].sort(collator.compare),
+    [query.data]
+  );
+
+  const evaluadas = useMemo(() => {
+    const d = query.data;
+    if (!d) return [];
+    const q = busqueda.trim().toLowerCase();
+    return d.lineas
+      .filter((l) => (!categoria || l.categoria === categoria) && (!q || l.proveedor.toLowerCase().includes(q)))
+      .map((l) => evaluar(l, d.hoy, tol))
+      .filter((l) => l.estado !== 'en-plazo');
+  }, [query.data, tol, categoria, busqueda]);
+
+  const total = useMemo(() => resumir('Total', evaluadas), [evaluadas]);
+
+  const proveedores = useMemo(() => {
+    const g = new Map<string, LineaEval[]>();
+    for (const l of evaluadas) {
+      const arr = g.get(l.proveedor);
+      if (arr) arr.push(l);
+      else g.set(l.proveedor, [l]);
+    }
+    return [...g].map(([p, ls]) => resumir(p, ls));
+  }, [evaluadas]);
+
+  const prov = useOrden(proveedores, COLS_PROV, { key: 'lineas', dir: 'descending' });
+
+  const detalleFiltrado = useMemo(
+    () =>
+      evaluadas.filter((l) => {
+        if (sel && l.proveedor !== sel) return false;
+        if (filtro === 'tarde' || filtro === 'sin-entregar') return l.estado === filtro;
+        if (filtro === 'faltante' || filtro === 'sobrante') return l.cant === filtro;
+        return true;
+      }),
+    [evaluadas, sel, filtro]
+  );
+  const det = useOrden(detalleFiltrado, COLS_DET, { key: 'fechaPrometida', dir: 'descending' });
+  const resumenSel = sel ? proveedores.find((p) => p.proveedor === sel) : null;
+
+  const controlCls = 'rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none';
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
+        <div className="flex flex-wrap items-end gap-5">
+          <label className="flex flex-col gap-1 text-sm text-slate-300">
+            Fecha prometida
+            <select value={meses} onChange={(e) => setMeses(Number(e.target.value))} className={controlCls}>
+              <option value={1}>Este mes</option>
+              <option value={3}>Últimos 3 meses</option>
+              <option value={6}>Últimos 6 meses</option>
+              <option value={12}>Últimos 12 meses</option>
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-300">
+            Tolerancia
+            <select value={tol} onChange={(e) => setTol(Number(e.target.value))} className={controlCls}>
+              {[0, 1, 2, 3, 5, 7].map((d) => (
+                <option key={d} value={d}>
+                  {d === 0 ? 'Sin tolerancia' : `${d} día${d > 1 ? 's' : ''}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-300">
+            Categoría de producto
+            <select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={`${controlCls} max-w-64`}>
+              <option value="">Todas</option>
+              {categorias.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-300">
+            Proveedor
+            <input
+              type="search"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar…"
+              className={`${controlCls} w-56 placeholder:text-slate-500`}
+            />
+          </label>
+        </div>
+        <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+      </div>
+
+      {query.isError && (
+        <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
+          No se pudieron cargar los datos: {(query.error as Error).message}
+        </p>
+      )}
+
+      {query.isLoading ? (
+        <div className="h-64 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
+      ) : (
+        <>
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Kpi
+              label="Entrega a tiempo"
+              tip={'Líneas de OC cuya 1.ª recepción fue el día prometido o antes (+ tolerancia) ÷ líneas evaluadas.\nFecha prometida = "Fecha prevista" de la línea de la OC. Fecha de recepción = validación del remito WH/IN en Odoo.'}
+              value={pctFmt(total.lineas ? total.pctATiempo : null)}
+              className={pctClass(total.lineas ? total.pctATiempo : null)}
+            />
+            <Kpi
+              label="Cantidad entregada"
+              tip="Promedio por línea de (cantidad recibida por remitos, neta de devoluciones ÷ cantidad de la OC), con tope 100% por línea. Las vencidas sin entregar cuentan 0%."
+              value={pctFmt(total.lineas ? total.pctCantidad : null)}
+              className={pctClass(total.lineas ? total.pctCantidad : null)}
+            />
+            <Kpi
+              label="Líneas evaluadas"
+              tip="Líneas de órdenes de compra confirmadas, con fecha prometida en el período y ya vencida (o ya recibidas). No incluye servicios ni líneas todavía en plazo."
+              value={num.format(total.lineas)}
+            />
+            <Kpi
+              label="Vencidas sin entregar"
+              tip="Líneas con fecha prometida pasada (+ tolerancia) sin ningún remito recibido."
+              value={num.format(total.sinEntregar)}
+              className={total.sinEntregar ? 'text-status-red' : 'text-slate-100'}
+            />
+          </section>
+
+          <section
+            className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900"
+            role="region"
+            aria-labelledby={captionProv}
+            tabIndex={0}
+          >
+            <table className="w-full min-w-[56rem] text-sm">
+              <caption id={captionProv} className="px-4 pt-3 text-left text-sm font-semibold text-slate-100">
+                Cumplimiento por proveedor{' '}
+                <span className="font-normal text-slate-500">— tocá un proveedor para ver sus líneas</span>
+              </caption>
+              <thead className="text-xs uppercase tracking-wide text-slate-400">
+                <Encabezados cols={COLS_PROV} orden={prov.orden} ordenarPor={prov.ordenarPor} />
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {prov.ordenadas.map((p) => {
+                  const activa = sel === p.proveedor;
+                  return (
+                    <tr key={p.proveedor} className={activa ? 'bg-brand-500/15' : 'hover:bg-slate-800/40'}>
+                      <th scope="row" className="px-3 py-2 text-left font-medium">
+                        <button
+                          type="button"
+                          aria-pressed={activa}
+                          onClick={() => setSel(activa ? null : p.proveedor)}
+                          className="text-left text-slate-100 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                        >
+                          {p.proveedor}
+                        </button>
+                      </th>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.lineas)}</td>
+                      <td className={`px-3 py-2 text-right font-semibold tabular-nums ${pctClass(p.pctATiempo)}`}>{pctFmt(p.pctATiempo)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.tarde)}</td>
+                      <td className={`px-3 py-2 text-right tabular-nums ${p.sinEntregar ? 'text-status-red' : 'text-slate-500'}`}>{num.format(p.sinEntregar)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-300">{p.demoraProm === null ? '—' : `${num.format(Math.round(p.demoraProm * 10) / 10)} d`}</td>
+                      <td className={`px-3 py-2 text-right font-semibold tabular-nums ${pctClass(p.pctCantidad)}`}>{pctFmt(p.pctCantidad)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.faltantes)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.sobrantes)}</td>
+                    </tr>
+                  );
+                })}
+                {prov.ordenadas.length === 0 && (
+                  <tr>
+                    <td colSpan={COLS_PROV.length} className="px-4 py-6 text-center text-slate-500">
+                      No hay líneas de compra vencidas en el período con estos filtros.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </section>
+
+          <section className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold text-slate-100">
+                  Detalle — {sel ?? 'todos los proveedores'}
+                </h3>
+                {sel && (
+                  <button type="button" onClick={() => setSel(null)} className="rounded px-2 py-0.5 text-xs text-slate-400 hover:bg-slate-800 hover:text-slate-100">
+                    Ver todos ✕
+                  </button>
+                )}
+                {resumenSel && (
+                  <span className="text-xs text-slate-400">
+                    {pctFmt(resumenSel.pctATiempo)} a tiempo · {pctFmt(resumenSel.pctCantidad)} de la cantidad
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Filtrar líneas">
+                {FILTROS.map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    aria-pressed={filtro === f.key}
+                    onClick={() => setFiltro(f.key)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${filtro === f.key ? 'bg-brand-500/20 text-slate-50' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'}`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="max-h-[32rem] overflow-auto" role="region" aria-labelledby={captionDet} tabIndex={0}>
+              <table className="w-full min-w-[72rem] text-sm">
+                <caption id={captionDet} className="sr-only">
+                  Líneas de orden de compra contra remitos recibidos
+                </caption>
+                <thead className="sticky top-0 z-10 bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+                  <Encabezados cols={COLS_DET} orden={det.orden} ordenarPor={det.ordenarPor} />
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {det.ordenadas.slice(0, MAX_FILAS).map((l) => {
+                    const dif = l.neto - l.prometido;
+                    return (
+                      <tr key={l.id} className="align-top hover:bg-slate-800/40">
+                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-100">{l.oc}</td>
+                        <td className="px-3 py-1.5 text-slate-300">{l.proveedor}</td>
+                        <td className="px-3 py-1.5 text-slate-300">
+                          {l.producto}
+                          <span className="block text-xs text-slate-500">{l.categoria}</span>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-300">{fecha(l.fechaPrometida)}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-300">{fecha(l.primeraRecepcion)}</td>
+                        <td className={`px-3 py-1.5 text-right tabular-nums ${l.dias > tol ? 'text-status-red' : 'text-slate-300'}`}>{num.format(l.dias)}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-slate-300">
+                          {num.format(l.prometido)} <span className="text-xs text-slate-500">{l.uom}</span>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-slate-200">
+                          {num.format(l.neto)}
+                          {l.devuelto > 0 && (
+                            <span className="block text-xs text-status-yellow">
+                              entró {num.format(l.recibido)}, devuelto {num.format(l.devuelto)}
+                            </span>
+                          )}
+                        </td>
+                        <td className={`px-3 py-1.5 text-right tabular-nums ${l.cant === 'faltante' ? 'text-status-red' : l.cant === 'sobrante' ? 'text-status-yellow' : 'text-slate-500'}`}>
+                          {l.cant === 'completa' ? '0' : `${dif > 0 ? '+' : ''}${num.format(dif)}`}
+                        </td>
+                        <td className={`px-3 py-1.5 text-right tabular-nums ${pctClass(Math.min(l.pct, 100))}`}>{pctFmt(l.pct)}</td>
+                        <td className="px-3 py-1.5 text-xs text-slate-400">
+                          {l.recepciones.length === 0
+                            ? '—'
+                            : l.recepciones.map((r, i) => (
+                                <span key={i} className="block whitespace-nowrap">
+                                  {r.remito} · {fecha(r.fecha)} · {num.format(r.cantidad)}
+                                </span>
+                              ))}
+                        </td>
+                        <td className="px-3 py-1.5">
+                          <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs ${ESTADO_CLS[l.estado]}`}>{ESTADO_LABEL[l.estado]}</span>
+                          {l.cant !== 'completa' && <span className="mt-1 block whitespace-nowrap text-xs text-slate-400">{CANT_LABEL[l.cant]}</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {det.ordenadas.length === 0 && (
+                    <tr>
+                      <td colSpan={COLS_DET.length} className="px-4 py-6 text-center text-slate-500">
+                        Ninguna línea coincide con el filtro.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {det.ordenadas.length > MAX_FILAS && (
+              <p className="text-xs text-slate-500">
+                Se muestran {MAX_FILAS} de {num.format(det.ordenadas.length)} líneas. Elegí un proveedor o un filtro para acotar.
+              </p>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function CumplimientoProveedoresApp() {
+  return (
+    <QueryProvider>
+      <CumplimientoInner />
+    </QueryProvider>
+  );
+}

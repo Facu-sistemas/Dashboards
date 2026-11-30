@@ -1,0 +1,14 @@
+---
+import CumplimientoProveedoresApp from './CumplimientoProveedoresApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Cumplimiento de proveedores</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Cada línea de orden de compra (qué y cuándo prometió el proveedor) cruzada contra los remitos de entrada recibidos en Odoo: si llegó a tiempo y cuánto mandó contra lo pedido. Pasá el mouse por los títulos para ver de dónde sale cada número. Solo lectura.
+    </p>
+  </header>
+
+  <CumplimientoProveedoresApp client:only="react" />
+</div>
