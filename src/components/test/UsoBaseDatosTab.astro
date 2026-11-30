@@ -1,0 +1,14 @@
+---
+import UsoBaseDatosApp from './UsoBaseDatosApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Uso de la base de datos</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Cuánto de la base de Supabase se usa respecto del límite del plan. Solo lectura.
+    </p>
+  </header>
+
+  <UsoBaseDatosApp client:only="react" />
+</div>
