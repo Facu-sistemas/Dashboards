@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import type { Esfuerzo, EstadoHallazgo, Hallazgo, TipoHallazgo } from './sgc-types';
-import { ESFUERZO, ESTADO_HALLAZGO, TIPO_HALLAZGO, diasEntre, fmtFecha, hoyIso, nuevoId, prioridadHallazgo } from './sgc-calc';
+import type { Eficacia, Esfuerzo, EstadoHallazgo, Hallazgo, SiNo, TipoHallazgo } from './sgc-types';
+import { EFICACIA, ESFUERZO, ESTADO_HALLAZGO, TIPO_HALLAZGO, diasEntre, fmtFecha, hoyIso, nuevoId, prioridadHallazgo } from './sgc-calc';
 import { Campo, Chip, Dot, Modal, Section, btnCls, btnPrimCls, inputCls } from './sgc-ui';
 
 const VACIO: Omit<Hallazgo, 'id'> = {
@@ -29,7 +29,9 @@ export default function SgcHallazgos({
   const [estado, setEstado] = useState<EstadoHallazgo | 'abiertos' | 'todos'>(filtroInicial);
   const [tipo, setTipo] = useState<TipoHallazgo | 'todos'>('todos');
   const [resp, setResp] = useState('todos');
+  const [origen, setOrigen] = useState('todos');
   const [buscar, setBuscar] = useState('');
+  const origenes = useMemo(() => [...new Set(hallazgos.map((h) => h.origen).filter(Boolean))].sort(), [hallazgos]);
   const [edit, setEdit] = useState<Hallazgo | null>(null);
   const hoy = hoyIso();
 
@@ -43,10 +45,12 @@ export default function SgcHallazgos({
           (estado === 'todos' || (estado === 'abiertos' ? h.estado !== 'finalizado' : h.estado === estado)) &&
           (tipo === 'todos' || h.tipo === tipo) &&
           (resp === 'todos' || h.responsable === resp) &&
-          (!q || `${h.numero} ${h.requisito} ${h.descripcion} ${h.responsable}`.toLowerCase().includes(q))
+          (origen === 'todos' || h.origen === origen) &&
+          (!q || `${h.numero} ${h.requisito} ${h.descripcion} ${h.responsable} ${h.accionInmediata ?? ''} ${h.accionCorrectiva ?? ''}`.toLowerCase().includes(q))
       )
-      .sort((a, b) => prioridadHallazgo(a) - prioridadHallazgo(b));
-  }, [hallazgos, estado, tipo, resp, buscar]);
+      // Urgencia primero; a igual urgencia, lo más reciente arriba.
+      .sort((a, b) => prioridadHallazgo(a) - prioridadHallazgo(b) || (b.fecha ?? '').localeCompare(a.fecha ?? ''));
+  }, [hallazgos, estado, tipo, resp, origen, buscar]);
 
   // Tablero por responsable: cuántos abiertos tiene cada uno.
   const porResp = useMemo(() => {
@@ -127,6 +131,12 @@ export default function SgcHallazgos({
               <option key={r} value={r}>{r}</option>
             ))}
           </select>
+          <select value={origen} onChange={(e) => setOrigen(e.target.value)} className={`${inputCls} w-auto`}>
+            <option value="todos">Todos los orígenes</option>
+            {origenes.map((o) => (
+              <option key={o} value={o}>{o}</option>
+            ))}
+          </select>
         </div>
 
         {filas.length === 0 ? (
@@ -153,6 +163,18 @@ export default function SgcHallazgos({
                         )}
                       </div>
                       <p className="mt-1 line-clamp-2 text-sm text-slate-200">{h.descripcion}</p>
+                      {(h.eficacia || h.acEstado || h.costoNoCalidad === 'si' || h.codigoAccion) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {h.eficacia && <Chip sem={EFICACIA[h.eficacia].sem} title={EFICACIA[h.eficacia].hint}>{EFICACIA[h.eficacia].label}</Chip>}
+                          {h.acEstado && (
+                            <Chip sem={h.acEstado === 'cerrada' ? 'verde' : 'amarillo'} title="Acción correctiva abierta o cerrada">
+                              AC {h.acEstado}{h.codigoAccion && h.codigoAccion !== 'n/a' ? ` · ${h.codigoAccion}` : ''}
+                            </Chip>
+                          )}
+                          {h.costoNoCalidad === 'si' && <Chip sem="rojo" title="El desvío tiene un costo de no calidad">Costo de no calidad</Chip>}
+                          {h.inversion === 'si' && <Chip sem="gris" title={h.inversionDetalle || 'Necesita inversión'}>Necesita inversión</Chip>}
+                        </div>
+                      )}
                       <p className="mt-1 text-xs text-slate-500">
                         {h.origen}
                         {h.fecha && ` · ${fmtFecha(h.fecha)}`}
@@ -194,6 +216,16 @@ export default function SgcHallazgos({
         />
       )}
     </div>
+  );
+}
+
+function SelSiNo({ v, on }: { v: SiNo | undefined; on: (v: SiNo) => void }) {
+  return (
+    <select value={v ?? ''} onChange={(e) => on(e.target.value as SiNo)} className={inputCls}>
+      <option value="">—</option>
+      <option value="si">Sí</option>
+      <option value="no">No</option>
+    </select>
   );
 }
 
@@ -285,6 +317,49 @@ function EditorHallazgo({
         </Campo>
         <Campo label="¿Necesita REP / A3? N°">
           <input value={h.rep} onChange={(e) => set('rep', e.target.value)} className={inputCls} />
+        </Campo>
+      </div>
+
+      <p className="mb-2 mt-5 text-xs font-medium uppercase tracking-wide text-slate-500">Tratamiento</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Campo label="¿Costo de no calidad?">
+          <SelSiNo v={h.costoNoCalidad} on={(v) => set('costoNoCalidad', v)} />
+        </Campo>
+        <Campo label="¿Análisis de causa?" hint="5 porqué, espina de pescado">
+          <SelSiNo v={h.analisisCausa} on={(v) => set('analisisCausa', v)} />
+        </Campo>
+        <Campo label="¿Necesita inversión?">
+          <SelSiNo v={h.inversion} on={(v) => set('inversion', v)} />
+        </Campo>
+        <Campo label="Acción inmediata (contención)" className="sm:col-span-3">
+          <textarea value={h.accionInmediata ?? ''} onChange={(e) => set('accionInmediata', e.target.value)} rows={2} className={inputCls} />
+        </Campo>
+        <Campo label="Acción correctiva (eliminar efecto y causa)" className="sm:col-span-3">
+          <textarea value={h.accionCorrectiva ?? ''} onChange={(e) => set('accionCorrectiva', e.target.value)} rows={2} className={inputCls} />
+        </Campo>
+        <Campo label="Código de acción correctiva">
+          <input value={h.codigoAccion ?? ''} onChange={(e) => set('codigoAccion', e.target.value)} className={inputCls} />
+        </Campo>
+        <Campo label="Acción correctiva">
+          <select value={h.acEstado ?? ''} onChange={(e) => set('acEstado', e.target.value as Hallazgo['acEstado'])} className={inputCls}>
+            <option value="">—</option>
+            <option value="abierta">Abierta</option>
+            <option value="cerrada">Cerrada</option>
+          </select>
+        </Campo>
+        <Campo label="Eficacia de las acciones">
+          <select value={h.eficacia ?? ''} onChange={(e) => set('eficacia', e.target.value as Eficacia)} className={inputCls}>
+            <option value="">Sin evaluar</option>
+            <option value="satisfactoria">Satisfactoria</option>
+            <option value="en_proceso">En proceso</option>
+            <option value="no_satisfactoria">No satisfactoria</option>
+          </select>
+        </Campo>
+        <Campo label="Acción preventiva" className="sm:col-span-3">
+          <textarea value={h.accionPreventiva ?? ''} onChange={(e) => set('accionPreventiva', e.target.value)} rows={2} className={inputCls} />
+        </Campo>
+        <Campo label="Tipo de inversión / observaciones" className="sm:col-span-3">
+          <textarea value={h.inversionDetalle ?? ''} onChange={(e) => set('inversionDetalle', e.target.value)} rows={2} className={inputCls} />
         </Campo>
       </div>
       <div className="mt-3">

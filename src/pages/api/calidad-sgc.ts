@@ -7,7 +7,8 @@ export const prerender = false;
 
 const txt = (max: number) => z.string().max(max);
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
-const estadoItem = z.enum(['terminado', 'en_proceso', 'pendiente', 'na', 'revisar']).nullable();
+const siNo = z.enum(['si', 'no', '']).optional();
+const estadoItem =z.enum(['terminado', 'en_proceso', 'pendiente', 'na', 'revisar']).nullable();
 
 const matriz = z.object({
   areas: z.array(z.object({ id: txt(40), nombre: txt(200), estados: z.record(txt(40), estadoItem) })).max(200),
@@ -33,6 +34,16 @@ const esquemas = {
         esfuerzo: z.enum(['ganancia_rapida', 'oportunidad', 'menor_ganancia', 'descartar']).nullable(),
         estado: z.enum(['sin_tratamiento', 'en_proceso', 'finalizado']),
         rep: txt(200),
+        costoNoCalidad: siNo,
+        analisisCausa: siNo,
+        accionInmediata: txt(4000).optional(),
+        accionCorrectiva: txt(4000).optional(),
+        codigoAccion: txt(100).optional(),
+        acEstado: z.enum(['abierta', 'cerrada', '']).optional(),
+        accionPreventiva: txt(4000).optional(),
+        inversion: siNo,
+        inversionDetalle: txt(2000).optional(),
+        eficacia: z.enum(['satisfactoria', 'no_satisfactoria', 'en_proceso', '']).optional(),
       })
     )
     .max(2000),

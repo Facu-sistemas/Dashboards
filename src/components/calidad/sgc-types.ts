@@ -82,7 +82,23 @@ export interface Hallazgo {
   estado: EstadoHallazgo;
   /** N° de REP / A3 asociado, texto libre. */
   rep: string;
+  // Tratamiento (hoja "No conformidades generales", formulario 8.7.1). Opcionales: los hallazgos viejos no los tienen.
+  costoNoCalidad?: SiNo;
+  /** ¿Necesita análisis de causa (5 porqué, espina de pescado)? */
+  analisisCausa?: SiNo;
+  accionInmediata?: string;
+  accionCorrectiva?: string;
+  codigoAccion?: string;
+  acEstado?: 'abierta' | 'cerrada' | '';
+  accionPreventiva?: string;
+  inversion?: SiNo;
+  /** Qué tipo de inversión / observaciones. */
+  inversionDetalle?: string;
+  eficacia?: Eficacia;
 }
+
+export type SiNo = 'si' | 'no' | '';
+export type Eficacia = 'satisfactoria' | 'no_satisfactoria' | 'en_proceso' | '';
 
 export type EstadoAccion = 'pendiente' | 'en_proceso' | 'finalizado';
 

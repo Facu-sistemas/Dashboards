@@ -91,6 +91,22 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
         ir: { vista: 'hallazgos', filtro: 'sin_tratamiento' },
       });
     }
+    const noEficaces = datos.hallazgos.filter((h) => h.eficacia === 'no_satisfactoria' && h.estado !== 'finalizado');
+    if (noEficaces.length)
+      mal.push({
+        texto: <><b>{noEficaces.length} {noEficaces.length === 1 ? 'no conformidad' : 'no conformidades'}</b> con acciones que no fueron eficaces</>,
+        detalle: [...new Set(noEficaces.map((h) => h.responsable))].join(', '),
+        sem: 'rojo',
+        ir: { vista: 'hallazgos', filtro: 'abiertos' },
+      });
+    const conCosto = datos.hallazgos.filter((h) => h.costoNoCalidad === 'si' && h.estado !== 'finalizado');
+    if (conCosto.length)
+      mal.push({
+        texto: <>{conCosto.length} desvíos abiertos con <b>costo de no calidad</b></>,
+        detalle: [...new Set(conCosto.map((h) => h.responsable))].join(', '),
+        sem: 'amarillo',
+        ir: { vista: 'hallazgos', filtro: 'abiertos' },
+      });
     if (ncCerradas) bien.push({ texto: `${ncCerradas} hallazgos de auditoría ya cerrados`, sem: 'verde', ir: { vista: 'hallazgos', filtro: 'finalizado' } });
     if (vencidas) mal.push({ texto: <><b>{vencidas} acciones vencidas</b> del plan de acción</>, sem: 'rojo', ir: { vista: 'acciones', filtro: 'vencida' } });
     if (porVencer) mal.push({ texto: `${porVencer} acciones vencen esta semana`, sem: 'amarillo', ir: { vista: 'acciones', filtro: 'por_vencer' } });
@@ -99,7 +115,7 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
       mal.push({ texto: `Ejercicio de recall al ${fmtPct(recall)}: hoy no estamos listos para un retiro de producto`, sem: 'rojo', ir: { vista: 'checklists' } });
     else if (recall !== null && recall >= UMBRAL_VERDE) bien.push({ texto: `Ejercicio de recall al ${fmtPct(recall)}`, sem: 'verde', ir: { vista: 'checklists' } });
     return { bien, mal };
-  }, [gen, col, ncSin, ncCerradas, vencidas, porVencer, accFin, recall]);
+  }, [gen, col, ncSin, ncCerradas, vencidas, porVencer, accFin, recall, datos.hallazgos]);
 
   const evolucion = useMemo(() => {
     const meses = [...new Set([...Object.keys(datos.general.historial), ...Object.keys(datos.colchones.historial)])].sort();

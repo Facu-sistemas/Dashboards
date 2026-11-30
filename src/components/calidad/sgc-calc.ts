@@ -160,6 +160,12 @@ export const ESFUERZO = {
   descartar: { label: 'Descartar', hint: 'Impacto bajo, esfuerzo alto: conviene evitarlas.' },
 } as const;
 
+export const EFICACIA = {
+  satisfactoria: { label: 'Eficaz', sem: 'verde' as Semaforo, hint: 'Eficacia de las acciones: satisfactoria' },
+  en_proceso: { label: 'Eficacia en evaluación', sem: 'amarillo' as Semaforo, hint: 'Todavía se está evaluando si las acciones funcionaron' },
+  no_satisfactoria: { label: 'No eficaz', sem: 'rojo' as Semaforo, hint: 'Las acciones tomadas no resolvieron el desvío' },
+};
+
 /** Prioridad para ordenar: NC abiertas sin tratamiento primero. */
 export function prioridadHallazgo(h: Hallazgo): number {
   const est = h.estado === 'sin_tratamiento' ? 0 : h.estado === 'en_proceso' ? 10 : 20;
