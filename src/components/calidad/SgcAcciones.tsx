@@ -11,10 +11,11 @@ const ESTADOS: { v: EstadoAccion; label: string }[] = [
 
 type Filtro = 'abiertas' | SituacionAccion | 'todas';
 const FILTROS: { v: Filtro; label: string; hint: string }[] = [
-  { v: 'abiertas', label: 'Abiertas', hint: 'Todo lo que no está finalizado' },
+  { v: 'abiertas', label: 'Abiertas', hint: 'Todo lo que no está finalizado, salvo las antiguas' },
   { v: 'vencida', label: 'Vencidas', hint: 'Pasó la fecha comprometida y no se finalizó' },
   { v: 'por_vencer', label: 'Vencen esta semana', hint: 'Fecha comprometida dentro de los próximos 7 días' },
   { v: 'sin_fecha', label: 'Sin fecha', hint: 'Sin fecha comprometida o recurrentes' },
+  { v: 'antigua', label: 'Antiguas', hint: 'No finalizadas con fecha comprometida antes de 2026 (minutas heredadas de la planilla). No cuentan como abiertas ni vencidas.' },
   { v: 'finalizada', label: 'Finalizadas', hint: '' },
   { v: 'todas', label: 'Todas', hint: '' },
 ];
@@ -30,18 +31,18 @@ export default function SgcAcciones({ acciones, onChange, filtroInicial }: { acc
     const c: Record<string, number> = { abiertas: 0, todas: acciones.length };
     for (const { a, s } of conSit) {
       c[s.sit] = (c[s.sit] ?? 0) + 1;
-      if (a.estado !== 'finalizado') c.abiertas!++;
+      if (a.estado !== 'finalizado' && s.sit !== 'antigua') c.abiertas!++;
     }
     return c;
   }, [conSit, acciones.length]);
 
   const filas = useMemo(() => {
     const q = buscar.trim().toLowerCase();
-    const orden: Record<SituacionAccion, number> = { vencida: 0, por_vencer: 1, en_curso: 2, sin_fecha: 3, finalizada: 4 };
+    const orden: Record<SituacionAccion, number> = { vencida: 0, por_vencer: 1, en_curso: 2, sin_fecha: 3, antigua: 4, finalizada: 5 };
     return conSit
       .filter(
         ({ a, s }) =>
-          (filtro === 'todas' || (filtro === 'abiertas' ? a.estado !== 'finalizado' : s.sit === filtro)) &&
+          (filtro === 'todas' || (filtro === 'abiertas' ? a.estado !== 'finalizado' && s.sit !== 'antigua' : s.sit === filtro)) &&
           (!q || `${a.actividad} ${a.accion} ${a.responsable} ${a.indicador}`.toLowerCase().includes(q))
       )
       .sort((x, y) => orden[x.s.sit] - orden[y.s.sit] || (x.a.fechaCompromiso ?? '9').localeCompare(y.a.fechaCompromiso ?? '9'));

@@ -126,12 +126,20 @@ export const fmtPct = (p: number | null) => (p === null ? '—' : `${Math.round(
 
 // ---------- acciones ----------
 
-export type SituacionAccion = 'finalizada' | 'vencida' | 'por_vencer' | 'en_curso' | 'sin_fecha';
+export type SituacionAccion = 'finalizada' | 'vencida' | 'por_vencer' | 'en_curso' | 'sin_fecha' | 'antigua';
+
+/**
+ * Acciones no finalizadas con fecha comprometida antes de este día: son minutas heredadas de la planilla
+ * (2024-2025) que nadie cerró. Se apartan como "antiguas" para que no inflen Abiertas ni Vencidas.
+ */
+export const CORTE_ACCIONES_ANTIGUAS = '2026-01-01';
 
 export function situacionAccion(a: Accion, hoy = hoyIso()): { sit: SituacionAccion; sem: Semaforo; texto: string } {
   if (a.estado === 'finalizado') return { sit: 'finalizada', sem: 'verde', texto: 'Finalizada' };
   if (a.fechaCompromiso) {
     const d = diasEntre(hoy, a.fechaCompromiso);
+    if (a.fechaCompromiso < CORTE_ACCIONES_ANTIGUAS)
+      return { sit: 'antigua', sem: 'gris', texto: `Antigua · vencida hace ${-d} días` };
     if (d < 0) return { sit: 'vencida', sem: 'rojo', texto: `Vencida hace ${-d} ${-d === 1 ? 'día' : 'días'}` };
     if (d <= 7) return { sit: 'por_vencer', sem: 'amarillo', texto: d === 0 ? 'Vence hoy' : `Vence en ${d} ${d === 1 ? 'día' : 'días'}` };
     return { sit: 'en_curso', sem: a.estado === 'en_proceso' ? 'amarillo' : 'gris', texto: `Faltan ${d} días` };
