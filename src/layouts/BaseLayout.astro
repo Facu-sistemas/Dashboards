@@ -1,4 +1,6 @@
 ---
+// Manrope servida desde el propio sitio (antes Google Fonts: CSS bloqueante + 2 conexiones extra a otros dominios, lo que más pesa en el celular).
+import '@fontsource-variable/manrope';
 import '@/styles/global.css';
 import ScrollToTop from '@/components/nav/ScrollToTop.astro';
 import Analytics from '@vercel/analytics/astro';
@@ -42,9 +44,6 @@ const manifest = ruta.startsWith('/fichaje')
     <!-- Instalable como app (quiosco de Fichaje, puesto de Embalaje o Frontera Living en general): se abre sin barra de direcciones ni pestañas. -->
     <link rel="manifest" href={manifest} />
     <meta name="theme-color" content="#020617" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <title>{title}</title>
     <script is:inline>
       // Blocking (not type=module, not deferred) and first in <head> on

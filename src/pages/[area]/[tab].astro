@@ -22,8 +22,7 @@ import Gs1Tab from '@/components/almacen/Gs1Tab.astro';
 import TicketsSoporteTab from '@/components/calidad/TicketsSoporteTab.astro';
 import ReparacionesColchonesTab from '@/components/calidad/ReparacionesColchonesTab.astro';
 import ColchonTab from '@/components/test/ColchonTab.astro';
-import ConversorTab from '@/components/test/ConversorTab.astro';
-import BarcodeTab from '@/components/test/BarcodeTab.astro';
+import UtilesTab from '@/components/test/UtilesTab.astro';
 import VacacionesTab from '@/components/rrhh/VacacionesTab.astro';
 import ResumenRrhhTab from '@/components/rrhh/ResumenTab.astro';
 import QuincenaTab from '@/components/rrhh/QuincenaTab.astro';
@@ -71,6 +70,10 @@ import { getArea } from '@/lib/areas.config';
 export const prerender = false;
 
 const { area: areaSlug, tab: tabSlug } = Astro.params;
+// Conversor y Barcode se juntaron en Útiles: los enlaces y marcadores viejos caen en la sección correspondiente.
+if (areaSlug === 'test' && (tabSlug === 'conversor' || tabSlug === 'barcode')) {
+  return Astro.redirect(`/test/utiles#${tabSlug}`, 301);
+}
 const area = getArea(areaSlug!);
 const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
 if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astro.locals.usuario!.areasPermitidas.includes(area.slug)) {
@@ -110,8 +113,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'gestion-calidad' && tabSlug === 'sgc-iso' && <SgcTab />}
   {area.slug === 'gerencia-general' && tabSlug === 'calidad-cnc' && <CalidadCncTab />}
   {area.slug === 'test' && tabSlug === 'colchon' && <ColchonTab />}
-  {area.slug === 'test' && tabSlug === 'conversor' && <ConversorTab />}
-  {area.slug === 'test' && tabSlug === 'barcode' && <BarcodeTab />}
+  {area.slug === 'test' && tabSlug === 'utiles' && <UtilesTab />}
   {area.slug === 'test' && tabSlug === 'cumpleanos' && <CumpleanosTab />}
   {area.slug === 'gerencia-general' && tabSlug === 'productividad' && <ProductividadTab />}
   {area.slug === 'test' && tabSlug === 'flujo' && <FlujoTab />}

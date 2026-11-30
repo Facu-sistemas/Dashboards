@@ -18,10 +18,10 @@ if (!tab) throw new Error(`Unknown tab "${tabSlug}" for area "${areaSlug}"`);
 
 <BaseLayout title={`${tab.name} · ${area.name} | Frontera Living`}>
   <div class="mx-auto max-w-7xl px-4 py-8">
-    <!-- Cabecera sticky y translúcida: breadcrumb + título + pestañas acompañan al scrollear. -->
+    <!-- Cabecera sticky y translúcida: breadcrumb + título + pestañas acompañan al scrollear. En el celular va casi opaca y sin blur (el blur se recalcula en cada frame del scroll y traba en equipos modestos). -->
     <div
       id="area-sticky"
-      class="group sticky top-0 z-30 -mx-4 bg-slate-950/70 px-4 pt-3 backdrop-blur-md transition-[padding] duration-500 ease-out data-[compact=true]:pt-1"
+      class="group sticky top-0 z-30 -mx-4 bg-slate-950/95 px-4 pt-3 sm:bg-slate-950/70 sm:backdrop-blur-md transition-[padding] duration-500 ease-out data-[compact=true]:pt-1"
     >
       <!-- Al scrollear, breadcrumb y título colapsan (grid 1fr→0fr) y el nombre del área reaparece chico a la derecha de las pestañas. -->
       <div class="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-500 ease-out group-data-[compact=true]:grid-rows-[0fr] group-data-[compact=true]:opacity-0">

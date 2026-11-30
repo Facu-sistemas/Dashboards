@@ -241,8 +241,7 @@ export const AREAS: AreaConfig[] = [
     accent: 'purple',
     icon: ICONS.flask,
     tabs: [
-      { slug: 'conversor', name: 'Conversor' },
-      { slug: 'barcode', name: 'Barcode' },
+      { slug: 'utiles', name: 'Útiles' },
       { slug: 'colchon', name: 'Colchón' },
       { slug: 'cumpleanos', name: 'Cumpleaños' },
       { slug: 'flujo', name: 'Flujo' },

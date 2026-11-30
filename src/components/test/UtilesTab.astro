@@ -1,0 +1,45 @@
+---
+// Útiles: herramientas sueltas que corren en el navegador (antes repartidas en las pestañas Conversor y Barcode).
+import ConversorExcelCsv from './ConversorExcelCsv';
+import MarkdownAPdf from './MarkdownAPdf';
+import CopiadoRapido from './CopiadoRapido';
+import QrLogin from './QrLogin';
+import BarcodeCode128 from './BarcodeCode128';
+import QrGenerador from './QrGenerador';
+
+const secciones = [
+  { id: 'conversor', titulo: 'Conversor Excel / CSV', texto: 'Convertí archivos entre Excel y CSV. Todo se procesa en tu navegador, no se sube nada a ningún servidor.' },
+  { id: 'copiado', titulo: 'Copiado rápido', texto: 'Guardá los pedacitos de texto que usás siempre y copialos al portapapeles con un clic.' },
+  { id: 'markdown', titulo: 'Markdown a PDF', texto: 'Pegá texto en Markdown y descargalo como PDF, listo para compartir.' },
+  { id: 'barcode', titulo: 'Code-128 a código de barras', texto: 'Escribí un texto y generá su código de barras Code-128. Todo se procesa en tu navegador.' },
+  { id: 'qr', titulo: 'Código QR', texto: 'Escribí un texto o enlace y generá su código QR. Todo se procesa en tu navegador.' },
+  { id: 'qr-login', titulo: 'QR al inicio de sesión', texto: 'Escanealo con el celular para abrir la pantalla de inicio de sesión de esta página.' },
+];
+---
+
+<div>
+  <!-- Índice para saltar directo a cada herramienta. -->
+  <nav aria-label="Herramientas" class="mb-8 flex flex-wrap gap-2">
+    {secciones.map((s) => (
+      <a href={`#${s.id}`} class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-300 transition-colors hover:border-brand-500 hover:text-brand-400">
+        {s.titulo}
+      </a>
+    ))}
+  </nav>
+
+  {secciones.map((s, i) => (
+    <section id={s.id} class="scroll-mt-32">
+      {i > 0 && <hr class="my-8 border-slate-800" />}
+      <header class="mb-6">
+        <h2 class="text-lg font-semibold text-slate-100">{s.titulo}</h2>
+        <p class="mt-1 text-sm text-slate-400">{s.texto}</p>
+      </header>
+      {s.id === 'conversor' && <ConversorExcelCsv client:only="react" />}
+      {s.id === 'copiado' && <CopiadoRapido client:only="react" />}
+      {s.id === 'markdown' && <MarkdownAPdf client:only="react" />}
+      {s.id === 'barcode' && <BarcodeCode128 client:only="react" />}
+      {s.id === 'qr' && <QrGenerador client:only="react" />}
+      {s.id === 'qr-login' && <QrLogin client:only="react" />}
+    </section>
+  ))}
+</div>

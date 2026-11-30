@@ -169,6 +169,19 @@ html[data-tab-nav='interno'] .tab-link-enter {
 html[data-tab-nav='interno'] .tab-enter {
   animation: tab-fade 250ms ease-out both;
 }
+/* Celular: el contenido entra sólo deslizándose, sin arrancar invisible. Chrome no cuenta como pintado (LCP) un elemento con opacity 0,
+   así que el fade demoraba la métrica de carga ~600 ms en cada tab; en el celular eso se nota más (Speed Insights mobile). */
+@keyframes tab-in-slide {
+  from {
+    transform: translateY(-14px);
+  }
+}
+@media (max-width: 639px) {
+  .tab-enter,
+  html[data-tab-nav='interno'] .tab-enter {
+    animation: tab-in-slide 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   html[data-tab-nav='interno'] .tab-enter,
   .tab-enter,
