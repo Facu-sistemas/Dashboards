@@ -14,6 +14,10 @@ interface LineaEval extends LineaCumplimiento {
   dias: number;
   primeraRecepcion: string | null;
   ultimaRecepcion: string | null;
+  /** Días que el proveedor dijo que iba a tardar: pedido → fecha prometida. */
+  plazoPrometido: number | null;
+  /** Días que tardó en llegar: pedido → 1.ª recepción. */
+  plazoReal: number | null;
   /** Recibido neto de devoluciones (= columna "Recibido" de la OC en Odoo). */
   neto: number;
   pct: number;
@@ -28,6 +32,8 @@ interface ResumenProveedor {
   sinEntregar: number;
   pctATiempo: number;
   demoraProm: number | null;
+  plazoPrometidoProm: number | null;
+  plazoRealProm: number | null;
   pctCantidad: number;
   faltantes: number;
   sobrantes: number;
@@ -35,11 +41,21 @@ interface ResumenProveedor {
 
 const num = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
 const pctFmt = (n: number | null) => (n === null ? '—' : `${n.toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`);
+const diasFmt = (n: number | null) => (n === null ? '—' : `${num.format(Math.round(n * 10) / 10)} d`);
 const fecha = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') : '—');
 const diasEntre = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 const pctClass = (p: number | null) =>
   p === null ? 'text-slate-400' : p >= 90 ? 'text-status-green' : p >= 75 ? 'text-status-yellow' : 'text-status-red';
+
+const plural = (n: number, palabra: string) => `${num.format(n)} ${palabra}${Math.abs(n) === 1 ? '' : 's'}`;
+
+/** "5 días antes", "a tiempo", "1 día tarde", "vencida hace 3 días". */
+function resultado(l: { estado: string; dias: number }): string {
+  if (l.estado === 'sin-entregar') return `vencida hace ${plural(l.dias, 'día')}`;
+  if (l.dias === 0) return 'el día justo';
+  return l.dias < 0 ? `${plural(-l.dias, 'día')} antes` : `${plural(l.dias, 'día')} tarde`;
+}
 
 /** Tolerancia relativa para considerar "completa" una línea (redondeos de unidad). */
 const TOL_CANT = 0.001;
@@ -61,12 +77,23 @@ function evaluar(l: LineaCumplimiento, hoy: string, tol: number): LineaEval {
   const pct = (neto / l.prometido) * 100;
   const dif = neto - l.prometido;
   const cant: EstadoCant = Math.abs(dif) <= l.prometido * TOL_CANT ? 'completa' : dif < 0 ? 'faltante' : 'sobrante';
-  return { ...l, estado, dias, primeraRecepcion, ultimaRecepcion, neto, pct, cant };
+  const plazoPrometido = l.fechaPedido ? diasEntre(l.fechaPedido, l.fechaPrometida) : null;
+  const plazoReal = l.fechaPedido && primeraRecepcion ? diasEntre(l.fechaPedido, primeraRecepcion) : null;
+  return { ...l, estado, dias, primeraRecepcion, ultimaRecepcion, plazoPrometido, plazoReal, neto, pct, cant };
 }
 
 function resumir(proveedor: string, lineas: LineaEval[]): ResumenProveedor {
   let aTiempo = 0, tarde = 0, sinEntregar = 0, demora = 0, sumPct = 0, faltantes = 0, sobrantes = 0;
+  let sumPlazoProm = 0, nPlazoProm = 0, sumPlazoReal = 0, nPlazoReal = 0;
   for (const l of lineas) {
+    if (l.plazoPrometido !== null) {
+      sumPlazoProm += l.plazoPrometido;
+      nPlazoProm++;
+    }
+    if (l.plazoReal !== null) {
+      sumPlazoReal += l.plazoReal;
+      nPlazoReal++;
+    }
     if (l.estado === 'a-tiempo') aTiempo++;
     else if (l.estado === 'tarde') {
       tarde++;
@@ -85,6 +112,8 @@ function resumir(proveedor: string, lineas: LineaEval[]): ResumenProveedor {
     sinEntregar,
     pctATiempo: n ? (aTiempo / n) * 100 : 0,
     demoraProm: tarde ? demora / tarde : null,
+    plazoPrometidoProm: nPlazoProm ? sumPlazoProm / nPlazoProm : null,
+    plazoRealProm: nPlazoReal ? sumPlazoReal / nPlazoReal : null,
     pctCantidad: n ? sumPct / n : 0,
     faltantes,
     sobrantes,
@@ -200,6 +229,8 @@ const COLS_PROV: Col<ResumenProveedor>[] = [
   { key: 'pctATiempo', label: '% a tiempo', num: true, value: (r) => r.pctATiempo, tip: 'Líneas cuya 1.ª recepción (remito validado en Odoo) fue el día prometido o antes, más la tolerancia elegida ÷ líneas evaluadas.\nLas vencidas sin entregar cuentan como no cumplidas.' },
   { key: 'tarde', label: 'Tarde', num: true, value: (r) => r.tarde, tip: 'Líneas que llegaron después de la fecha prometida (+ tolerancia).' },
   { key: 'sinEntregar', label: 'Sin entregar', num: true, value: (r) => r.sinEntregar, tip: 'Líneas con fecha prometida vencida (+ tolerancia) y ningún remito recibido todavía.' },
+  { key: 'plazoPrometidoProm', label: 'Dijo que tardaba', num: true, value: (r) => r.plazoPrometidoProm, tip: 'Promedio de días entre que se confirmó la OC y la fecha prometida de entrega.' },
+  { key: 'plazoRealProm', label: 'Tardó', num: true, value: (r) => r.plazoRealProm, tip: 'Promedio de días entre que se confirmó la OC y el primer remito recibido (solo líneas que llegaron).' },
   { key: 'demoraProm', label: 'Demora prom.', num: true, value: (r) => r.demoraProm, tip: 'Promedio de días de atraso de las líneas que llegaron tarde (fecha de 1.ª recepción − fecha prometida).' },
   { key: 'pctCantidad', label: '% cantidad', num: true, value: (r) => r.pctCantidad, tip: 'Cuánto mandó contra lo que prometió: promedio por línea de (cantidad recibida por remitos ÷ cantidad de la OC), con tope 100% para que un sobrante no tape un faltante.\nLo recibido es neto de devoluciones al proveedor.' },
   { key: 'faltantes', label: 'Con faltante', num: true, value: (r) => r.faltantes, tip: 'Líneas donde lo recibido es menor a lo pedido en la OC.' },
@@ -210,11 +241,10 @@ const COLS_DET: Col<LineaEval>[] = [
   { key: 'oc', label: 'OC', value: (r) => r.oc },
   { key: 'proveedor', label: 'Proveedor', value: (r) => r.proveedor },
   { key: 'producto', label: 'Producto', value: (r) => r.producto },
-  { key: 'fechaPedido', label: 'Pedida', value: (r) => r.fechaPedido || null, tip: 'Fecha de confirmación de la orden de compra en Odoo (si no tiene, la fecha de la orden).' },
-  { key: 'fechaPrometida', label: 'Prometida', value: (r) => r.fechaPrometida, tip: '"Fecha prevista" de la línea de la orden de compra en Odoo.' },
-  { key: 'primeraRecepcion', label: '1.ª recepción', value: (r) => r.primeraRecepcion, tip: 'Fecha del primer remito de entrada (WH/IN) validado en Odoo para esta línea. Es la que define si llegó a tiempo.' },
-  { key: 'ultimaRecepcion', label: 'Última recepción', value: (r) => r.ultimaRecepcion, tip: 'Fecha del último remito de entrada de esta línea. Si es distinta de la 1.ª, hubo entregas parciales (se listan todas en Remitos).' },
-  { key: 'dias', label: 'Días', num: true, value: (r) => r.dias, tip: 'Días entre la fecha prometida y la 1.ª recepción (negativo = llegó antes). Si no llegó nada, días vencidos a hoy.' },
+  { key: 'fechaPedido', label: 'Se pidió', value: (r) => r.fechaPedido || null, tip: 'Fecha de confirmación de la orden de compra en Odoo (si no tiene, la fecha de la orden).' },
+  { key: 'fechaPrometida', label: 'Dijeron que llegaba', value: (r) => r.fechaPrometida, tip: '"Fecha prevista" de la línea de la OC en Odoo: la fecha de entrega que se cargó al hacer el pedido. Debajo, en cuántos días después del pedido.' },
+  { key: 'primeraRecepcion', label: 'Llegó', value: (r) => r.primeraRecepcion, tip: 'Fecha del primer remito de entrada (WH/IN) validado en Odoo para esta línea. Debajo, cuántos días tardó desde el pedido. Si hubo entregas parciales, también la fecha de la última.' },
+  { key: 'dias', label: 'Resultado', num: true, value: (r) => r.dias, tip: 'Llegó − Dijeron que llegaba, en días. Si no llegó nada, días vencidos a hoy.' },
   { key: 'prometido', label: 'Prometido', num: true, value: (r) => r.prometido, tip: 'Cantidad de la línea de la OC, en su unidad de medida.' },
   { key: 'recibido', label: 'Mandó', num: true, value: (r) => r.neto, tip: 'Lo que entró por remitos de entrada para esta línea menos lo devuelto al proveedor, en la unidad de la OC. Es la misma cifra que la columna "Recibido" de la OC en Odoo.' },
   { key: 'dif', label: 'Diferencia', num: true, value: (r) => r.neto - r.prometido, tip: 'Mandó − Prometido. Negativo = faltante, positivo = sobrante.' },
@@ -431,7 +461,7 @@ function CumplimientoInner() {
             aria-labelledby={captionProv}
             tabIndex={0}
           >
-            <table className="w-full min-w-[56rem] text-sm">
+            <table className="w-full min-w-[64rem] text-sm">
               <caption id={captionProv} className="px-4 pt-3 text-left text-sm font-semibold text-slate-100">
                 Cumplimiento por proveedor{' '}
                 <span className="font-normal text-slate-500">— tocá un proveedor para ver sus líneas</span>
@@ -458,7 +488,9 @@ function CumplimientoInner() {
                       <td className={`px-3 py-2 text-right font-semibold tabular-nums ${pctClass(p.pctATiempo)}`}>{pctFmt(p.pctATiempo)}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.tarde)}</td>
                       <td className={`px-3 py-2 text-right tabular-nums ${p.sinEntregar ? 'text-status-red' : 'text-slate-500'}`}>{num.format(p.sinEntregar)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-slate-300">{p.demoraProm === null ? '—' : `${num.format(Math.round(p.demoraProm * 10) / 10)} d`}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-300">{diasFmt(p.plazoPrometidoProm)}</td>
+                      <td className={`px-3 py-2 text-right tabular-nums ${p.plazoRealProm !== null && p.plazoPrometidoProm !== null && p.plazoRealProm > p.plazoPrometidoProm ? 'text-status-yellow' : 'text-slate-300'}`}>{diasFmt(p.plazoRealProm)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-300">{diasFmt(p.demoraProm)}</td>
                       <td className={`px-3 py-2 text-right font-semibold tabular-nums ${pctClass(p.pctCantidad)}`}>{pctFmt(p.pctCantidad)}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.faltantes)}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.sobrantes)}</td>
@@ -509,7 +541,7 @@ function CumplimientoInner() {
             </div>
 
             <div className="max-h-[32rem] overflow-auto" role="region" aria-labelledby={captionDet} tabIndex={0}>
-              <table className="w-full min-w-[82rem] text-sm">
+              <table className="w-full min-w-[80rem] text-sm">
                 <caption id={captionDet} className="sr-only">
                   Líneas de orden de compra contra remitos recibidos
                 </caption>
@@ -527,15 +559,25 @@ function CumplimientoInner() {
                           {l.producto}
                           <span className="block text-xs text-slate-500">{l.categoria}</span>
                         </td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-400">{fecha(l.fechaPedido || null)}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-300">{fecha(l.fechaPrometida)}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-300">{fecha(l.fechaPedido || null)}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-300">
+                          {fecha(l.fechaPrometida)}
+                          {l.plazoPrometido !== null && (
+                            <span className={`block text-xs ${l.plazoPrometido <= 0 ? 'text-status-yellow' : 'text-slate-500'}`}>
+                              {l.plazoPrometido < 0 ? 'antes de confirmar la OC' : l.plazoPrometido === 0 ? 'el mismo día del pedido' : `en ${plural(l.plazoPrometido, 'día')}`}
+                            </span>
+                          )}
+                        </td>
                         <td className={`whitespace-nowrap px-3 py-1.5 ${l.estado === 'tarde' ? 'text-status-yellow' : l.estado === 'sin-entregar' ? 'text-status-red' : 'text-slate-300'}`}>
                           {l.primeraRecepcion ? fecha(l.primeraRecepcion) : 'No llegó'}
+                          {l.plazoReal !== null && <span className="block text-xs text-slate-500">tardó {plural(l.plazoReal, 'día')}</span>}
+                          {l.ultimaRecepcion && l.ultimaRecepcion !== l.primeraRecepcion && (
+                            <span className="block text-xs text-slate-500">última {fecha(l.ultimaRecepcion)}</span>
+                          )}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-400">
-                          {l.ultimaRecepcion && l.ultimaRecepcion !== l.primeraRecepcion ? fecha(l.ultimaRecepcion) : '—'}
+                        <td className={`whitespace-nowrap px-3 py-1.5 text-right ${l.dias > tol ? 'text-status-red' : 'text-status-green'}`}>
+                          {resultado(l)}
                         </td>
-                        <td className={`px-3 py-1.5 text-right tabular-nums ${l.dias > tol ? 'text-status-red' : 'text-slate-300'}`}>{num.format(l.dias)}</td>
                         <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-slate-300">
                           {num.format(l.prometido)} <span className="text-xs text-slate-500">{l.uom}</span>
                         </td>
