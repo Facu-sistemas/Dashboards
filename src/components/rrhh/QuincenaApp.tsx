@@ -244,7 +244,7 @@ function QuincenaInner({ hoy, rangoInicial, onRango }: Props) {
       const licenciasHs = r.tiempoPersonalHs;
       return [
         r.departamento ?? '', legajoSinCeros(r.legajo), r.nombre, r.diasHabiles - Math.round(r.feriadosHs / 8.8), r.diasTrabajados,
-        0, 0, 0, d2(r.extrasBaseHs), fichadas, r.diasTrabajados * 10, 0,
+        d2(r.tardanzaHs), 0, 0, d2(r.extrasBaseHs), fichadas, r.diasTrabajados * 10, 0,
         ...COLUMNAS_LICENCIA.map(([, n]) => d2(horasTipo(r, n))), 0,
         ...COLUMNAS_LICENCIA_2.map(([, n]) => d2(horasTipo(r, n))),
         0, d2(r.bancoUsado), d2(horasTipo(r, ['Licencia por maternidad'])), d2(r.injustificadasHs), '',

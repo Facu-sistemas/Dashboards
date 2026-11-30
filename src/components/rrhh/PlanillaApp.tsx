@@ -368,6 +368,8 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
       ...Object.fromEntries(data.columnas.map((c) => [c.label, r.incidencias[c.key] ?? 0])),
       'Otras licencias': r.otrasHs,
       'Control dif. horas (sin goce)': r.sinGoceHs,
+      'Llegadas tarde (hs)': r.tardanzaHs,
+      'Días sin fichada sin resolver': r.diasSinResolver.join(', '),
       Presentismo: r.presentismo ?? '',
       'Viático + refrigerio (días)': r.viaticoDias ?? 'NO',
       'Días hábiles de vacaciones (Odoo)': r.diasVacaciones,
@@ -539,6 +541,24 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
         )
       )}
 
+      {data?.exportaBloqueada && (
+        <div
+          className="rounded-lg border border-red-900 bg-red-950/50 p-4 text-sm text-red-300"
+          title="Criterio de RRHH: un día sin fichada y sin licencia no se paga hasta que RRHH lo clasifica en Horas (falta injustificada, licencia u olvido de fichada). Mientras quede alguno, la solapa EXPORTA sale vacía."
+        >
+          <p className="font-semibold">EXPORTA bloqueada. {data.exportaBloqueada.motivo}</p>
+          {data.exportaBloqueada.personas.length > 0 && (
+            <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
+              {data.exportaBloqueada.personas.map((p) => (
+                <li key={`${p.legajo}-${p.nombre}`}>
+                  {p.nombre} ({p.legajo}): {p.dias.map((d) => formatFechaIso(d)).join(', ')}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {data && (
         <details className="rounded-lg border border-slate-800 bg-slate-900 p-3 text-sm text-slate-300">
           <summary className="cursor-pointer" title="Elegí qué columnas ver. Las estándar no se pueden sacar. La elección se recuerda en este navegador y no cambia el Excel.">
@@ -594,12 +614,12 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
                 <ThOrden col="otras" orden={orden} alternar={alternar} className={th} title="Horas de licencias de Odoo que la planilla no tiene como columna (ej. maternidad). Se descuentan de las horas normales.">Otras lic.</ThOrden>
                 )}
                 {v('sinGoce') && (
-                <ThOrden col="sinGoce" orden={orden} alternar={alternar} className={th} title="Permisos sin pagar de Odoo (faltas injustificadas). Se descuentan de las horas normales y del presentismo.">Dif. horas</ThOrden>
+                <ThOrden col="sinGoce" orden={orden} alternar={alternar} className={th} title="Diferencia de horas (sin goce): permisos sin pagar de Odoo más las llegadas tarde sin permiso cargado (se descuentan todos los minutos desde las 6:00, sin tolerancia). Se restan de las horas normales. No restan días de viático.">Dif. horas</ThOrden>
                 )}
                 {v('presentismo') && (
-                <ThOrden col="presentismo" orden={orden} alternar={alternar} className={th} title="SOIVA: 20 como máximo y siempre entero (los 5 restantes los agrega INFOCOR con el código 14); 20 − 3 por día de enfermedad, accidente o sin goce, redondeado (vacaciones no descuentan). Madereros: 10 con quita proporcional por faltas sin goce. Sale de las ausencias de Odoo; tardanzas y salidas anticipadas todavía no entran. Código 11 en EXPORTA. Pasá el mouse por cada valor para ver el cálculo.">Presentismo</ThOrden>
+                <ThOrden col="presentismo" orden={orden} alternar={alternar} className={th} title="SOIVA (entero, 0 a 20; INFOCOR suma 5 con el código 14): 20 − 3 por inasistencia (enfermedad o falta de día completo) − 2 por jornada incompleta (licencia parcial, permiso intermedio o salida antes de las 14:18 sin licencia) − 1 si las llegadas tarde suman más de 15 min. Madereros: se cobra entero o se pierde (más de 15 min tarde, cualquier hora de enfermedad o una falta injustificada). El accidente queda a revisión. Código 11 en EXPORTA. Pasá el mouse por cada valor para ver el cálculo.">Presentismo</ThOrden>
                 )}
-                <ThOrden col="viatico" orden={orden} alternar={alternar} className={th} title="Solo SOIVA: días de la quincena menos vacaciones y faltas sin goce (las carpetas médicas sí pagan). Tiene que dar días enteros: si da decimales es un error de clasificación, se marca en rojo y no se exporta. Código 40 en EXPORTA.">Viático</ThOrden>
+                <ThOrden col="viatico" orden={orden} alternar={alternar} className={th} title="Solo SOIVA: días de la quincena menos vacaciones y faltas sin goce de día completo (las carpetas médicas sí pagan; las llegadas tarde y los sin goce parciales no restan días). Tiene que dar días enteros: si da decimales se marca en rojo y no se exporta. Código 40 en EXPORTA.">Viático</ThOrden>
                 {v('vacDias') && (
                 <ThOrden col="vacDias" orden={orden} alternar={alternar} className={th} title="Días hábiles de vacaciones gozados en la quincena y aprobados en Odoo (enteros, sin feriados). Vacaciones hábiles = días × 8,80. No va a EXPORTA: INFOCOR las carga por fechas. Los sábados y domingos los controla RRHH en Odoo.">Días vac.</ThOrden>
                 )}
@@ -828,15 +848,15 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
               <span className="text-slate-300">Incidencias y vacaciones:</span> licencias aprobadas en Odoo, recortadas al rango, a 8,80 hs por día (las cargadas por hora se respetan).
             </li>
             <li>
-              <span className="text-slate-300">Hs normales:</span> total − feriados − incidencias − vacaciones − permisos sin pagar. Banco de horas, Días compensatorios y Tiempo personal pagado no
+              <span className="text-slate-300">Hs normales:</span> total − feriados − incidencias − vacaciones − diferencia de horas (sin goce y llegadas tarde sin permiso) − días sin fichada sin resolver. Banco de horas, Días compensatorios y Tiempo personal pagado no
               se descuentan (la planilla suma el banco a las normales; los compensatorios hay que confirmarlos con RRHH).
             </li>
             <li>
-              <span className="text-slate-300">Presentismo:</span> SOIVA 20 como máximo y entero (los 5 restantes los agrega INFOCOR con el código 14), o 20 − 3 por día de enfermedad, accidente o sin goce,
-              redondeado (las vacaciones no descuentan); Madereros 10 con quita proporcional por faltas. Es una estimación: las tardanzas y salidas anticipadas todavía no entran.
+              <span className="text-slate-300">Presentismo:</span> SOIVA entero entre 0 y 20 (los 5 restantes los agrega INFOCOR con el código 14): −3 por inasistencia, −2 por jornada incompleta y −1
+              si las llegadas tarde suman más de 15 min. Madereros se cobra entero o se pierde. El accidente queda a revisión de RRHH.
             </li>
             <li>
-              <span className="text-slate-300">Viático + refrigerio:</span> solo SOIVA. Total de días menos vacaciones y faltas injustificadas; enfermedad y ART sí pagan. Tiene que dar días
+              <span className="text-slate-300">Viático + refrigerio:</span> solo SOIVA. Total de días menos vacaciones y faltas injustificadas de día completo; enfermedad y ART sí pagan, y las llegadas tarde no restan. Tiene que dar días
               enteros: con decimales se marca como error y no se exporta.
             </li>
             <li>
@@ -887,7 +907,7 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
             <div role="tablist" className="inline-flex w-fit rounded-lg border border-slate-800 bg-slate-950 p-1 text-sm">
               {(
                 [
-                  ['exporta', `EXPORTA (${hojas.exporta.length} filas)`],
+                  ['exporta', data.exportaBloqueada ? 'EXPORTA (bloqueada: días sin resolver)' : `EXPORTA (${hojas.exporta.length} filas)`],
                   ['planilla', `Planilla de cálculo (${hojas.filas.length} empleados)`],
                 ] as const
               ).map(([id, label]) => (

@@ -4,6 +4,7 @@ import { getArgentinaTodayIso } from './oee';
 import { ApiValidationError } from '@/lib/api-helpers';
 import { getEstadosResumen } from '@/lib/supabase/rrhh-resumen-estado';
 import { extraRedondeadaHs } from '@/lib/rrhh-horas-extra';
+import { evaluarDia, type LicenciaParcialDia } from '@/lib/rrhh-jornada';
 
 /** `hr.leave.type` id de "Banco de horas" — fijo, mismo criterio que VACACIONES_TYPE_ID en rrhh-vacaciones.ts. */
 export const BANCO_HORAS_TYPE_ID = 6;
@@ -96,6 +97,16 @@ export interface QuincenaEmpleadoRow {
   extrasBaseHs: number;
   /** Horas extra a pagar: ausencias tipo "Horas extra" aprobadas en Odoo dentro del período. */
   extrasAprobadasHs: number;
+  /** Llegadas tarde de la quincena (desde las 6:00, sin tolerancia), sin lo que cubre una licencia parcial justificada. Columna F. */
+  tardanzaHs: number;
+  /** Parte de las llegadas tarde que no tiene un permiso sin goce cargado en Odoo: se descuenta de las normales en la Planilla. */
+  tardanzaSinCargarHs: number;
+  /** Días con jornada incompleta (licencia parcial, permiso intermedio o salida antes de las 14:18 sin licencia), con el motivo. */
+  diasIncompletos: string[];
+  /** Días hábiles (sin feriados) con licencia de día completo aprobada, por tipo: para el presentismo. */
+  diasLicenciaCompleta: Record<string, number>;
+  /** Feriados que caen dentro de una licencia de día completo: se pagan como día de la licencia, no como feriado. */
+  feriadosEnLicenciaHs: number;
   /** Días sin fichada, sin feriado y sin licencia aprobada × 8,80 (RRHH lo revisa antes de liquidar). */
   injustificadasHs: number;
   /** Horas de ausencia no programada: enfermedad, accidente, permisos sin pagar y días sin fichada ni justificación (estos últimos solo desde la primera fichada de la persona en el período). */
@@ -325,6 +336,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
   // licencia completa y para las horas extra (que se cuentan desde el cierre del turno, ver rrhh-horas-extra.ts).
   const fichadasPorDia = new Map<number, Map<string, number>>();
   const ultimaSalidaPorDia = new Map<string, string>();
+  const primeraEntradaPorDia = new Map<string, string>();
   for (const a of attendance) {
     if (!a.employee_id) continue;
     const dia = fechaArgentina(a.check_in);
@@ -333,6 +345,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
     fichadasPorDia.set(a.employee_id[0], porDia);
     const k = `${a.employee_id[0]}|${dia}`;
     if (a.check_out && (ultimaSalidaPorDia.get(k) ?? '') < a.check_out) ultimaSalidaPorDia.set(k, a.check_out);
+    if (!primeraEntradaPorDia.has(k) || primeraEntradaPorDia.get(k)! > a.check_in) primeraEntradaPorDia.set(k, a.check_in);
   }
 
   const licenciasPorEmpleado = new Map<number, LeaveRow[]>();
@@ -357,18 +370,19 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
     const diasFeriado = inicio > hasta ? 0 : contarDiasHabiles(inicio, hasta) - contarDiasHabiles(inicio, hasta, feriados);
     for (let d = desde; d <= hasta; d = addDaysIso(d, 1)) if (feriados.has(d) && !esFinDeSemana(d)) feriadosEnRango.add(d);
     const horasEsperadas = diasHabiles * horasPorDia;
-    const feriadosHs = diasFeriado * horasPorDia;
+    const feriadosBrutoHs = diasFeriado * horasPorDia;
 
     const tipoHoras = new Map<string, number>();
     const diasMalContados: string[] = [];
     const licencias: QuincenaLicenciaRow[] = (licenciasPorEmpleado.get(e.id) ?? []).map((l) => {
-      const totalDias = contarDiasHabiles(l.request_date_from, l.request_date_to, feriados);
+      // Criterio de RRHH (30/11): el feriado que cae dentro de una licencia se paga como día de esa licencia, igual que lo cuenta Odoo.
+      const totalDias = contarDiasHabiles(l.request_date_from, l.request_date_to);
       const enRangoDesde = l.request_date_from > desde ? l.request_date_from : desde;
       const enRangoHasta = l.request_date_to < hasta ? l.request_date_to : hasta;
-      const diasEnRango = enRangoDesde > enRangoHasta ? 0 : contarDiasHabiles(enRangoDesde, enRangoHasta, feriados);
+      const diasEnRango = enRangoDesde > enRangoHasta ? 0 : contarDiasHabiles(enRangoDesde, enRangoHasta);
       const contenida = l.request_date_from >= desde && l.request_date_to <= hasta;
       const tipo = l.holiday_status_id ? l.holiday_status_id[1] : 'Sin tipo';
-      // Licencias de días completos: se cuentan los días hábiles del calendario (sin feriados) que caen en la quincena, × 8,80 hs.
+      // Licencias de días completos: se cuentan los días hábiles del calendario (feriados incluidos) que caen en la quincena, × 8,80 hs.
       // Antes se prorrateaban los días de Odoo, y cuando Odoo contaba distinto que el calendario (ej. 10 días donde hay 9 hábiles,
       // por un feriado que la licencia no descontó) daban horas con decimales (9,78, 96,38…). Si Odoo cuenta distinto, se avisa.
       const diasCompletos = !l.request_unit_hours && Math.abs(l.number_of_days - Math.round(l.number_of_days)) < 0.01 && l.number_of_days >= 1;
@@ -381,7 +395,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
         horasEnQuincena = diasEnRango * HORAS_DIA;
         if (Math.round(l.number_of_days) !== totalDias) {
           diasMalContados.push(
-            `${tipo} del ${l.request_date_from} al ${l.request_date_to}: Odoo cuenta ${Math.round(l.number_of_days)} días y el calendario tiene ${totalDias} días hábiles sin feriados (se tomaron ${totalDias})`
+            `${tipo} del ${l.request_date_from} al ${l.request_date_to}: Odoo cuenta ${Math.round(l.number_of_days)} días y el calendario tiene ${totalDias} días hábiles con feriados (se tomaron ${totalDias})`
           );
         }
       } else {
@@ -408,8 +422,28 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
       if (l.state !== 'validate' || l.request_unit_hours || l.number_of_days < 1) continue;
       const tipo = l.holiday_status_id ? l.holiday_status_id[1] : 'Sin tipo';
       for (let d = l.request_date_from > desde ? l.request_date_from : desde; d <= l.request_date_to && d <= hasta; d = addDaysIso(d, 1)) {
-        if (!esFinDeSemana(d) && !feriados.has(d)) diasConLicenciaCompleta.set(d, tipo);
+        if (!esFinDeSemana(d)) diasConLicenciaCompleta.set(d, tipo);
       }
+    }
+    let diasFeriadoEnLicencia = 0;
+    const diasLicenciaCompleta: Record<string, number> = {};
+    for (const [d, tipo] of diasConLicenciaCompleta) {
+      if (d < inicio || d > hasta) continue;
+      if (feriados.has(d)) diasFeriadoEnLicencia += 1;
+      else diasLicenciaCompleta[tipo] = (diasLicenciaCompleta[tipo] ?? 0) + 1;
+    }
+    const feriadosEnLicenciaHs = diasFeriadoEnLicencia * horasPorDia;
+    const feriadosHs = feriadosBrutoHs - feriadosEnLicenciaHs;
+    // Licencias parciales aprobadas (por horas o medio día) de cada día, salvo "Horas extra" (no es tiempo libre).
+    const parcialesPorDia = new Map<string, LicenciaParcialDia[]>();
+    for (const l of licenciasPorEmpleado.get(e.id) ?? []) {
+      if (l.state !== 'validate') continue;
+      const tipo = l.holiday_status_id ? l.holiday_status_id[1] : 'Sin tipo';
+      if (tipo === TIPO_HORAS_EXTRA) continue;
+      const parcial = l.request_unit_hours || l.number_of_days < 1;
+      if (!parcial) continue;
+      const horas = l.request_unit_hours ? l.number_of_hours_display : l.number_of_days * HORAS_DIA;
+      parcialesPorDia.set(l.request_date_from, [...(parcialesPorDia.get(l.request_date_from) ?? []), { tipo, horas }]);
     }
     // Días con alguna licencia aprobada (salvo "Horas extra"): ahí no se calculan horas extra, igual que en la bandeja de Novedades.
     const conLicencia = (d: string) =>
@@ -421,6 +455,9 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
     let fichadasEnLicenciaHs = 0;
     const fichadosEnLicencia: string[] = [];
     const fichados = new Set<string>();
+    let tardanzaHs = 0;
+    let tardanzaSinCargarHs = 0;
+    const diasIncompletos: string[] = [];
     for (const [d, horas] of fichadasPorDia.get(e.id) ?? []) {
       const tipoLic = diasConLicenciaCompleta.get(d);
       if (tipoLic && horas > 0) {
@@ -430,6 +467,13 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
       }
       fichadasTotalHs += horas;
       if (!esFinDeSemana(d)) fichados.add(d);
+      if (d >= inicio && d <= hasta && !esFinDeSemana(d) && !feriados.has(d)) {
+        const k = `${e.id}|${d}`;
+        const dia = evaluarDia(primeraEntradaPorDia.get(k) ?? null, ultimaSalidaPorDia.get(k) ?? null, parcialesPorDia.get(d) ?? []);
+        tardanzaHs += dia.tardeHs;
+        tardanzaSinCargarHs += dia.descontarHs;
+        if (dia.incompleta) diasIncompletos.push(`${d}: ${dia.incompleta}`);
+      }
       if (d >= desde && d <= hasta && !esFinDeSemana(d) && !feriados.has(d) && !conLicencia(d) && !acreditadoDia.has(`${e.id}|${d}`)) {
         extrasBaseHs += extraRedondeadaHs(horas, ultimaSalidaPorDia.get(`${e.id}|${d}`) ?? null);
       }
@@ -497,7 +541,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
       alertas.push({ tipo: 'banco-negativo', nivel: 'aviso', detalle: `Saldo de banco de horas negativo (${round2(saldo)} hs).` });
     }
     if (diasMalContados.length > 0) {
-      alertas.push({ tipo: 'dias-licencia', nivel: 'aviso', detalle: `${diasMalContados.join('; ')}. Conviene corregir la licencia en Odoo.` });
+      alertas.push({ tipo: 'dias-licencia', nivel: 'aviso', detalle: `${diasMalContados.join('; ')}. Revisar la licencia.` });
     }
     if (fichadosEnLicencia.length > 0) {
       alertas.push({
@@ -547,6 +591,11 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
       extrasBaseHs: round2(extrasBaseHs),
       extrasAprobadasHs: round2(extrasAprobadasHs),
       diasTrabajados,
+      tardanzaHs: round2(tardanzaHs),
+      tardanzaSinCargarHs: round2(tardanzaSinCargarHs),
+      diasIncompletos: diasIncompletos.sort(),
+      diasLicenciaCompleta,
+      feriadosEnLicenciaHs: round2(feriadosEnLicenciaHs),
       injustificadasHs: round2(diasSinJustificar * HORAS_DIA),
       ausentismoHs: round2(ausentismoHs),
       ausentismoBaseHs: round2(ausentismoBaseHs),

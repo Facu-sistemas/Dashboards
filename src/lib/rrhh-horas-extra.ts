@@ -7,6 +7,8 @@
 export const JORNADA_FICHADA_HS = 8.3;
 /** Cierre del turno (hora argentina): las horas extra se cuentan desde acá. Venir antes de las 6:00 no suma. */
 export const CIERRE_TURNO = '14:18';
+/** Entrada del turno (hora argentina): las llegadas tarde se cuentan desde acá, al segundo y sin tolerancia (criterio de RRHH, 30/11). */
+export const ENTRADA_TURNO = '06:00';
 /**
  * Las horas de más se marcan desde 30 min (a las 14:48 ya hay 30 min), ya redondeadas al cuarto de hora: quien sobra 29 min
  * cuenta como 30 (la pantalla muestra el tiempo exacto entre paréntesis). Lo pidió RRHH (Juan): umbral de 30 min (antes era 1 h).
@@ -16,7 +18,7 @@ export const TOLERANCIA_EXTRA_HS = 0.5;
 const OFFSET_ARG_MS = 3 * 3_600_000;
 
 /** "HH:MM" (hora argentina) o datetime de Odoo en UTC ("YYYY-MM-DD HH:MM:SS") -> horas decimales desde la medianoche argentina. */
-function horaDelDiaHs(salida: string): number {
+export function horaDelDiaHs(salida: string): number {
   if (/^\d{1,2}:\d{2}$/.test(salida)) {
     const [h, m] = salida.split(':').map(Number) as [number, number];
     return h + m / 60;

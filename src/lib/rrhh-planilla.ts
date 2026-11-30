@@ -3,6 +3,8 @@ import { leerNominaOdoo, normalizarConvenio, normalizarTipoLiquidacion } from '.
 import { getEstadosResumen } from './supabase/rrhh-resumen-estado';
 import { leerParametrosQuincena, type CampoParametro, type ValorParametro } from './supabase/rrhh-planilla-parametros';
 import { claveNombre, fetchSheetTable, legajoNumero, round2 } from './rrhh-sheet';
+import { presentismoMadera, presentismoSoiva, TIPO_SIN_GOCE } from './rrhh-jornada';
+import { getRrhhNovedades } from './odoo/rrhh-novedades';
 
 /**
  * Planilla de cálculo quincenal (la `PLANILLA DE CALCULO 2Q` del Google Sheet de liquidación) armada desde Odoo:
@@ -49,7 +51,9 @@ export const COLUMNAS_INCIDENCIA: { key: string; label: string; odoo: string | n
  * RRHH, porque el reloj no tiene columna para ellos.
  */
 const TIPOS_PAGOS_COMO_NORMALES = ['Banco de horas', 'Días compensatorios', 'Tiempo personal pagado', TIPO_HORAS_EXTRA];
-const TIPO_SIN_GOCE = 'Permisos sin pagar';
+const TIPO_ENFERMEDAD = 'Baja por enfermedad';
+const TIPO_ACCIDENTE = 'Accidente';
+const TIPO_MATERNIDAD = 'Licencia por maternidad';
 
 const CODIGO = { normales: 1, extras50: 15, presentismo: 11, refrigerio: 40 };
 
@@ -99,8 +103,12 @@ export interface PlanillaRow {
   incidencias: Record<string, number>;
   /** Licencias de Odoo que la planilla no tiene como columna (ej. maternidad). */
   otrasHs: number;
-  /** Permisos sin pagar: lo que en la planilla aparece como diferencia de horas (injustificadas). */
+  /** Diferencia de horas (sin goce): permisos sin pagar de Odoo + llegadas tarde que no tienen el permiso cargado. */
   sinGoceHs: number;
+  /** Llegadas tarde de la quincena (desde las 6:00, sin tolerancia). Informativo: lo que no tiene permiso cargado ya está en sinGoceHs. */
+  tardanzaHs: number;
+  /** Días sin fichada ni licencia que RRHH todavía no resolvió en Horas: no se pagan y bloquean la EXPORTA. */
+  diasSinResolver: string[];
   /** null: el convenio no tiene presentismo en esta planilla. */
   presentismo: number | null;
   presentismoNota: string;
@@ -163,6 +171,8 @@ export interface RrhhPlanillaResult {
   };
   rows: PlanillaRow[];
   exporta: PlanillaExportaRow[];
+  /** La EXPORTA no se genera mientras haya días sin fichada sin resolver (o si no se pudo verificar). null: se puede generar. */
+  exportaBloqueada: { motivo: string; personas: { legajo: number; nombre: string; dias: string[] }[] } | null;
   /** Personas que siguen en la hoja de nómina de Google pero ya no están activas en Odoo (bajas). */
   sinOdoo: { legajo: number; nombre: string }[];
   /** Activos en Odoo sin legajo (credencial): no se pueden liquidar hasta cargarlo. */
@@ -201,32 +211,24 @@ async function leerNominaGoogle(): Promise<NominaRow[] | null> {
   }
 }
 
-function presentismoDe(convenio: string, e: QuincenaEmpleadoRow, ausenteDias: number, diasLaborables: number): { valor: number | null; nota: string } {
-  if (convenio === 'SOIVA') {
-    // Se exporta como máximo 20 y siempre entero (los 5 restantes los suma INFOCOR con el código 14). Las vacaciones no
-    // descuentan. Tardanzas y salidas anticipadas todavía no entran: la fórmula completa se define con RRHH (spec §5.5–5.7).
-    const valor = ausenteDias > 0 ? Math.max(0, Math.round(PRESENTISMO_SOIVA_MAX - 3 * ausenteDias)) : PRESENTISMO_SOIVA_MAX;
-    const nota = ausenteDias > 0 ? `20 − 3 × ${round2(ausenteDias)} día(s) ausente(s), redondeado` : '20 sin ausencias (INFOCOR suma 5 con el código 14)';
-    return { valor, nota: `${nota}; sin tardanzas ni salidas anticipadas todavía` };
-  }
-  if (convenio === 'MADEREROS') {
-    // 10 = asistencia normal (1 en EXPORTA); solo las faltas injustificadas restan, en proporción.
-    const faltas = e.porTipo.find((t) => t.tipo === TIPO_SIN_GOCE)?.horas ?? 0;
-    const diasFalta = faltas / HORAS_DIA;
-    const valor = diasLaborables > 0 ? Math.max(0, 10 * (1 - diasFalta / diasLaborables)) : 10;
-    return { valor: round2(valor), nota: diasFalta > 0 ? `10 con quita proporcional por ${round2(diasFalta)} día(s) sin goce` : '10 sin faltas injustificadas' };
-  }
-  return { valor: null, nota: 'Este convenio no lleva presentismo en la planilla' };
-}
-
 export async function getRrhhPlanilla(desde: string, hasta: string): Promise<RrhhPlanillaResult> {
-  const [odoo, nominaOdoo, google, estados, params] = await Promise.all([
+  const [odoo, nominaOdoo, google, estados, params, novedades] = await Promise.all([
     getRrhhQuincena(desde, hasta),
     leerNominaOdoo(),
     leerNominaGoogle(),
     getEstadosResumen(),
     leerParametrosQuincena(desde, hasta),
+    // Los días sin fichada ni licencia salen de la bandeja de Horas, con el mismo criterio que ve RRHH (y sin los descartados).
+    getRrhhNovedades(desde, hasta).catch((err: unknown) => {
+      console.error('[rrhh-planilla] no se pudo leer la bandeja de novedades:', err instanceof Error ? err.message : err);
+      return null;
+    }),
   ]);
+  const sinResolverPorEmpleado = new Map<number, string[]>();
+  for (const n of novedades?.rows ?? []) {
+    if (n.tipo !== 'sin-fichada' || n.descartada) continue;
+    sinResolverPorEmpleado.set(n.empleadoId, [...(sinResolverPorEmpleado.get(n.empleadoId) ?? []), n.fecha]);
+  }
   // Valores "de la quincena" según Odoo (sin ingresos a mitad de quincena): referencia del encabezado.
   const odooGeneral: Record<CampoParametro, number> = {
     totalHs: round2(odoo.diasHabiles * HORAS_DIA),
@@ -235,7 +237,6 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
   };
   // Los que RRHH marcó como "Ignorar" en Administración no se liquidan (mismo criterio que el Resumen).
   const ignoradoPorId = (id: number) => estados.get(id) === 'ignorar';
-  const diasLaborables = odoo.diasHabiles - odoo.feriados.length;
 
   // Respaldo de Google, por nombre y por legajo (el legajo solo si es de una única fila: se repite entre agrupamientos).
   const googlePorNombre = new Map<string, NominaRow>();
@@ -292,7 +293,10 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
     const elegir = (campo: 'totalHs' | 'feriadosHs', odooValor: number): { valor: number; origen: OrigenParametro } => {
       const p = ajuste[campo] ?? params.generales[campo];
       if (!p) return { valor: odooValor, origen: { fuente: 'odoo', odoo: round2(odooValor) } };
-      return { valor: p.valor, origen: { fuente: ajuste[campo] ? 'persona' : 'quincena', odoo: round2(odooValor), por: p.por, en: p.en } };
+      // Los feriados del encabezado son los de toda la quincena: a quien tiene un feriado dentro de una licencia se le descuenta
+      // (ese día se paga como la licencia). El ajuste de la celda es el valor final.
+      const valor = campo === 'feriadosHs' && !ajuste[campo] ? Math.max(0, p.valor - e.feriadosEnLicenciaHs) : p.valor;
+      return { valor, origen: { fuente: ajuste[campo] ? 'persona' : 'quincena', odoo: round2(odooValor), por: p.por, en: p.en } };
     };
     const total = elegir('totalHs', e.horasEsperadas);
     const feriados = elegir('feriadosHs', e.feriadosHs);
@@ -306,15 +310,30 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
       incidencias[c.key] = c.odoo ? round2(horasDe(c.odoo)) : 0;
       if (c.odoo) tiposConColumna.add(c.odoo);
     }
-    const sinGoceHs = horasDe(TIPO_SIN_GOCE);
+    // Reporte perfecto: sus horas no se controlan (no se descuentan llegadas tarde ni jornadas incompletas por fichadas).
+    const perfecto = estados.get(e.id) === 'reporte_perfecto';
+    const tardanzaHs = perfecto ? 0 : e.tardanzaHs;
+    const tardanzaSinCargarHs = perfecto ? 0 : e.tardanzaSinCargarHs;
+    const diasSinResolver = perfecto ? [] : (sinResolverPorEmpleado.get(e.id) ?? []).sort();
+    const sinGoceOdooHs = horasDe(TIPO_SIN_GOCE);
+    // Diferencia de horas: lo cargado en Odoo como sin goce + las llegadas tarde sin permiso cargado (se descuentan todos los minutos).
+    const sinGoceHs = sinGoceOdooHs + tardanzaSinCargarHs;
+    const dias = (tipo: string) => e.diasLicenciaCompleta[tipo] ?? 0;
     const otrasHs = e.porTipo.filter((t) => !tiposConColumna.has(t.tipo) && !TIPOS_PAGOS_COMO_NORMALES.includes(t.tipo) && t.tipo !== TIPO_SIN_GOCE).reduce((s, t) => s + t.horas, 0);
     const incidenciasHs = Object.values(incidencias).reduce((s, v) => s + v, 0);
 
-    // HS NORMALES = lo que queda de la jornada sin feriados, incidencias, vacaciones ni permisos sin goce.
-    const normalesHs = Math.max(0, totalHs - feriadosHs - incidenciasHs - otrasHs - sinGoceHs);
+    // HS NORMALES = lo que queda de la jornada sin feriados, incidencias, vacaciones, diferencia de horas ni días sin resolver (no se pagan).
+    const normalesHs = Math.max(0, totalHs - feriadosHs - incidenciasHs - otrasHs - sinGoceHs - diasSinResolver.length * HORAS_DIA);
 
-    const ausenteDias = ((incidencias.enfermedad ?? 0) + (incidencias.accidente ?? 0) + sinGoceHs) / HORAS_DIA;
-    const pres = presentismoDe(convenio, e, ausenteDias, diasLaborables);
+    // Presentismo (criterios de RRHH del 30/11): SOIVA descuenta por inasistencia, jornada incompleta y llegadas tarde; Madereros se
+    // cobra entero o se pierde. El accidente queda a revisión de RRHH (no se decide solo).
+    const diasIncompletos = perfecto ? 0 : e.diasIncompletos.length;
+    const pres: { valor: number | null; nota: string } =
+      convenio === 'SOIVA'
+        ? presentismoSoiva({ tardanzaHs, diasInasistencia: dias(TIPO_ENFERMEDAD) + dias(TIPO_SIN_GOCE), diasIncompletos })
+        : convenio === 'MADEREROS'
+          ? presentismoMadera({ tardanzaHs, enfermedadHs: incidencias.enfermedad ?? 0, diasInjustificados: dias(TIPO_SIN_GOCE) })
+          : { valor: null, nota: 'Este convenio no lleva presentismo en la planilla' };
 
     const vacHs = incidencias.vacaciones ?? 0;
     // Días hábiles de vacaciones gozados en la quincena y cargados en Odoo. Los sábados y domingos los controla RRHH a mano en Odoo.
@@ -322,7 +341,9 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
     // Código 40: base de la quincena; las carpetas médicas (3 y 6) SÍ pagan; solo restan vacaciones y faltas injustificadas.
     // Ajuste de la celda: es el valor final. Encabezado: son los días de viático de la quincena, y a cada uno se le restan sus
     // vacaciones y faltas sin goce. Sin nada cargado: el cálculo de Odoo sobre el total de horas de la persona.
-    const viaticoOdoo = convenio === 'SOIVA' ? Math.max(0, round2((e.horasEsperadas - vacHs - sinGoceHs) / HORAS_DIA)) : null;
+    // Solo restan las faltas sin goce de día completo: las llegadas tarde y los sin goce parciales no quitan días de viático.
+    const faltasCompletasHs = dias(TIPO_SIN_GOCE) * HORAS_DIA;
+    const viaticoOdoo = convenio === 'SOIVA' ? Math.max(0, round2((e.horasEsperadas - vacHs - faltasCompletasHs) / HORAS_DIA)) : null;
     let viaticoDias: number | null = null;
     let origenViatico: OrigenParametro = { fuente: 'odoo', odoo: viaticoOdoo };
     if (convenio === 'SOIVA') {
@@ -332,15 +353,18 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
         viaticoDias = pv.valor;
         origenViatico = { fuente: 'persona', odoo: viaticoOdoo, por: pv.por, en: pv.en };
       } else if (gv) {
-        viaticoDias = Math.max(0, round2(gv.valor - (vacHs + sinGoceHs) / HORAS_DIA));
+        viaticoDias = Math.max(0, round2(gv.valor - (vacHs + faltasCompletasHs) / HORAS_DIA));
         origenViatico = { fuente: 'quincena', odoo: viaticoOdoo, por: gv.por, en: gv.en };
       } else {
-        viaticoDias = Math.max(0, round2((totalHs - vacHs - sinGoceHs) / HORAS_DIA));
+        viaticoDias = Math.max(0, round2((totalHs - vacHs - faltasCompletasHs) / HORAS_DIA));
       }
     }
     const viaticoConDecimales = viaticoDias !== null && !esEntero(viaticoDias);
 
-    const motivoNoExporta = !tipoLiquidacion
+    const maternidadHs = horasDe(TIPO_MATERNIDAD);
+    const motivoNoExporta = maternidadHs > 0
+      ? 'Licencia por maternidad en la quincena: no se liquida, queda fuera de EXPORTA.'
+      : !tipoLiquidacion
       ? 'Sin tipo de liquidación (ni en Odoo ni en la hoja de Google): no entra a EXPORTA hasta cargarlo.'
       : tipoLiquidacion !== 'QUINCENAL'
         ? `${tipoLiquidacion.charAt(0) + tipoLiquidacion.slice(1).toLowerCase()}: no entra a EXPORTA (solo quincenales).`
@@ -366,7 +390,20 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
       alertas.push({ nivel: 'error', detalle: `Viático con decimales (${viaticoDias} días): hay horas mal clasificadas (licencia por horas o sin goce parcial). No se exporta el código 40 hasta corregirlo.` });
     }
     if (motivoNoExporta && !tipoLiquidacion) alertas.push({ nivel: 'aviso', detalle: motivoNoExporta });
-    if (sinGoceHs > TOLERANCIA_HS) alertas.push({ nivel: 'aviso', detalle: `${round2(sinGoceHs)} hs de permisos sin pagar: figuran como diferencia de horas.` });
+    if (sinGoceOdooHs > TOLERANCIA_HS) alertas.push({ nivel: 'aviso', detalle: `${round2(sinGoceOdooHs)} hs de permisos sin pagar: figuran como diferencia de horas.` });
+    if (tardanzaSinCargarHs > 0) {
+      alertas.push({ nivel: 'aviso', detalle: `${Math.round(tardanzaSinCargarHs * 60)} min de llegadas tarde sin permiso cargado: se descuentan de las normales y van a diferencia de horas (no restan viático).` });
+    }
+    if (diasSinResolver.length > 0) {
+      alertas.push({
+        nivel: 'error',
+        detalle: `${diasSinResolver.length} día(s) sin fichada ni licencia sin resolver (${diasSinResolver.join(', ')}): no se pagan y bloquean la EXPORTA. Clasificalos en Horas (injustificada, licencia u olvido de fichada).`,
+      });
+    }
+    if ((convenio === 'SOIVA' || convenio === 'MADEREROS') && (incidencias.accidente ?? 0) > 0) {
+      alertas.push({ nivel: 'aviso', detalle: `Accidente en la quincena (${round2(incidencias.accidente ?? 0)} hs): revisar el presentismo a mano (criterio pendiente de RRHH; el tablero no lo descuenta).` });
+    }
+    if (maternidadHs > 0) alertas.push({ nivel: 'aviso', detalle: `Licencia por maternidad (${round2(maternidadHs)} hs): no se liquida y queda fuera de EXPORTA.` });
     // Cuadratura: feriados + incidencias + otras licencias + sin goce no pueden pasar el total de la quincena (las normales completan el resto).
     const cubiertasHs = feriadosHs + incidenciasHs + otrasHs + sinGoceHs;
     if (cubiertasHs > totalHs + TOLERANCIA_HS) {
@@ -377,7 +414,8 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
     }
     // Encabezado aplicado a alguien para quien Odoo calcula otra cosa (ej. ingresó a mitad de quincena): conviene ajustar la celda.
     for (const [campo, o, label] of [['totalHs', total.origen, 'Total hs'], ['feriadosHs', feriados.origen, 'Feriados']] as const) {
-      if (o.fuente === 'quincena' && o.odoo !== null && Math.abs(o.odoo - odooGeneral[campo]) > TOLERANCIA_HS) {
+      const odooComparable = o.odoo !== null && campo === 'feriadosHs' ? o.odoo + e.feriadosEnLicenciaHs : o.odoo;
+      if (o.fuente === 'quincena' && odooComparable !== null && Math.abs(odooComparable - odooGeneral[campo]) > TOLERANCIA_HS) {
         alertas.push({ nivel: 'aviso', detalle: `${label}: se usó el valor de la quincena (${round2(campo === 'totalHs' ? totalHs : feriadosHs)} hs), pero Odoo calcula ${o.odoo} hs para esta persona (¿ingresó a mitad de quincena?). Si corresponde, ajustá la celda.` });
       }
     }
@@ -405,6 +443,8 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
       incidencias,
       otrasHs: round2(otrasHs),
       sinGoceHs: round2(sinGoceHs),
+      tardanzaHs: round2(tardanzaHs),
+      diasSinResolver,
       presentismo: pres.valor,
       presentismoNota: pres.nota,
       viaticoDias,
@@ -417,9 +457,20 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
     };
   });
 
-  // Solapa EXPORTA: legajo · código · valor (sin filas en cero). Solo quincenales de SOIVA y Madereros.
+  // Solapa EXPORTA: legajo · código · valor (sin filas en cero). Solo quincenales de SOIVA y Madereros. No se genera mientras haya
+  // días sin fichada sin resolver en Horas (criterio de RRHH: esos días no se pagan hasta clasificarlos).
+  const pendientes = rows.filter((r) => r.enExporta && r.diasSinResolver.length > 0);
+  const exportaBloqueada: RrhhPlanillaResult['exportaBloqueada'] =
+    novedades === null
+      ? { motivo: 'No se pudo revisar la bandeja de Horas (días sin fichada): la EXPORTA no se genera hasta poder verificarla. Probá de nuevo.', personas: [] }
+      : pendientes.length > 0
+        ? {
+            motivo: `Hay ${pendientes.reduce((s, r) => s + r.diasSinResolver.length, 0)} día(s) sin fichada ni licencia sin resolver: la EXPORTA no se genera hasta clasificarlos en Horas.`,
+            personas: pendientes.map((r) => ({ legajo: r.legajo, nombre: r.nombre, dias: r.diasSinResolver })),
+          }
+        : null;
   const exporta: PlanillaExportaRow[] = [];
-  for (const r of rows) {
+  for (const r of exportaBloqueada ? [] : rows) {
     if (!r.enExporta) continue;
     const push = (codigo: number, valor: number) => {
       if (valor > 0) exporta.push({ legajo: r.legajo, codigo, valor: round2(valor) });
@@ -476,6 +527,7 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
     },
     rows,
     exporta,
+    exportaBloqueada,
     sinOdoo,
     sinLegajo,
     ignorados,
