@@ -13,6 +13,7 @@ interface LineaEval extends LineaCumplimiento {
   /** Días entre la fecha prometida y la 1.ª recepción (o hoy, si no llegó nada). */
   dias: number;
   primeraRecepcion: string | null;
+  ultimaRecepcion: string | null;
   /** Recibido neto de devoluciones (= columna "Recibido" de la OC en Odoo). */
   neto: number;
   pct: number;
@@ -46,6 +47,7 @@ const MAX_FILAS = 500;
 
 function evaluar(l: LineaCumplimiento, hoy: string, tol: number): LineaEval {
   const primeraRecepcion = l.recepciones[0]?.fecha ?? null;
+  const ultimaRecepcion = l.recepciones.at(-1)?.fecha ?? null;
   let estado: EstadoPlazo;
   let dias: number;
   if (primeraRecepcion) {
@@ -59,7 +61,7 @@ function evaluar(l: LineaCumplimiento, hoy: string, tol: number): LineaEval {
   const pct = (neto / l.prometido) * 100;
   const dif = neto - l.prometido;
   const cant: EstadoCant = Math.abs(dif) <= l.prometido * TOL_CANT ? 'completa' : dif < 0 ? 'faltante' : 'sobrante';
-  return { ...l, estado, dias, primeraRecepcion, neto, pct, cant };
+  return { ...l, estado, dias, primeraRecepcion, ultimaRecepcion, neto, pct, cant };
 }
 
 function resumir(proveedor: string, lineas: LineaEval[]): ResumenProveedor {
@@ -208,8 +210,10 @@ const COLS_DET: Col<LineaEval>[] = [
   { key: 'oc', label: 'OC', value: (r) => r.oc },
   { key: 'proveedor', label: 'Proveedor', value: (r) => r.proveedor },
   { key: 'producto', label: 'Producto', value: (r) => r.producto },
+  { key: 'fechaPedido', label: 'Pedida', value: (r) => r.fechaPedido || null, tip: 'Fecha de confirmación de la orden de compra en Odoo (si no tiene, la fecha de la orden).' },
   { key: 'fechaPrometida', label: 'Prometida', value: (r) => r.fechaPrometida, tip: '"Fecha prevista" de la línea de la orden de compra en Odoo.' },
-  { key: 'primeraRecepcion', label: 'Recibida', value: (r) => r.primeraRecepcion, tip: 'Fecha del primer remito de entrada (WH/IN) validado en Odoo para esta línea. Si hubo entregas parciales, se listan todas en Remitos.' },
+  { key: 'primeraRecepcion', label: '1.ª recepción', value: (r) => r.primeraRecepcion, tip: 'Fecha del primer remito de entrada (WH/IN) validado en Odoo para esta línea. Es la que define si llegó a tiempo.' },
+  { key: 'ultimaRecepcion', label: 'Última recepción', value: (r) => r.ultimaRecepcion, tip: 'Fecha del último remito de entrada de esta línea. Si es distinta de la 1.ª, hubo entregas parciales (se listan todas en Remitos).' },
   { key: 'dias', label: 'Días', num: true, value: (r) => r.dias, tip: 'Días entre la fecha prometida y la 1.ª recepción (negativo = llegó antes). Si no llegó nada, días vencidos a hoy.' },
   { key: 'prometido', label: 'Prometido', num: true, value: (r) => r.prometido, tip: 'Cantidad de la línea de la OC, en su unidad de medida.' },
   { key: 'recibido', label: 'Mandó', num: true, value: (r) => r.neto, tip: 'Lo que entró por remitos de entrada para esta línea menos lo devuelto al proveedor, en la unidad de la OC. Es la misma cifra que la columna "Recibido" de la OC en Odoo.' },
@@ -221,13 +225,23 @@ const COLS_DET: Col<LineaEval>[] = [
 
 /* ---------- App ---------- */
 
+const hoyLocal = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+
 function desdeMeses(meses: number): string {
-  const h = new Date();
-  return new Date(Date.UTC(h.getUTCFullYear(), h.getUTCMonth() - (meses - 1), 1)).toISOString().slice(0, 10);
+  const [y, m] = hoyLocal().split('-').map(Number);
+  return new Date(Date.UTC(y!, m! - 1 - (meses - 1), 1)).toISOString().slice(0, 10);
 }
 
+const PRESETS = [
+  { meses: 1, label: 'Este mes' },
+  { meses: 3, label: 'Últimos 3 meses' },
+  { meses: 6, label: 'Últimos 6 meses' },
+  { meses: 12, label: 'Últimos 12 meses' },
+];
+
 function CumplimientoInner() {
-  const [meses, setMeses] = useState(6);
+  const [desde, setDesde] = useState(() => desdeMeses(6));
+  const [hasta, setHasta] = useState(hoyLocal);
   const [tol, setTol] = useState(0);
   const [categoria, setCategoria] = useState('');
   const [busqueda, setBusqueda] = useState('');
@@ -236,8 +250,13 @@ function CumplimientoInner() {
   const captionProv = useId();
   const captionDet = useId();
 
-  const desde = desdeMeses(meses);
-  const query = useApiQuery<CumplimientoProveedoresData>(['cumplimiento-proveedores', desde], `/api/cumplimiento-proveedores?desde=${desde}`);
+  const rangoOk = /^\d{4}-\d{2}-\d{2}$/.test(desde) && /^\d{4}-\d{2}-\d{2}$/.test(hasta) && desde <= hasta;
+  const query = useApiQuery<CumplimientoProveedoresData>(
+    ['cumplimiento-proveedores', desde, hasta],
+    `/api/cumplimiento-proveedores?desde=${desde}&hasta=${hasta}`,
+    { enabled: rangoOk }
+  );
+  const presetActivo = PRESETS.find((p) => desde === desdeMeses(p.meses) && hasta === hoyLocal())?.meses ?? 0;
 
   const categorias = useMemo(
     () => [...new Set((query.data?.lineas ?? []).map((l) => l.categoria))].sort(collator.compare),
@@ -287,15 +306,40 @@ function CumplimientoInner() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
         <div className="flex flex-wrap items-end gap-5">
-          <label className="flex flex-col gap-1 text-sm text-slate-300">
-            Fecha prometida
-            <select value={meses} onChange={(e) => setMeses(Number(e.target.value))} className={controlCls}>
-              <option value={1}>Este mes</option>
-              <option value={3}>Últimos 3 meses</option>
-              <option value={6}>Últimos 6 meses</option>
-              <option value={12}>Últimos 12 meses</option>
+          <fieldset className="flex flex-wrap items-end gap-2">
+            <legend className="mb-1 text-sm text-slate-300">
+              <Tip text="Se evalúan las líneas de OC cuya fecha prometida (&quot;Fecha prevista&quot; en Odoo) cae entre estas dos fechas. Las que vencen después de hoy todavía no se pueden evaluar." className="cursor-help border-b border-dotted border-slate-500">
+                Fecha prometida
+              </Tip>
+            </legend>
+            <select
+              aria-label="Período rápido"
+              value={presetActivo}
+              onChange={(e) => {
+                const m = Number(e.target.value);
+                if (m) {
+                  setDesde(desdeMeses(m));
+                  setHasta(hoyLocal());
+                }
+              }}
+              className={controlCls}
+            >
+              {presetActivo === 0 && <option value={0}>Personalizado</option>}
+              {PRESETS.map((p) => (
+                <option key={p.meses} value={p.meses}>
+                  {p.label}
+                </option>
+              ))}
             </select>
-          </label>
+            <label className="flex items-center gap-1.5 text-sm text-slate-400">
+              desde
+              <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} className={controlCls} />
+            </label>
+            <label className="flex items-center gap-1.5 text-sm text-slate-400">
+              hasta
+              <input type="date" value={hasta} min={desde} max={hoyLocal()} onChange={(e) => setHasta(e.target.value)} className={controlCls} />
+            </label>
+          </fieldset>
           <label className="flex flex-col gap-1 text-sm text-slate-300">
             Tolerancia
             <select value={tol} onChange={(e) => setTol(Number(e.target.value))} className={controlCls}>
@@ -330,6 +374,20 @@ function CumplimientoInner() {
         </div>
         <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
       </div>
+
+      {rangoOk ? (
+        query.data && (
+          <p className="-mt-3 text-sm text-slate-400">
+            Líneas con fecha prometida del <span className="font-medium text-slate-200">{fecha(query.data.desde)}</span> al{' '}
+            <span className="font-medium text-slate-200">{fecha(query.data.hasta)}</span>
+            {tol > 0 && ` · tolerancia de ${tol} día${tol > 1 ? 's' : ''}`} · datos de Odoo al {fecha(query.data.hoy)}
+          </p>
+        )
+      ) : (
+        <p className="rounded border border-amber-900 bg-amber-950/40 p-3 text-sm text-amber-200">
+          Revisá las fechas: "desde" tiene que ser anterior o igual a "hasta".
+        </p>
+      )}
 
       {query.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
@@ -451,7 +509,7 @@ function CumplimientoInner() {
             </div>
 
             <div className="max-h-[32rem] overflow-auto" role="region" aria-labelledby={captionDet} tabIndex={0}>
-              <table className="w-full min-w-[72rem] text-sm">
+              <table className="w-full min-w-[82rem] text-sm">
                 <caption id={captionDet} className="sr-only">
                   Líneas de orden de compra contra remitos recibidos
                 </caption>
@@ -469,8 +527,14 @@ function CumplimientoInner() {
                           {l.producto}
                           <span className="block text-xs text-slate-500">{l.categoria}</span>
                         </td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-400">{fecha(l.fechaPedido || null)}</td>
                         <td className="whitespace-nowrap px-3 py-1.5 text-slate-300">{fecha(l.fechaPrometida)}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-300">{fecha(l.primeraRecepcion)}</td>
+                        <td className={`whitespace-nowrap px-3 py-1.5 ${l.estado === 'tarde' ? 'text-status-yellow' : l.estado === 'sin-entregar' ? 'text-status-red' : 'text-slate-300'}`}>
+                          {l.primeraRecepcion ? fecha(l.primeraRecepcion) : 'No llegó'}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-slate-400">
+                          {l.ultimaRecepcion && l.ultimaRecepcion !== l.primeraRecepcion ? fecha(l.ultimaRecepcion) : '—'}
+                        </td>
                         <td className={`px-3 py-1.5 text-right tabular-nums ${l.dias > tol ? 'text-status-red' : 'text-slate-300'}`}>{num.format(l.dias)}</td>
                         <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-slate-300">
                           {num.format(l.prometido)} <span className="text-xs text-slate-500">{l.uom}</span>

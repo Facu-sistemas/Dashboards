@@ -32,6 +32,8 @@ export interface LineaCumplimiento {
   producto: string;
   categoria: string;
   uom: string;
+  /** Fecha de confirmación de la OC (o de la orden, si no tiene). */
+  fechaPedido: string;
   fechaPrometida: string;
   prometido: number;
   /** Lo que entró por remitos (bruto; el neto se calcula restando `devuelto`). */
@@ -44,6 +46,7 @@ export interface LineaCumplimiento {
 export interface CumplimientoProveedoresData {
   hoy: string;
   desde: string;
+  hasta: string;
   lineas: LineaCumplimiento[];
 }
 
@@ -55,6 +58,8 @@ interface PoLineRow extends Record<string, unknown> {
   product_qty: number;
   product_uom: [number, string];
   date_planned: string;
+  date_order: string | false;
+  date_approve: string | false;
 }
 
 interface MoveRow extends Record<string, unknown> {
@@ -80,8 +85,10 @@ function chunks<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
-export async function getCumplimientoProveedores(desde: string): Promise<CumplimientoProveedoresData> {
+export async function getCumplimientoProveedores(desde: string, hastaPedido?: string): Promise<CumplimientoProveedoresData> {
   const hoy = getArgentinaTodayIso();
+  // Solo líneas ya vencidas o de hoy: más adelante todavía no se pueden evaluar.
+  const hasta = hastaPedido && hastaPedido < hoy ? hastaPedido : hoy;
   // Medianoche argentina = 03:00 UTC.
   const lineas = await searchReadAll<PoLineRow>({
     model: 'purchase.order.line',
@@ -91,9 +98,9 @@ export async function getCumplimientoProveedores(desde: string): Promise<Cumplim
       ['qty_received_method', '=', 'stock_moves'],
       ['product_qty', '>', 0],
       ['date_planned', '>=', `${desde} 03:00:00`],
-      ['date_planned', '<', `${addDaysIso(hoy, 1)} 03:00:00`],
+      ['date_planned', '<', `${addDaysIso(hasta, 1)} 03:00:00`],
     ],
-    fields: ['order_id', 'partner_id', 'product_id', 'product_qty', 'product_uom', 'date_planned'],
+    fields: ['order_id', 'partner_id', 'product_id', 'product_qty', 'product_uom', 'date_planned', 'date_order', 'date_approve'],
     order: 'date_planned desc',
   });
 
@@ -151,6 +158,7 @@ export async function getCumplimientoProveedores(desde: string): Promise<Cumplim
   return {
     hoy,
     desde,
+    hasta,
     lineas: lineas.map((l) => {
       const uomLinea = l.product_uom[0];
       let recibido = 0;
@@ -173,6 +181,10 @@ export async function getCumplimientoProveedores(desde: string): Promise<Cumplim
         producto: l.product_id ? l.product_id[1] : '—',
         categoria: l.product_id ? (categoria.get(l.product_id[0]) ?? '—') : '—',
         uom: l.product_uom[1],
+        fechaPedido: (() => {
+          const f = l.date_approve || l.date_order;
+          return f ? diaArgentina(f) : '';
+        })(),
         fechaPrometida: diaArgentina(l.date_planned),
         prometido: l.product_qty,
         recibido,
