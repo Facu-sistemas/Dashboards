@@ -121,7 +121,7 @@ export default function SgcAcciones({ acciones, onChange, filtroInicial }: { acc
                       <select
                         value={a.estado}
                         onChange={(e) => onChange(acciones.map((x) => (x.id === a.id ? { ...x, estado: e.target.value as EstadoAccion } : x)))}
-                        className={`${inputCls} w-32 py-1`}
+                        className={`${inputCls} py-1 md:w-32`}
                       >
                         {ESTADOS.map((e) => (
                           <option key={e.v} value={e.v}>{e.label}</option>

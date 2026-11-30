@@ -106,7 +106,7 @@ export default function SgcHallazgos({
         subtitle="Ordenadas por urgencia: primero las no conformidades sin tratamiento. Tocá una fila para ver el detalle o editarla."
         actions={
           <button onClick={() => setEdit({ id: nuevoId('h'), ...VACIO, fecha: hoy })} className={btnPrimCls}>
-            + Nuevo hallazgo
+            + Nueva no conformidad
           </button>
         }
       >
@@ -189,7 +189,7 @@ export default function SgcHallazgos({
                   <select
                     value={h.estado}
                     onChange={(ev) => cambiarEstado(h.id, ev.target.value as EstadoHallazgo)}
-                    className={`${inputCls} w-40 shrink-0`}
+                    className={`${inputCls} shrink-0 md:w-44`}
                     title="Cambiar el grado de cumplimiento"
                   >
                     {(Object.keys(ESTADO_HALLAZGO) as EstadoHallazgo[]).map((k) => (

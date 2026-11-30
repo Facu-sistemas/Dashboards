@@ -15,7 +15,7 @@ const VISTAS: { v: Vista; label: string }[] = [
   { v: 'resumen', label: 'Resumen' },
   { v: 'general', label: 'Matriz general' },
   { v: 'colchones', label: 'Matriz colchones' },
-  { v: 'hallazgos', label: 'Hallazgos de auditoría' },
+  { v: 'hallazgos', label: 'No conformidades' },
   { v: 'acciones', label: 'Plan de acción' },
   { v: 'checklists', label: 'Procedimientos' },
 ];

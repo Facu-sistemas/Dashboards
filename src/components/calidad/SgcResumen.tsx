@@ -84,7 +84,7 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
     if (ncSin.length) {
       const nc = ncSin.filter((h) => h.tipo === 'nc').length;
       mal.push({
-        texto: <><b>{ncSin.length} hallazgos sin tratamiento</b>{nc ? `, ${nc} son no conformidades` : ''}</>,
+        texto: <><b>{ncSin.length} no conformidades sin tratamiento</b>{nc ? `, ${nc} de tipo NC` : ''}</>,
         detalle: [...new Set(ncSin.map((h) => h.responsable))].join(', '),
         sem: 'rojo',
         ir: { vista: 'hallazgos', filtro: 'sin_tratamiento' },
@@ -106,7 +106,7 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
         sem: 'amarillo',
         ir: { vista: 'hallazgos', filtro: 'abiertos' },
       });
-    if (ncCerradas) bien.push({ texto: `${ncCerradas} hallazgos de auditoría ya cerrados`, sem: 'verde', ir: { vista: 'hallazgos', filtro: 'finalizado' } });
+    if (ncCerradas) bien.push({ texto: `${ncCerradas} no conformidades ya cerradas`, sem: 'verde', ir: { vista: 'hallazgos', filtro: 'finalizado' } });
     if (vencidas) mal.push({ texto: <><b>{vencidas} acciones vencidas</b> del plan de acción</>, sem: 'rojo', ir: { vista: 'acciones', filtro: 'vencida' } });
     if (porVencer) mal.push({ texto: `${porVencer} acciones vencen esta semana`, sem: 'amarillo', ir: { vista: 'acciones', filtro: 'por_vencer' } });
     if (accFin) bien.push({ texto: `${accFin} acciones del plan finalizadas`, sem: 'verde', ir: { vista: 'acciones', filtro: 'finalizada' } });
@@ -135,7 +135,7 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
         <Kpi label="SGC general" value={fmtPct(gen.total)} sem={semaforo(gen.total)} hint={hintAvance} sub={`${gen.conDatos} áreas`} onClick={() => ir({ vista: 'general' })} />
         <Kpi label="SGC colchones" value={fmtPct(col.total)} sem={semaforo(col.total)} hint={hintAvance} sub={`${col.conDatos} áreas`} onClick={() => ir({ vista: 'colchones' })} />
         <Kpi
-          label="Hallazgos abiertos"
+          label="No conformidades abiertas"
           value={ncAbiertas}
           sem={ncSin.length ? 'rojo' : ncAbiertas ? 'amarillo' : 'verde'}
           hint="No conformidades, observaciones y oportunidades de mejora que no están finalizadas (hojas Auditorías de celdas y Status auditorías)."
