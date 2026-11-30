@@ -7,6 +7,7 @@ import { cargarBaseFichaje } from './rrhh-fichaje-base';
 import { getEstadosResumen } from '@/lib/supabase/rrhh-resumen-estado';
 import { listNovedadesDescartadas, type NovedadDescartada } from '@/lib/supabase/rrhh-novedades-descartadas';
 import { extraRedondeadaHs, horasExtraCrudasHs, JORNADA_FICHADA_HS } from '@/lib/rrhh-horas-extra';
+import { salidaTempranoHs, TOLERANCIA_SALIDA_TEMPRANO_HS } from '@/lib/rrhh-jornada';
 
 /**
  * Bandeja de novedades: recorre día por día las fichadas de Odoo y lista lo que se sale de la jornada, para que RRHH
@@ -409,6 +410,23 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
                 : `Trabajó de ${entrada} a ${salida}: entró ${minutosTxt(-tarde / 60)} antes y se fue antes de las 14:18. No se compensa solo; RRHH decide.`,
           });
         }
+      }
+
+      // Salida antes de las 14:18 sin licencia ese día (más de 2 min): no se pueden ir sin justificación, así que RRHH la tiene que
+      // clasificar aunque las horas del día estén casi completas (criterio de RRHH, 30/11).
+      const tempranoHs = cubiertoHs === 0 ? salidaTempranoHs(salida) : 0;
+      const yaEsCambioHorario = detectadas.some((x) => x.clave === `${e.id}|${d}|cambio-horario`);
+      if (faltan <= TOLERANCIA_FALTANTE_HS && tempranoHs > TOLERANCIA_SALIDA_TEMPRANO_HS && !yaEsCambioHorario) {
+        detectadas.push({
+          ...base,
+          clave: `${e.id}|${d}|horas-faltantes`,
+          tipo: 'horas-faltantes',
+          entrada,
+          salida,
+          fichadoHs,
+          horasAResolver: round2(tempranoHs),
+          detalle: `Se fue a las ${salida}, ${minutosTxt(tempranoHs)} antes de las 14:18, sin licencia. No se puede ir sin justificación: RRHH lo clasifica (trámite, banco, sin goce…).`,
+        });
       }
 
       if (faltan > TOLERANCIA_FALTANTE_HS) {

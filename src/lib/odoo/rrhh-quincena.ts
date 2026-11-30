@@ -101,8 +101,10 @@ export interface QuincenaEmpleadoRow {
   tardanzaHs: number;
   /** Parte de las llegadas tarde que no tiene un permiso sin goce cargado en Odoo: se descuenta de las normales en la Planilla. */
   tardanzaSinCargarHs: number;
-  /** Días con jornada incompleta (licencia parcial, permiso intermedio o salida antes de las 14:18 sin licencia), con el motivo. */
+  /** Días con jornada incompleta (licencia parcial que no sea banco, o permiso intermedio sin goce), con el motivo. */
   diasIncompletos: string[];
+  /** Días en que se fue antes de las 14:18 (más de 2 min) sin licencia: el presentismo queda a revisión de RRHH. */
+  diasSalidaTemprano: string[];
   /** Días hábiles (sin feriados) con licencia de día completo aprobada, por tipo: para el presentismo. */
   diasLicenciaCompleta: Record<string, number>;
   /** Feriados que caen dentro de una licencia de día completo: se pagan como día de la licencia, no como feriado. */
@@ -458,6 +460,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
     let tardanzaHs = 0;
     let tardanzaSinCargarHs = 0;
     const diasIncompletos: string[] = [];
+    const diasSalidaTemprano: string[] = [];
     for (const [d, horas] of fichadasPorDia.get(e.id) ?? []) {
       const tipoLic = diasConLicenciaCompleta.get(d);
       if (tipoLic && horas > 0) {
@@ -473,6 +476,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
         tardanzaHs += dia.tardeHs;
         tardanzaSinCargarHs += dia.descontarHs;
         if (dia.incompleta) diasIncompletos.push(`${d}: ${dia.incompleta}`);
+        if (dia.salidaTempranoHs > 0) diasSalidaTemprano.push(`${d} (${Math.round(dia.salidaTempranoHs * 60)} min antes)`);
       }
       if (d >= desde && d <= hasta && !esFinDeSemana(d) && !feriados.has(d) && !conLicencia(d) && !acreditadoDia.has(`${e.id}|${d}`)) {
         extrasBaseHs += extraRedondeadaHs(horas, ultimaSalidaPorDia.get(`${e.id}|${d}`) ?? null);
@@ -594,6 +598,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
       tardanzaHs: round2(tardanzaHs),
       tardanzaSinCargarHs: round2(tardanzaSinCargarHs),
       diasIncompletos: diasIncompletos.sort(),
+      diasSalidaTemprano: diasSalidaTemprano.sort(),
       diasLicenciaCompleta,
       feriadosEnLicenciaHs: round2(feriadosEnLicenciaHs),
       injustificadasHs: round2(diasSinJustificar * HORAS_DIA),

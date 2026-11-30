@@ -403,6 +403,9 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
     if ((convenio === 'SOIVA' || convenio === 'MADEREROS') && (incidencias.accidente ?? 0) > 0) {
       alertas.push({ nivel: 'aviso', detalle: `Accidente en la quincena (${round2(incidencias.accidente ?? 0)} hs): revisar el presentismo a mano (criterio pendiente de RRHH; el tablero no lo descuenta).` });
     }
+    if ((convenio === 'SOIVA' || convenio === 'MADEREROS') && !perfecto && e.diasSalidaTemprano.length > 0) {
+      alertas.push({ nivel: 'aviso', detalle: `Se fue antes de las 14:18 sin licencia: ${e.diasSalidaTemprano.join(', ')}. Revisar el presentismo a mano (criterio pendiente de RRHH; el tablero no lo descuenta). Clasificalo en Horas.` });
+    }
     if (maternidadHs > 0) alertas.push({ nivel: 'aviso', detalle: `Licencia por maternidad (${round2(maternidadHs)} hs): no se liquida y queda fuera de EXPORTA.` });
     // Cuadratura: feriados + incidencias + otras licencias + sin goce no pueden pasar el total de la quincena (las normales completan el resto).
     const cubiertasHs = feriadosHs + incidenciasHs + otrasHs + sinGoceHs;

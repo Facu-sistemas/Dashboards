@@ -41,10 +41,18 @@ describe('evaluarDia', () => {
     expect(d.incompleta).toBe('permiso sin goce parcial');
   });
 
-  it('salir antes de las 14:18 sin licencia es jornada incompleta', () => {
+  it('salir antes de las 14:18 sin licencia no resta solo: se informa si pasa los 2 min', () => {
     expect(salidaTempranoHs('13:00')).toBeCloseTo(1.3);
-    expect(evaluarDia('06:00', '13:00', []).incompleta).toMatch(/salida antes/);
-    expect(evaluarDia('06:00', '14:18', []).incompleta).toBeNull();
+    const d = evaluarDia('06:00', '13:00', []);
+    expect(d.incompleta).toBeNull();
+    expect(d.salidaTempranoHs).toBeCloseTo(1.3);
+    expect(evaluarDia('06:00', '14:17', []).salidaTempranoHs).toBe(0);
+  });
+
+  it('el banco de horas parcial no es jornada incompleta, pero cubre la llegada tarde', () => {
+    const d = evaluarDia('08:00', '14:18', [{ tipo: 'Banco de horas', horas: 2 }]);
+    expect(d.incompleta).toBeNull();
+    expect(d.tardeHs).toBe(0);
   });
 });
 
