@@ -125,6 +125,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'reparaciones-colchones', name: 'Reparaciones' },
       { slug: 'costo-devoluciones', name: 'Costo de devoluciones' },
       { slug: 'quiz-bandas', name: 'Quiz de Bandas' },
+      { slug: 'sgc-iso', name: 'SGC ISO 9001' },
     ],
   },
   {

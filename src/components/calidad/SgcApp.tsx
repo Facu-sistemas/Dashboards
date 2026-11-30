@@ -1,0 +1,191 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import QueryProvider from '@/components/QueryProvider';
+import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import { SECCIONES, type SeccionSgc, type SgcDatos, type SgcGuardado } from './sgc-types';
+import { SGC_PLANTILLA, SGC_USAR_EJEMPLO } from './sgc-plantilla';
+import { mesActual, resumenMatriz } from './sgc-calc';
+import SgcResumen, { type Destino } from './SgcResumen';
+import SgcMatriz from './SgcMatriz';
+import SgcHallazgos from './SgcHallazgos';
+import SgcAcciones from './SgcAcciones';
+import SgcChecklist from './SgcChecklist';
+
+type Vista = Destino['vista'] | 'resumen';
+const VISTAS: { v: Vista; label: string }[] = [
+  { v: 'resumen', label: 'Resumen' },
+  { v: 'general', label: 'Matriz general' },
+  { v: 'colchones', label: 'Matriz colchones' },
+  { v: 'hallazgos', label: 'Hallazgos de auditoría' },
+  { v: 'acciones', label: 'Plan de acción' },
+  { v: 'checklists', label: 'Recall y procedimientos' },
+];
+type EstadoGuardado = 'idle' | 'guardando' | 'ok' | 'error';
+
+function SgcInner() {
+  const query = useApiQuery<SgcGuardado>(['calidad-sgc'], '/api/calidad-sgc');
+  const [datos, setDatos] = useState<SgcDatos | null>(null);
+  const [vista, setVista] = useState<Vista>(() => {
+    const h = typeof location !== 'undefined' ? location.hash.slice(1) : '';
+    return VISTAS.some((x) => x.v === h) ? (h as Vista) : 'resumen';
+  });
+  const [foco, setFoco] = useState<string | null>(null);
+  const [filtroH, setFiltroH] = useState<'sin_tratamiento' | 'abiertos' | 'finalizado'>('abiertos');
+  const [filtroA, setFiltroA] = useState<'vencida' | 'abiertas' | 'por_vencer' | 'finalizada'>('abiertas');
+  const [guardado, setGuardado] = useState<EstadoGuardado>('idle');
+  const [sinGuardar, setSinGuardar] = useState<Set<SeccionSgc>>(new Set());
+  const timers = useRef<Partial<Record<SeccionSgc, ReturnType<typeof setTimeout>>>>({});
+
+  // Mezcla lo guardado en Supabase con la plantilla (ejemplo o vacía) para las secciones que nunca se guardaron.
+  useEffect(() => {
+    if (datos || !query.data) return;
+    const d = { ...SGC_PLANTILLA } as Record<SeccionSgc, unknown>;
+    const faltan = new Set<SeccionSgc>();
+    for (const s of SECCIONES) {
+      const g = query.data.secciones[s];
+      if (g) d[s] = g.datos;
+      else faltan.add(s);
+    }
+    setDatos(d as unknown as SgcDatos);
+    setSinGuardar(faltan);
+  }, [query.data, datos]);
+
+  useEffect(() => {
+    history.replaceState(null, '', vista === 'resumen' ? location.pathname + location.search : `#${vista}`);
+  }, [vista]);
+
+  const disponible = query.data?.disponible ?? false;
+
+  // Primera apertura con la tabla ya creada: graba las secciones que todavía salen de la planilla,
+  // así el punto de partida queda en la base y desde ahí se edita.
+  const sembrado = useRef(false);
+  useEffect(() => {
+    if (!datos || !disponible || sembrado.current || !SGC_USAR_EJEMPLO) return;
+    sembrado.current = true;
+    for (const s of sinGuardar) guardar(s, datos[s]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datos, disponible]);
+
+  const guardar = useCallback(
+    (s: SeccionSgc, valor: unknown) => {
+      if (!disponible) return;
+      setGuardado('guardando');
+      clearTimeout(timers.current[s]);
+      timers.current[s] = setTimeout(async () => {
+        try {
+          const res = await fetch('/api/calidad-sgc', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ seccion: s, datos: valor }),
+          });
+          const body = (await res.json()) as { ok: boolean };
+          if (res.ok && body.ok) {
+            setGuardado('ok');
+            setSinGuardar((prev) => {
+              const n = new Set(prev);
+              n.delete(s);
+              return n;
+            });
+          } else setGuardado('error');
+        } catch {
+          setGuardado('error');
+        }
+      }, 700);
+    },
+    [disponible]
+  );
+
+  const set = <K extends SeccionSgc>(s: K, valor: SgcDatos[K]) => {
+    let v = valor;
+    // Las matrices registran solas el % del mes en curso para el gráfico de evolución.
+    if (s === 'general' || s === 'colchones') {
+      const m = valor as SgcDatos['general'];
+      const total = resumenMatriz(m).total;
+      if (total !== null) v = { ...m, historial: { ...m.historial, [mesActual()]: Math.round(total * 10) / 10 } } as SgcDatos[K];
+    }
+    setDatos((d) => (d ? { ...d, [s]: v } : d));
+    guardar(s, v);
+  };
+
+  const ir = (d: Destino) => {
+    if (d.vista === 'general' || d.vista === 'colchones') setFoco(d.area ?? null);
+    if (d.vista === 'hallazgos' && d.filtro) setFiltroH(d.filtro);
+    if (d.vista === 'acciones' && d.filtro) setFiltroA(d.filtro);
+    setVista(d.vista);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const usarFoco = useCallback(() => setFoco(null), []);
+
+  if (query.isError) return <p className="rounded-lg border border-status-red/40 bg-status-red/10 p-4 text-sm text-status-red">No se pudo leer el tablero: {(query.error as Error).message}</p>;
+  if (!datos) return <p className="py-12 text-center text-sm text-slate-500">Cargando…</p>;
+
+  const usandoEjemplo = SGC_USAR_EJEMPLO && sinGuardar.size > 0;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav className="flex flex-wrap gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1">
+          {VISTAS.map((x) => (
+            <button
+              key={x.v}
+              onClick={() => setVista(x.v)}
+              className={`rounded-md px-3 py-1.5 text-sm transition ${vista === x.v ? 'bg-brand-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
+            >
+              {x.label}
+            </button>
+          ))}
+        </nav>
+        <span className="text-xs text-slate-400">
+          {!disponible ? (
+            <span className="text-status-yellow" title="Correr docs/calidad-sgc-schema.sql en Supabase">
+              Falta crear la tabla en Supabase: los cambios no se guardan.
+            </span>
+          ) : guardado === 'guardando' ? (
+            'Guardando…'
+          ) : guardado === 'ok' ? (
+            <span className="text-status-green">Guardado ✓</span>
+          ) : guardado === 'error' ? (
+            <span className="text-status-red">No se pudo guardar el último cambio.</span>
+          ) : null}
+        </span>
+      </div>
+
+      {usandoEjemplo && (
+        <p className="rounded-lg border border-status-yellow/30 bg-status-yellow/10 px-4 py-2 text-xs text-status-yellow">
+          Datos iniciales tomados de la planilla de Google Sheets. A partir de acá se editan y se guardan en este tablero.
+        </p>
+      )}
+
+      {vista === 'resumen' && <SgcResumen datos={datos} ir={ir} />}
+      {vista === 'general' && <SgcMatriz key="general" matriz={datos.general} onChange={(m) => set('general', m)} foco={foco} onFocoUsado={usarFoco} />}
+      {vista === 'colchones' && <SgcMatriz key="colchones" matriz={datos.colchones} onChange={(m) => set('colchones', m)} foco={foco} onFocoUsado={usarFoco} />}
+      {vista === 'hallazgos' && <SgcHallazgos key={filtroH} hallazgos={datos.hallazgos} onChange={(h) => set('hallazgos', h)} filtroInicial={filtroH} />}
+      {vista === 'acciones' && <SgcAcciones key={filtroA} acciones={datos.acciones} onChange={(a) => set('acciones', a)} filtroInicial={filtroA} />}
+      {vista === 'checklists' && (
+        <div className="grid gap-4 xl:grid-cols-2">
+          <SgcChecklist
+            titulo="Ejercicio de trazabilidad y recall"
+            subtitulo="Lo que hay que tener listo para poder retirar un producto del mercado."
+            items={datos.recall}
+            onChange={(i) => set('recall', i)}
+            grupoNuevo=""
+          />
+          <SgcChecklist
+            titulo="Procedimientos del SGC"
+            subtitulo="Generales (requisitos ISO 9001) y operativos (procesos productivos)."
+            items={datos.procedimientos}
+            onChange={(i) => set('procedimientos', i)}
+            grupoNuevo="Operativo (procesos productivos)"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function SgcApp() {
+  return (
+    <QueryProvider>
+      <SgcInner />
+    </QueryProvider>
+  );
+}
