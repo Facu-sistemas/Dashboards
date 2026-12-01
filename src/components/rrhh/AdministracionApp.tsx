@@ -4,18 +4,47 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import { ESTADOS_RESUMEN, type EstadoResumen } from '@/lib/rrhh-resumen-estado';
 
+type HorasExtras = 'no_cobra' | 'solo_sabados' | null;
+
 interface Empleado {
   id: number;
   nombre: string;
   departamento: string | null;
   puesto: string | null;
   estado: EstadoResumen;
+  /** Excepción de horas extras del legajo (misma tabla que RRHH > Horas extras). null = cobra normalmente. */
+  horasExtras: HorasExtras;
+  horasExtrasPor: { por: string; en: string } | null;
 }
 
 interface Respuesta {
   tablaLista: boolean;
   errorTabla: string | null;
+  /** false: falta correr docs/rrhh-horas-extras.sql en Supabase. */
+  tablaHorasExtrasLista: boolean;
   empleados: Empleado[];
+}
+
+const OPCIONES_HORAS_EXTRAS: { value: '' | 'no_cobra' | 'solo_sabados'; label: string }[] = [
+  { value: '', label: 'Cobra horas extras' },
+  { value: 'no_cobra', label: 'No cobra horas extras' },
+  { value: 'solo_sabados', label: 'Solo sábados' },
+];
+
+const COLOR_HORAS_EXTRAS: Record<'' | 'no_cobra' | 'solo_sabados', string> = {
+  '': 'border-slate-700 text-slate-200',
+  no_cobra: 'border-rose-800 bg-rose-500/10 text-rose-300',
+  solo_sabados: 'border-amber-700 bg-amber-500/10 text-amber-300',
+};
+
+async function guardarHorasExtras(emp: Empleado, tipo: HorasExtras): Promise<void> {
+  const res = await fetch('/api/rrhh-horas-extras-excepciones', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ empleadoId: emp.id, tipo, motivo: null }),
+  });
+  const json = (await res.json()) as { ok: boolean; error?: string };
+  if (!res.ok || !json.ok) throw new Error(json.error ?? 'No se pudo guardar el cambio.');
 }
 
 const QUERY_KEY = ['rrhh-resumen-estados'];
@@ -51,7 +80,7 @@ function AdministracionInner() {
   const queryClient = useQueryClient();
   const query = useApiQuery<Respuesta>(QUERY_KEY, '/api/rrhh-resumen-estados');
   const [busqueda, setBusqueda] = useState('');
-  const [filtro, setFiltro] = useState<'todos' | EstadoResumen>('todos');
+  const [filtro, setFiltro] = useState<'todos' | EstadoResumen | 'he_no_cobra' | 'he_solo_sabados'>('todos');
   const [guardando, setGuardando] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
@@ -66,7 +95,9 @@ function AdministracionInner() {
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return empleados.filter((e) => {
-      if (filtro !== 'todos' && e.estado !== filtro) return false;
+      if (filtro === 'he_no_cobra' && e.horasExtras !== 'no_cobra') return false;
+      if (filtro === 'he_solo_sabados' && e.horasExtras !== 'solo_sabados') return false;
+      if (filtro !== 'todos' && !filtro.startsWith('he_') && e.estado !== filtro) return false;
       if (!q) return true;
       return e.nombre.toLowerCase().includes(q) || (e.departamento ?? '').toLowerCase().includes(q) || (e.puesto ?? '').toLowerCase().includes(q);
     });
@@ -74,6 +105,32 @@ function AdministracionInner() {
 
   function actualizarLocal(id: number, estado: EstadoResumen) {
     queryClient.setQueryData<Respuesta>(QUERY_KEY, (d) => (d ? { ...d, empleados: d.empleados.map((e) => (e.id === id ? { ...e, estado } : e)) } : d));
+  }
+
+  function actualizarHorasExtrasLocal(id: number, horasExtras: HorasExtras) {
+    queryClient.setQueryData<Respuesta>(QUERY_KEY, (d) => (d ? { ...d, empleados: d.empleados.map((e) => (e.id === id ? { ...e, horasExtras } : e)) } : d));
+  }
+
+  // Misma actualización optimista para la excepción de horas extras (se refleja en RRHH > Horas extras).
+  async function cambiarHorasExtras(emp: Empleado, tipo: HorasExtras) {
+    if (tipo === emp.horasExtras) return;
+    setError(null);
+    actualizarHorasExtrasLocal(emp.id, tipo);
+    setGuardando((prev) => new Set(prev).add(emp.id));
+    try {
+      await guardarHorasExtras(emp, tipo);
+      // La pestaña Horas extras vuelve a leer las excepciones la próxima vez que se abra.
+      void queryClient.invalidateQueries({ queryKey: ['rrhh-horas-extras'] });
+    } catch (err) {
+      actualizarHorasExtrasLocal(emp.id, emp.horasExtras);
+      setError(`${emp.nombre}: ${err instanceof Error ? err.message : 'No se pudo guardar el cambio.'}`);
+    } finally {
+      setGuardando((prev) => {
+        const next = new Set(prev);
+        next.delete(emp.id);
+        return next;
+      });
+    }
   }
 
   // Actualización optimista: se ve el cambio al instante y se revierte si el servidor lo rechaza.
@@ -112,6 +169,12 @@ function AdministracionInner() {
         </section>
       )}
 
+      {query.data && !query.data.tablaHorasExtrasLista && (
+        <p className="rounded border border-amber-700/50 bg-amber-500/10 p-3 text-sm text-amber-200">
+          La opción de horas extras todavía no se puede guardar: falta correr <code>docs/rrhh-horas-extras.sql</code> en el SQL editor de Supabase.
+        </p>
+      )}
+
       {query.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
           No se pudieron cargar los empleados: {(query.error as Error).message}
@@ -142,13 +205,15 @@ function AdministracionInner() {
         </label>
         <label className="flex flex-col gap-1">
           Mostrar
-          <select value={filtro} onChange={(e) => setFiltro(e.target.value as 'todos' | EstadoResumen)} className={`min-w-[11rem] ${selectClass}`}>
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value as typeof filtro)} className={`min-w-[11rem] ${selectClass}`}>
             <option value="todos">Todos</option>
             {ESTADOS_RESUMEN.map((e) => (
               <option key={e.value} value={e.value}>
                 {e.label}
               </option>
             ))}
+            <option value="he_no_cobra">No cobra horas extras</option>
+            <option value="he_solo_sabados">Horas extras solo sábados</option>
           </select>
         </label>
         <p className="ml-auto text-xs text-slate-500">
@@ -168,19 +233,39 @@ function AdministracionInner() {
                 <p className="truncate text-sm font-medium text-slate-100">{e.nombre}</p>
                 <p className="truncate text-xs text-slate-500">{[e.puesto, e.departamento].filter(Boolean).join(' · ') || '—'}</p>
               </div>
-              <select
-                value={e.estado}
-                disabled={guardando.has(e.id) || (query.data ? !query.data.tablaLista : true)}
-                onChange={(ev) => void cambiar(e, ev.target.value as EstadoResumen)}
-                className={`min-w-[10.5rem] rounded border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none disabled:opacity-60 ${COLOR_ESTADO[e.estado]} bg-slate-950`}
-                aria-label={`Estado de ${e.nombre} en el Resumen`}
-              >
-                {ESTADOS_RESUMEN.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={e.estado}
+                  disabled={guardando.has(e.id) || (query.data ? !query.data.tablaLista : true)}
+                  onChange={(ev) => void cambiar(e, ev.target.value as EstadoResumen)}
+                  title="Cómo aparece en la pestaña Resumen."
+                  className={`min-w-[10.5rem] rounded border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none disabled:opacity-60 ${COLOR_ESTADO[e.estado]} bg-slate-950`}
+                  aria-label={`Estado de ${e.nombre} en el Resumen`}
+                >
+                  {ESTADOS_RESUMEN.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={e.horasExtras ?? ''}
+                  disabled={guardando.has(e.id) || (query.data ? !query.data.tablaHorasExtrasLista : true)}
+                  onChange={(ev) => void cambiarHorasExtras(e, (ev.target.value || null) as HorasExtras)}
+                  title={
+                    (e.horasExtrasPor ? `Cargado por ${e.horasExtrasPor.por} el ${new Date(e.horasExtrasPor.en).toLocaleDateString('es-AR')}. ` : '') +
+                    'Se aplica en RRHH > Horas extras desde la quincena que se esté viendo: "No cobra" deja el calculado en 0; "Solo sábados" paga solo sábados, domingos y feriados.'
+                  }
+                  className={`min-w-[11.5rem] rounded border px-2 py-1.5 text-sm focus:border-brand-500 focus:outline-none disabled:opacity-60 ${COLOR_HORAS_EXTRAS[e.horasExtras ?? '']} bg-slate-950`}
+                  aria-label={`Horas extras de ${e.nombre}`}
+                >
+                  {OPCIONES_HORAS_EXTRAS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </li>
           ))}
         </ul>

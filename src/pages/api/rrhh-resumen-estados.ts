@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { getRrhhVacaciones } from '@/lib/odoo/rrhh-vacaciones';
 import { guardarEstadoResumen, listEstadosResumen } from '@/lib/supabase/rrhh-resumen-estado';
+import { leerExcepciones } from '@/lib/supabase/rrhh-horas-extras';
 import { puedeAdministrarRrhh } from '@/lib/rrhh-permisos';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
 
@@ -22,18 +23,32 @@ function noAutorizado(): Response {
 export const GET: APIRoute = async (context) => {
   if (!puedeAdministrarRrhh(context.locals.usuario)) return noAutorizado();
   return handleApiRoute(async () => {
-    const [resultado, tabla] = await Promise.all([
+    const [resultado, tabla, excepciones] = await Promise.all([
       getRrhhVacaciones(),
       listEstadosResumen().then(
         () => ({ lista: true as const, error: null }),
         (err: unknown) => ({ lista: false as const, error: err instanceof Error ? err.message : String(err) })
       ),
+      // Excepción de horas extras de cada legajo (la misma tabla que usa RRHH > Horas extras). Tolerante si falta la tabla.
+      leerExcepciones(),
     ]);
     return {
       tablaLista: tabla.lista,
       errorTabla: tabla.error,
+      tablaHorasExtrasLista: excepciones.disponible,
       empleados: resultado.rows
-        .map((r) => ({ id: r.id, nombre: r.nombre, departamento: r.departamento, puesto: r.puesto, estado: r.estadoResumen }))
+        .map((r) => {
+          const ex = excepciones.porEmpleado.get(r.id);
+          return {
+            id: r.id,
+            nombre: r.nombre,
+            departamento: r.departamento,
+            puesto: r.puesto,
+            estado: r.estadoResumen,
+            horasExtras: ex?.tipo ?? null,
+            horasExtrasPor: ex ? { por: ex.por, en: ex.en } : null,
+          };
+        })
         .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
     };
   });
