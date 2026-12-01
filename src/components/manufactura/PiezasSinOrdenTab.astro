@@ -1,0 +1,16 @@
+---
+import AlertasPlanificacionApp from './AlertasPlanificacionApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Piezas sin orden de fabricación</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Órdenes abiertas que esperan una pieza intermedia (tapa, banda, placa…) que no tiene stock ni una orden de fabricación que la produzca.
+      Pasa cuando al crear la orden había stock sobrante de la pieza, Odoo decidió usarlo, y después otra orden se lo llevó. Para resolverlo, generá
+      la orden de la pieza desde Odoo. El número en la pestaña marca cuántos casos hay. Se vuelve a leer de Odoo cada 5 minutos. Solo lectura.
+    </p>
+  </header>
+
+  <AlertasPlanificacionApp client:only="react" vista="piezas" />
+</div>

@@ -8,6 +8,7 @@ import CarteraClientesTab from '@/components/comercial/CarteraClientesTab.astro'
 import ClientesActivosTab from '@/components/comercial/ClientesActivosTab.astro';
 import PlanProduccionDetalleTab from '@/components/manufactura/PlanProduccionDetalleTab.astro';
 import SeguimientoMoTab from '@/components/manufactura/SeguimientoMoTab.astro';
+import PiezasSinOrdenTab from '@/components/manufactura/PiezasSinOrdenTab.astro';
 import PlanProduccionTab from '@/components/manufactura/PlanProduccionTab.astro';
 import MapaDepositoTab from '@/components/almacen/MapaDepositoTab.astro';
 import HistorialTab from '@/components/almacen/HistorialTab.astro';
@@ -92,6 +93,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'comercial' && tabSlug === 'salud-cartera' && <CarteraClientesTab />}
   {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <PlanProduccionDetalleTab />}
   {area.slug === 'manufactura' && tabSlug === 'seguimiento-mo' && <SeguimientoMoTab />}
+  {area.slug === 'manufactura' && tabSlug === 'piezas-sin-orden' && <PiezasSinOrdenTab />}
   {area.slug === 'manufactura' && tabSlug === 'plan-produccion' && <PlanProduccionTab />}
   {area.slug === 'almacen' && tabSlug === 'mapa-deposito' && <MapaDepositoTab />}
   {area.slug === 'almacen' && tabSlug === 'historial' && <HistorialTab />}

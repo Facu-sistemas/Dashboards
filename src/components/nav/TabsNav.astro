@@ -17,6 +17,10 @@ const tabs = area.tabs.filter((t) => tabVisible(t, Astro.locals.usuario));
 const veSolicitudes = area.slug === 'rrhh' && tabs.some((t) => t.slug === 'solicitudes');
 const estadoInicial = veSolicitudes ? await estadoSolicitudes().catch(() => ({ pendientes: 0, ultima: null, nuevas: 0 })) : { pendientes: 0, ultima: null, nuevas: 0 };
 const pendientesSolicitudes = estadoInicial.pendientes;
+// Círculos de alertas de planificación (Compras > Aviso de quiebre, Producción > Piezas sin orden). El conteo se pide desde el
+// navegador a /api/alertas-planificacion?resumen=1 para no sumar una lectura de Odoo al render de cada pestaña del área.
+const BADGE_ALERTAS: Record<string, 'insumos' | 'piezas'> = { 'compras/aviso-quiebre': 'insumos', 'manufactura/piezas-sin-orden': 'piezas' };
+const conAlertas = tabs.some((t) => BADGE_ALERTAS[`${area.slug}/${t.slug}`]);
 const grupos: { nombre: string; tabs: typeof tabs }[] = [];
 for (const t of tabs) {
   const nombre = t.grupo ?? '';
@@ -70,6 +74,13 @@ for (const t of tabs) {
           }`}
         >
           {tab.name}
+          {BADGE_ALERTAS[`${area.slug}/${tab.slug}`] && (
+            <span
+              data-alerta={BADGE_ALERTAS[`${area.slug}/${tab.slug}`]}
+              title={BADGE_ALERTAS[`${area.slug}/${tab.slug}`] === 'insumos' ? 'Insumos que el reabastecimiento no ve por consumo sin planificar' : 'Órdenes con piezas sin stock ni orden de fabricación'}
+              class="ml-1.5 hidden rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-950"
+            />
+          )}
           {tab.slug === 'solicitudes' && (
             <span id="badge-solicitudes" class={`ml-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-950 ${pendientesSolicitudes > 0 ? '' : 'hidden'}`}>
               {pendientesSolicitudes}
@@ -78,6 +89,25 @@ for (const t of tabs) {
         </a>
       ))}
     </nav>
+  )
+}
+{
+  conAlertas && (
+    <script is:inline>
+      fetch('/api/alertas-planificacion?resumen=1', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!j || !j.ok) return;
+          document.querySelectorAll('[data-alerta]').forEach((el) => {
+            const n = j.data[el.getAttribute('data-alerta')];
+            if (typeof n === 'number' && n > 0) {
+              el.textContent = String(n);
+              el.classList.remove('hidden');
+            }
+          });
+        })
+        .catch(() => {});
+    </script>
   )
 }
 {veSolicitudes && <AvisoSolicitudes client:load inicial={pendientesSolicitudes} ultima={estadoInicial.ultima} />}
