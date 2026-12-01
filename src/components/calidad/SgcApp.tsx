@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
-import { SECCIONES, type SeccionSgc, type SgcDatos, type SgcGuardado } from './sgc-types';
+import { SECCIONES, type CierresSgc, type SeccionSgc, type SgcDatos, type SgcGuardado } from './sgc-types';
+import SgcCierres from './SgcCierres';
 import { SGC_PLANTILLA, SGC_USAR_EJEMPLO } from './sgc-plantilla';
 import { mesActual, resumenMatriz } from './sgc-calc';
 import SgcResumen, { type Destino } from './SgcResumen';
@@ -10,7 +11,7 @@ import SgcHallazgos from './SgcHallazgos';
 import SgcAcciones from './SgcAcciones';
 import SgcChecklist from './SgcChecklist';
 
-type Vista = Destino['vista'] | 'resumen';
+type Vista = Destino['vista'] | 'resumen' | 'cierres';
 const VISTAS: { v: Vista; label: string }[] = [
   { v: 'resumen', label: 'Resumen' },
   { v: 'general', label: 'Matriz general' },
@@ -18,11 +19,31 @@ const VISTAS: { v: Vista; label: string }[] = [
   { v: 'hallazgos', label: 'No conformidades' },
   { v: 'acciones', label: 'Plan de acción' },
   { v: 'checklists', label: 'Procedimientos' },
+  { v: 'cierres', label: 'Cierres mensuales' },
 ];
 type EstadoGuardado = 'idle' | 'guardando' | 'ok' | 'error';
 
 function SgcInner() {
   const query = useApiQuery<SgcGuardado>(['calidad-sgc'], '/api/calidad-sgc');
+  const cierres = useApiQuery<CierresSgc>(['calidad-sgc-cierres'], '/api/calidad-sgc-cierres');
+  const [cerrando, setCerrando] = useState(false);
+  const cerrarMes = async (mes: string) => {
+    setCerrando(true);
+    try {
+      // Antes de sacar la foto, que se termine de guardar lo último que se editó.
+      await new Promise((r) => setTimeout(r, 900));
+      const res = await fetch('/api/calidad-sgc-cierres', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mes }),
+      });
+      const body = (await res.json()) as { ok: boolean; error?: string };
+      if (!res.ok || !body.ok) alert(`No se pudo cerrar el mes: ${body.error ?? res.status}`);
+      await cierres.refetch();
+    } finally {
+      setCerrando(false);
+    }
+  };
   const [datos, setDatos] = useState<SgcDatos | null>(null);
   const [vista, setVista] = useState<Vista>(() => {
     const h = typeof location !== 'undefined' ? location.hash.slice(1) : '';
@@ -160,6 +181,7 @@ function SgcInner() {
       {vista === 'colchones' && <SgcMatriz key="colchones" matriz={datos.colchones} onChange={(m) => set('colchones', m)} foco={foco} onFocoUsado={usarFoco} />}
       {vista === 'hallazgos' && <SgcHallazgos key={filtroH} hallazgos={datos.hallazgos} onChange={(h) => set('hallazgos', h)} filtroInicial={filtroH} />}
       {vista === 'acciones' && <SgcAcciones key={filtroA} acciones={datos.acciones} onChange={(a) => set('acciones', a)} filtroInicial={filtroA} />}
+      {vista === 'cierres' && <SgcCierres datos={datos} cierres={cierres.data} mesActual={mesActual()} onCerrar={cerrarMes} cerrando={cerrando} />}
       {vista === 'checklists' && (
         // El ejercicio de recall se sacó de la pantalla a pedido del usuario; sus datos siguen guardados en calidad_sgc.recall.
         <div className="max-w-3xl">

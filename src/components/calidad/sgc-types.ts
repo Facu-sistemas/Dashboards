@@ -135,6 +135,24 @@ export interface SgcDatos {
 export type SeccionSgc = keyof SgcDatos;
 export const SECCIONES: SeccionSgc[] = ['general', 'colchones', 'hallazgos', 'acciones', 'recall', 'procedimientos'];
 
+/** Foto del tablero al cierre de un mes (tabla calidad_sgc_cierres). Las secciones pueden faltar si nunca se guardaron. */
+export interface CierreSgc {
+  /** "YYYY-MM" */
+  mes: string;
+  datos: Partial<SgcDatos>;
+  cerradoPor: string | null;
+  cerradoEn: string;
+  /** Lo cerró el cron de fin de mes (y no una persona con el botón). */
+  automatico: boolean;
+  /** Se cerró después de terminado el mes: puede incluir cambios de los primeros días del mes siguiente. */
+  tardio: boolean;
+}
+
+export interface CierresSgc {
+  disponible: boolean;
+  cierres: CierreSgc[];
+}
+
 /** Respuesta de GET /api/calidad-sgc: solo las secciones que ya se guardaron alguna vez. */
 export interface SgcGuardado {
   disponible: boolean;

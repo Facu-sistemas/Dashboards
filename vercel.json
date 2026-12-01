@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/cron/calidad-sgc-cierre", "schedule": "0 2 * * *" }
+  ]
+}
