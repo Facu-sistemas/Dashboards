@@ -7,7 +7,17 @@ import { SESSION_STARTED_COOKIE } from './lib/auth-constants';
 // Static assets (favicon, /_astro/* build output, etc.) are matched by
 // isStaticAsset below instead of listed here.
 // Los /api/cron/* los llama Vercel Cron sin sesión: cada uno valida el header Bearer CRON_SECRET por su cuenta.
-const PUBLIC_PATHS = new Set(['/login', '/404', '/api/auth/login', '/api/auth/logout', '/api/cron/calidad-sgc-cierre', '/api/cron/tablero-central-cierre']);
+// /api/postulaciones: formulario público "Trabajá con nosotros" del sitio fronteraliving.com (valida origen por su cuenta).
+const PUBLIC_PATHS = new Set([
+  '/login',
+  '/404',
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/cron/calidad-sgc-cierre',
+  '/api/cron/tablero-central-cierre',
+  '/api/cron/rrhh-postulaciones-limpieza',
+  '/api/postulaciones',
+]);
 // Portal de empleados: entra con la cara y tiene su propia sesión (cookie firmada, ver lib/empleado-sesion.ts);
 // cada /api/empleados/* la valida por su cuenta.
 const esPortalEmpleados = (p: string) => p === '/empleados' || p.startsWith('/api/empleados/');

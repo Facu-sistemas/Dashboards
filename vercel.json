@@ -1,6 +1,7 @@
 {
   "crons": [
     { "path": "/api/cron/calidad-sgc-cierre", "schedule": "0 2 * * *" },
-    { "path": "/api/cron/tablero-central-cierre", "schedule": "5 2 * * *" }
+    { "path": "/api/cron/tablero-central-cierre", "schedule": "5 2 * * *" },
+    { "path": "/api/cron/rrhh-postulaciones-limpieza", "schedule": "10 2 * * *" }
   ]
 }

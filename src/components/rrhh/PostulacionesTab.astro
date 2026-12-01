@@ -1,0 +1,16 @@
+---
+import PostulacionesApp from './PostulacionesApp';
+// La pestaña la ven solo la cuenta rrhh y el dev (acceso 'admin-rrhh'): son datos personales. La API lo vuelve a controlar.
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Postulaciones</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Los CVs que llegan desde "Trabajá con nosotros" en fronteraliving.com. Cada persona manda sus datos y su CV una sola vez, sin cuenta.
+      Hacé clic en una postulación para ver el detalle, abrir el CV y marcar en qué quedó. Reemplaza al sistema viejo de rrhh.fronteraliving.com. Cada postulación (datos y CV) se borra sola a los 12 meses.
+    </p>
+  </header>
+
+  <PostulacionesApp client:load />
+</div>
