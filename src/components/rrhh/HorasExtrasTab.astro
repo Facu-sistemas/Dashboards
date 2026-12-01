@@ -4,7 +4,7 @@ import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import { puedeAdministrarRrhh } from '@/lib/rrhh-permisos';
 
 const hoy = getArgentinaTodayIso();
-// Editar excepciones y "a pagar": la cuenta rrhh y el dev (las rutas POST lo vuelven a controlar).
+// La pestaña la ven solo la cuenta rrhh y el dev (acceso 'admin-rrhh'), que además son los que editan. Las rutas lo vuelven a controlar.
 const puedeEditar = puedeAdministrarRrhh(Astro.locals.usuario);
 ---
 
