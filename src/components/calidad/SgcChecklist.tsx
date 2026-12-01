@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { EstadoItem, ItemCheck } from './sgc-types';
 import { ESTADO_ITEM, avanceChecklist, nuevoId } from './sgc-calc';
-import { Barra, ESTADO_CELDA, PctSem, Section, btnCls, inputCls } from './sgc-ui';
+import { Barra, ESTADO_CELDA, PctSem, Section, btnCls, inputCls, useSgcEditable } from './sgc-ui';
 
 const ESTADOS: EstadoItem[] = ['terminado', 'en_proceso', 'pendiente', 'revisar', 'na'];
 
@@ -21,6 +21,7 @@ export default function SgcChecklist({
 }) {
   const [nuevo, setNuevo] = useState('');
   const [editando, setEditando] = useState(false);
+  const editable = useSgcEditable();
   const pct = avanceChecklist(items);
   const grupos = useMemo(() => {
     const m = new Map<string, ItemCheck[]>();
@@ -50,9 +51,11 @@ export default function SgcChecklist({
             </div>
             <Barra pct={pct} />
           </div>
-          <button onClick={() => setEditando((v) => !v)} className={`${btnCls} ${editando ? 'border-brand-500 text-brand-400' : ''}`}>
-            {editando ? 'Listo' : 'Editar lista'}
-          </button>
+          {editable && (
+            <button onClick={() => setEditando((v) => !v)} className={`${btnCls} ${editando ? 'border-brand-500 text-brand-400' : ''}`}>
+              {editando ? 'Listo' : 'Editar lista'}
+            </button>
+          )}
         </div>
       }
     >
@@ -69,6 +72,7 @@ export default function SgcChecklist({
                   <span className={`text-sm ${i.estado === 'terminado' ? 'text-slate-400 line-through decoration-slate-600' : 'text-slate-200'}`}>{i.nombre}</span>
                 )}
               </div>
+              <fieldset disabled={!editable} className="contents">
               <input
                 value={i.nota}
                 onChange={(e) => set(i.id, { nota: e.target.value })}
@@ -98,6 +102,7 @@ export default function SgcChecklist({
                   </button>
                 )}
               </div>
+              </fieldset>
             </div>
           ))}
         </div>

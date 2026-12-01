@@ -1,5 +1,8 @@
 ---
 import SgcApp from './SgcApp';
+import { puedeEditarSgc } from '@/lib/calidad-sgc-permisos';
+
+const editable = puedeEditarSgc(Astro.locals.usuario);
 ---
 
 <div>
@@ -11,5 +14,5 @@ import SgcApp from './SgcApp';
     </p>
   </header>
 
-  <SgcApp client:only="react" />
+  <SgcApp client:only="react" editable={editable} />
 </div>

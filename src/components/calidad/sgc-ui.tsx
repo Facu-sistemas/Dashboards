@@ -1,4 +1,8 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
+
+/** ¿La cuenta actual puede editar el tablero? (solo Laura y dev; ver lib/calidad-sgc-permisos.ts). */
+export const SgcEditableContext = createContext(true);
+export const useSgcEditable = () => useContext(SgcEditableContext);
 import { fmtPct, semaforo, type Semaforo } from './sgc-calc';
 import type { EstadoItem } from './sgc-types';
 

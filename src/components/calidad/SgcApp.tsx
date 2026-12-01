@@ -3,6 +3,7 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import { SECCIONES, type CierresSgc, type SeccionSgc, type SgcDatos, type SgcGuardado } from './sgc-types';
 import SgcCierres from './SgcCierres';
+import { SgcEditableContext, useSgcEditable } from './sgc-ui';
 import { SGC_PLANTILLA, SGC_USAR_EJEMPLO } from './sgc-plantilla';
 import { mesActual, resumenMatriz } from './sgc-calc';
 import SgcResumen, { type Destino } from './SgcResumen';
@@ -24,6 +25,7 @@ const VISTAS: { v: Vista; label: string }[] = [
 type EstadoGuardado = 'idle' | 'guardando' | 'ok' | 'error';
 
 function SgcInner() {
+  const editable = useSgcEditable();
   const query = useApiQuery<SgcGuardado>(['calidad-sgc'], '/api/calidad-sgc');
   const cierres = useApiQuery<CierresSgc>(['calidad-sgc-cierres'], '/api/calidad-sgc-cierres');
   const [cerrando, setCerrando] = useState(false);
@@ -80,7 +82,7 @@ function SgcInner() {
   // así el punto de partida queda en la base y desde ahí se edita.
   const sembrado = useRef(false);
   useEffect(() => {
-    if (!datos || !disponible || sembrado.current || !SGC_USAR_EJEMPLO) return;
+    if (!datos || !disponible || sembrado.current || !SGC_USAR_EJEMPLO || !editable) return;
     sembrado.current = true;
     for (const s of sinGuardar) guardar(s, datos[s]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -116,6 +118,7 @@ function SgcInner() {
   );
 
   const set = <K extends SeccionSgc>(s: K, valor: SgcDatos[K]) => {
+    if (!editable) return;
     let v = valor;
     // Las matrices registran solas el % del mes en curso para el gráfico de evolución.
     if (s === 'general' || s === 'colchones') {
@@ -156,7 +159,14 @@ function SgcInner() {
           ))}
         </nav>
         <span className="text-xs text-slate-400">
-          {!disponible ? (
+          {!editable ? (
+            <span
+              className="rounded-full bg-slate-800 px-3 py-1 text-slate-300"
+              title="El tablero SGC lo editan solo Laura y el dev. Podés ver todo, filtrar y abrir el detalle."
+            >
+              👁 Solo lectura
+            </span>
+          ) : !disponible ? (
             <span className="text-status-yellow" title="Correr docs/calidad-sgc-schema.sql en Supabase">
               Falta crear la tabla en Supabase: los cambios no se guardan.
             </span>
@@ -198,10 +208,12 @@ function SgcInner() {
   );
 }
 
-export default function SgcApp() {
+export default function SgcApp({ editable = false }: { editable?: boolean }) {
   return (
     <QueryProvider>
-      <SgcInner />
+      <SgcEditableContext.Provider value={editable}>
+        <SgcInner />
+      </SgcEditableContext.Provider>
     </QueryProvider>
   );
 }

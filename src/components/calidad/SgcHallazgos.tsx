@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Eficacia, Esfuerzo, EstadoHallazgo, Hallazgo, SiNo, TipoHallazgo } from './sgc-types';
 import { EFICACIA, ESFUERZO, ESTADO_HALLAZGO, TIPO_HALLAZGO, diasEntre, fmtFecha, hoyIso, nuevoId, prioridadHallazgo } from './sgc-calc';
-import { Campo, Chip, Dot, Modal, Section, btnCls, btnPrimCls, inputCls } from './sgc-ui';
+import { Campo, Chip, Dot, Modal, Section, btnCls, btnPrimCls, inputCls, useSgcEditable } from './sgc-ui';
 
 const VACIO: Omit<Hallazgo, 'id'> = {
   numero: '',
@@ -31,6 +31,7 @@ export default function SgcHallazgos({
   const [resp, setResp] = useState('todos');
   const [origen, setOrigen] = useState('todos');
   const [buscar, setBuscar] = useState('');
+  const editable = useSgcEditable();
   const origenes = useMemo(() => [...new Set(hallazgos.map((h) => h.origen).filter(Boolean))].sort(), [hallazgos]);
   const [edit, setEdit] = useState<Hallazgo | null>(null);
   const hoy = hoyIso();
@@ -105,9 +106,11 @@ export default function SgcHallazgos({
         title={`No conformidades, observaciones y oportunidades de mejora (${filas.length})`}
         subtitle="Ordenadas por urgencia: primero las no conformidades sin tratamiento. Tocá una fila para ver el detalle o editarla."
         actions={
-          <button onClick={() => setEdit({ id: nuevoId('h'), ...VACIO, fecha: hoy })} className={btnPrimCls}>
-            + Nueva no conformidad
-          </button>
+          editable && (
+            <button onClick={() => setEdit({ id: nuevoId('h'), ...VACIO, fecha: hoy })} className={btnPrimCls}>
+              + Nueva no conformidad
+            </button>
+          )
         }
       >
         <div className="flex flex-wrap gap-2">
@@ -188,9 +191,10 @@ export default function SgcHallazgos({
                   </button>
                   <select
                     value={h.estado}
+                    disabled={!editable}
                     onChange={(ev) => cambiarEstado(h.id, ev.target.value as EstadoHallazgo)}
-                    className={`${inputCls} shrink-0 md:w-44`}
-                    title="Cambiar el grado de cumplimiento"
+                    className={`${inputCls} shrink-0 disabled:opacity-70 md:w-44`}
+                    title={editable ? 'Cambiar el grado de cumplimiento' : 'Grado de cumplimiento (solo lectura)'}
                   >
                     {(Object.keys(ESTADO_HALLAZGO) as EstadoHallazgo[]).map((k) => (
                       <option key={k} value={k}>{ESTADO_HALLAZGO[k].label}</option>
@@ -243,12 +247,19 @@ function EditorHallazgo({
   onCerrar: () => void;
 }) {
   const [h, setH] = useState(inicial);
+  const editable = useSgcEditable();
   const set = <K extends keyof Hallazgo>(k: K, v: Hallazgo[K]) => setH((x) => ({ ...x, [k]: v }));
   return (
     <Modal
       title={nuevo ? 'Nuevo hallazgo' : `Hallazgo ${h.numero ? `N° ${h.numero}` : ''}`}
       onClose={onCerrar}
       footer={
+        !editable ? (
+          <>
+            <span className="text-xs text-slate-500">Solo lectura: lo editan Laura y el dev.</span>
+            <button onClick={onCerrar} className={btnCls}>Cerrar</button>
+          </>
+        ) : (
         <>
           {!nuevo ? (
             <button onClick={() => confirm('¿Borrar este hallazgo?') && onBorrar()} className="text-sm text-status-red hover:underline">
@@ -264,8 +275,10 @@ function EditorHallazgo({
             </button>
           </div>
         </>
+        )
       }
     >
+      <fieldset disabled={!editable} className="contents">
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo label="Tipo">
           <select value={h.tipo} onChange={(e) => set('tipo', e.target.value as TipoHallazgo)} className={inputCls}>
@@ -365,6 +378,7 @@ function EditorHallazgo({
       <div className="mt-3">
         <Chip sem={ESTADO_HALLAZGO[h.estado].sem}>{ESTADO_HALLAZGO[h.estado].label}</Chip>
       </div>
+      </fieldset>
     </Modal>
   );
 }

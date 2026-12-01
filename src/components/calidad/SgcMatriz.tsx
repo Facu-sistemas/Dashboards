@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ACTIVIDADES, FASES, type AreaSgc, type EstadoItem, type MatrizSgc } from './sgc-types';
 import { ESTADO_ITEM, UMBRAL_AMARILLO, UMBRAL_VERDE, fmtPct, nuevoId, resumenMatriz, semaforo, type AvanceArea } from './sgc-calc';
-import { Barra, Chip, Dot, ESTADO_CELDA, PctSem, Section, btnCls, inputCls } from './sgc-ui';
+import { Barra, Chip, Dot, ESTADO_CELDA, PctSem, Section, btnCls, inputCls, useSgcEditable } from './sgc-ui';
 
 type Orden = 'planilla' | 'peor' | 'mejor';
 const ESTADOS: EstadoItem[] = ['terminado', 'en_proceso', 'pendiente', 'revisar', 'na'];
@@ -31,6 +31,7 @@ export default function SgcMatriz({
   const [buscar, setBuscar] = useState('');
   const [abierta, setAbierta] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
+  const editable = useSgcEditable();
   const [nueva, setNueva] = useState('');
   const [menu, setMenu] = useState<Menu | null>(null);
 
@@ -94,7 +95,11 @@ export default function SgcMatriz({
     <div className="flex flex-col gap-4">
       <Section
         title="Avance por área y actividad"
-        subtitle="Tocá un casillero para cambiarle el estado. Tocá el nombre de un área para ver qué le falta."
+        subtitle={
+          editable
+            ? 'Tocá un casillero para cambiarle el estado. Tocá el nombre de un área para ver qué le falta.'
+            : 'Tocá el nombre de un área para ver qué está bien y qué le falta. Pasá el mouse por un casillero para ver su estado.'
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar área…" className={`${inputCls} w-40`} />
@@ -103,9 +108,11 @@ export default function SgcMatriz({
               <option value="peor">Más atrasadas primero</option>
               <option value="mejor">Más avanzadas primero</option>
             </select>
-            <button onClick={() => setEditando((v) => !v)} className={`${btnCls} ${editando ? 'border-brand-500 text-brand-400' : ''}`}>
-              {editando ? 'Listo' : 'Editar áreas'}
-            </button>
+            {editable && (
+              <button onClick={() => setEditando((v) => !v)} className={`${btnCls} ${editando ? 'border-brand-500 text-brand-400' : ''}`}>
+                {editando ? 'Listo' : 'Editar áreas'}
+              </button>
+            )}
           </div>
         }
       >
@@ -208,11 +215,12 @@ export default function SgcMatriz({
                             <button
                               onClick={(ev) => {
                                 ev.stopPropagation();
+                                if (!editable) return;
                                 const r = ev.currentTarget.getBoundingClientRect();
                                 setMenu({ areaId: area.id, actId: c.id, x: r.left, y: r.bottom + 4 });
                               }}
                               title={`${area.nombre} · ${c.nombre}: ${e ? ESTADO_ITEM[e].label : 'Sin cargar'}`}
-                              className={`flex h-7 w-7 items-center justify-center rounded text-xs font-semibold transition hover:scale-110 hover:ring-2 hover:ring-slate-400 ${est.cls}`}
+                              className={`flex h-7 w-7 items-center justify-center rounded text-xs font-semibold transition ${editable ? 'hover:scale-110 hover:ring-2 hover:ring-slate-400' : 'cursor-default'} ${est.cls}`}
                             >
                               {est.icon}
                             </button>

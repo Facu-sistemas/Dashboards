@@ -12,7 +12,7 @@ import {
   type CambioArea,
   type Tendencia,
 } from './sgc-cierres-calc';
-import { Barra, Chip, Dot, ESTADO_CELDA, PctSem, Section, btnCls, btnPrimCls, inputCls } from './sgc-ui';
+import { Barra, Chip, Dot, ESTADO_CELDA, PctSem, Section, btnCls, btnPrimCls, inputCls, useSgcEditable } from './sgc-ui';
 
 const HOY = 'hoy';
 type Matriz = 'general' | 'colchones';
@@ -55,6 +55,7 @@ export default function SgcCierres({
   cerrando: boolean;
 }) {
   const lista = cierres?.cierres ?? [];
+  const editable = useSgcEditable();
   const [desde, setDesde] = useState<string | null>(null);
   const [hasta, setHasta] = useState<string>(HOY);
   const [matriz, setMatriz] = useState<Matriz>('general');
@@ -93,7 +94,7 @@ export default function SgcCierres({
     <Section
       title="Cierres mensuales"
       subtitle="El último día de cada mes, a las 23 h, se guarda sola una foto del tablero. Comparando dos fotos se ve qué subió, qué bajó y qué es nuevo."
-      actions={botonCerrar}
+      actions={editable ? botonCerrar : undefined}
     >
       {!cierres?.disponible ? (
         <p className="rounded-md border border-status-yellow/30 bg-status-yellow/10 px-3 py-2 text-xs text-status-yellow">

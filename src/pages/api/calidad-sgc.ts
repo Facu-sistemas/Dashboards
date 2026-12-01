@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { guardarSeccionSgc, leerSgc } from '@/lib/supabase/calidad-sgc';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
+import { puedeEditarSgc } from '@/lib/calidad-sgc-permisos';
 
 export const prerender = false;
 
@@ -76,9 +77,10 @@ export const GET: APIRoute = async (context) => {
   return handleApiRoute(() => leerSgc());
 };
 
-// POST /api/calidad-sgc — guarda una sección entera ({ seccion, datos }).
+// POST /api/calidad-sgc — guarda una sección entera ({ seccion, datos }). Solo Laura y dev.
 export const POST: APIRoute = async (context) => {
-  if (!puedeVer(context.locals)) return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
+  if (!puedeVer(context.locals) || !puedeEditarSgc(context.locals.usuario))
+    return jsonResponse({ ok: false, error: 'Solo Laura y el dev pueden editar el tablero SGC' }, { status: 403 });
   return handleApiRoute(async () => {
     let body: unknown;
     try {

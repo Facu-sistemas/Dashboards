@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Accion, EstadoAccion } from './sgc-types';
 import { fmtFecha, hoyIso, nuevoId, situacionAccion, type SituacionAccion } from './sgc-calc';
-import { Campo, Chip, Modal, Section, btnCls, btnPrimCls, inputCls } from './sgc-ui';
+import { Campo, Chip, Modal, Section, btnCls, btnPrimCls, inputCls, useSgcEditable } from './sgc-ui';
 
 const ESTADOS: { v: EstadoAccion; label: string }[] = [
   { v: 'pendiente', label: 'Pendiente' },
@@ -53,18 +53,21 @@ export default function SgcAcciones({ acciones, onChange, filtroInicial }: { acc
     setEdit(null);
   };
 
+  const editable = useSgcEditable();
   return (
     <div className="flex flex-col gap-4">
       <Section
         title="Plan de acción (minutas de trabajo)"
         subtitle="Objetivo: asegurar la calidad de los procesos productivos y productos. Se mide por cumplimiento de las actividades. Rojo = vencida, amarillo = en proceso o vence esta semana."
         actions={
-          <button
-            onClick={() => setEdit({ id: nuevoId('a'), fechaReunion: hoy, actividad: '', accion: '', indicador: '', responsable: '', fechaCompromiso: null, frecuencia: '', estado: 'pendiente' })}
-            className={btnPrimCls}
-          >
-            + Nueva acción
-          </button>
+          editable && (
+            <button
+              onClick={() => setEdit({ id: nuevoId('a'), fechaReunion: hoy, actividad: '', accion: '', indicador: '', responsable: '', fechaCompromiso: null, frecuencia: '', estado: 'pendiente' })}
+              className={btnPrimCls}
+            >
+              + Nueva acción
+            </button>
+          )
         }
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -120,8 +123,9 @@ export default function SgcAcciones({ acciones, onChange, filtroInicial }: { acc
                     <td className="py-2">
                       <select
                         value={a.estado}
+                        disabled={!editable}
                         onChange={(e) => onChange(acciones.map((x) => (x.id === a.id ? { ...x, estado: e.target.value as EstadoAccion } : x)))}
-                        className={`${inputCls} py-1 md:w-32`}
+                        className={`${inputCls} py-1 disabled:opacity-70 md:w-32`}
                       >
                         {ESTADOS.map((e) => (
                           <option key={e.v} value={e.v}>{e.label}</option>
@@ -154,12 +158,19 @@ export default function SgcAcciones({ acciones, onChange, filtroInicial }: { acc
 
 function EditorAccion({ inicial, nuevo, onGuardar, onBorrar, onCerrar }: { inicial: Accion; nuevo: boolean; onGuardar: (a: Accion) => void; onBorrar: () => void; onCerrar: () => void }) {
   const [a, setA] = useState(inicial);
+  const editable = useSgcEditable();
   const set = <K extends keyof Accion>(k: K, v: Accion[K]) => setA((x) => ({ ...x, [k]: v }));
   return (
     <Modal
-      title={nuevo ? 'Nueva acción' : 'Editar acción'}
+      title={nuevo ? 'Nueva acción' : editable ? 'Editar acción' : 'Acción'}
       onClose={onCerrar}
       footer={
+        !editable ? (
+          <>
+            <span className="text-xs text-slate-500">Solo lectura: lo editan Laura y el dev.</span>
+            <button onClick={onCerrar} className={btnCls}>Cerrar</button>
+          </>
+        ) : (
         <>
           {!nuevo ? (
             <button onClick={() => confirm('¿Borrar esta acción?') && onBorrar()} className="text-sm text-status-red hover:underline">Borrar</button>
@@ -171,8 +182,10 @@ function EditorAccion({ inicial, nuevo, onGuardar, onBorrar, onCerrar }: { inici
             <button onClick={() => onGuardar(a)} disabled={!a.actividad.trim()} className={`${btnPrimCls} disabled:opacity-40`}>Guardar</button>
           </div>
         </>
+        )
       }
     >
+      <fieldset disabled={!editable} className="contents">
       <div className="grid gap-3 sm:grid-cols-2">
         <Campo label="Actividad" className="sm:col-span-2">
           <textarea value={a.actividad} onChange={(e) => set('actividad', e.target.value)} rows={2} className={inputCls} />
@@ -203,6 +216,7 @@ function EditorAccion({ inicial, nuevo, onGuardar, onBorrar, onCerrar }: { inici
           </select>
         </Campo>
       </div>
+      </fieldset>
     </Modal>
   );
 }
