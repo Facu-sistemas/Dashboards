@@ -164,10 +164,12 @@ async function monthlyCantidadYUE(domain: OdooDomain, start: string, endExclusiv
   return { cant, ue };
 }
 
-export async function getVentasGerencia(): Promise<VentasGerenciaResult> {
+/** @param yearParam año a mostrar; por defecto el año en curso. Años pasados o futuros se muestran con los 12 meses. */
+export async function getVentasGerencia(yearParam?: number): Promise<VentasGerenciaResult> {
   const today = getArgentinaTodayIso();
-  const year = Number(today.slice(0, 4));
-  const mesesConDatos = Number(today.slice(5, 7));
+  const currentYear = Number(today.slice(0, 4));
+  const year = yearParam ?? currentYear;
+  const mesesConDatos = year === currentYear ? Number(today.slice(5, 7)) : 12;
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const start = `${year}-01-01`;
   const endExclusive = `${year + 1}-01-01`;
@@ -179,7 +181,7 @@ export async function getVentasGerencia(): Promise<VentasGerenciaResult> {
     monthlyCantidadYUE([['product_id.categ_id', 'child_of', COLCHONES_CATEG_ID]], start, endExclusive),
     monthlyQtyByCategory([...baseDomain, ['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, 'product_uom_qty'),
     monthlyInvoicedByCategory(REVENTA_CATEG_ID, start, endExclusive),
-    getObjetivosGerencia(),
+    getObjetivosGerencia(year),
     getDiasHabiles(year),
   ]);
 

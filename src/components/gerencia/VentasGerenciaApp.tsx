@@ -7,7 +7,7 @@ import GerenciaSyncButton from './GerenciaSyncButton';
 import VentasGerenciaKpiCard from './VentasGerenciaKpiCard';
 import VentasGerenciaChart from './VentasGerenciaChart';
 import DesvioMensualChart from './DesvioMensualChart';
-import PeriodPicker, { periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
+import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
 import MedidaToggle, { seriesPorMedida, type Medida } from './MedidaToggle';
@@ -77,7 +77,9 @@ function eqSillonesMonthly(sillones: number[], colchones: number[], block: numbe
 }
 
 function VentasGerenciaInner() {
-  const query = useApiQuery<VentasGerenciaResult>(['ventas-gerencia'], '/api/ventas-gerencia');
+  const [anio, setAnio] = useState(anioActual);
+  const { key, path } = queryPorAnio('ventas-gerencia', anio);
+  const query = useApiQuery<VentasGerenciaResult>(key, path);
   const data = query.data;
   const nMeses = data?.mesesConDatos ?? 12;
   const [periodo, setPeriodo] = useState(periodoActual);
@@ -97,7 +99,7 @@ function VentasGerenciaInner() {
             <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
           </div>
         </div>
-        {data && <PeriodPicker nMeses={nMeses} periodo={periodo} onChange={setPeriodo} />}
+        {data && <PeriodPicker nMeses={nMeses} periodo={periodo} onChange={setPeriodo} anio={anio} onAnioChange={setAnio} />}
         {data && <MedidaToggle medida={medida} onChange={setMedida} />}
       </div>
 

@@ -4,8 +4,8 @@ import { searchReadAll } from './client';
  * Objetivo mensual de CNC % facturación, cargado a mano por Gerencia en la hoja
  * "Hoja2" del dashboard de hojas de cálculo "Reunión de equipo de gestión"
  * (spreadsheet.dashboard 40). Fila de meses (ENERO…DICIEMBRE) y, debajo, el
- * objetivo en puntos porcentuales (0,60 = 0,60%). Vale para el mes del año,
- * sin importar el año.
+ * objetivo en puntos porcentuales (0,60 = 0,60%). Un bloque por año: una fila
+ * "Objetivos | <año> | ENERO…DICIEMBRE" y debajo los valores.
  *
  * Odoo guarda la hoja como un snapshot (base64) más una cola de revisiones
  * (comandos CREATE_SHEET / UPDATE_CELL); acá se reproduce la cola sobre el
@@ -78,11 +78,26 @@ export function celdasDeHoja(
   return [...hojas.values()].find((h) => esHoja(h.name))?.celdas ?? null;
 }
 
-/** Objetivo por mes del año (1–12), en puntos porcentuales. Falta el mes → sin objetivo. */
-export function objetivosDeCeldas(celdas: Celdas): Record<number, number> {
+/**
+ * Objetivo por mes del año (1–12), en puntos porcentuales. Falta el mes → sin objetivo.
+ * Con `year`, lee solo el bloque cuyo encabezado es "Objetivos | <year>" (si la hoja
+ * tiene encabezados de año y no está el pedido, no hay objetivos). Sin encabezados
+ * de año (formato viejo, un solo bloque) lee la hoja entera.
+ */
+export function objetivosDeCeldas(celdas: Celdas, year?: number): Record<number, number> {
+  const filasDeAnio = new Map<number, number>(); // año → fila (base 0) del encabezado
+  for (const [clave, v] of celdas) {
+    const [col, row] = clave.split(',').map(Number) as [number, number];
+    const n = Number(String(v).trim());
+    if (col === 1 && Number.isInteger(n) && n > 2000 && String(celdas.get(`0,${row}`) ?? '').trim().toLowerCase() === 'objetivos') filasDeAnio.set(n, row);
+  }
+  const filaEncabezado = year !== undefined && filasDeAnio.size > 0 ? (filasDeAnio.get(year) ?? -1) : undefined;
+  if (filaEncabezado === -1) return {};
+
   const out: Record<number, number> = {};
   for (const [clave, v] of celdas) {
     const [col, row] = clave.split(',').map(Number) as [number, number];
+    if (filaEncabezado !== undefined && row !== filaEncabezado) continue;
     const m = MESES.indexOf(String(v).trim().toLowerCase());
     if (m < 0) continue;
     const valor = Number(String(celdas.get(`${col},${row + 1}`) ?? '').replace(',', '.'));
@@ -112,10 +127,10 @@ export async function cargarCeldasDeGestion(esHoja: (nombre: string) => boolean)
   return celdasDeHoja(dash[0]?.spreadsheet_snapshot ?? false, revs, esHoja);
 }
 
-export async function getCncObjetivos(): Promise<Record<number, number>> {
+export async function getCncObjetivos(year?: number): Promise<Record<number, number>> {
   try {
     const celdas = await cargarCeldasDeGestion((n) => n.trim().toLowerCase() === HOJA);
-    return celdas ? objetivosDeCeldas(celdas) : {};
+    return celdas ? objetivosDeCeldas(celdas, year) : {};
   } catch (err) {
     // Sin objetivo el indicador igual funciona: solo falta la línea de meta.
     console.error('[cnc-objetivos]', err instanceof Error ? err.message : err);

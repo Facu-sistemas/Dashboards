@@ -9,6 +9,19 @@ export const TRIMESTRES: [string, number[]][] = [
 /** Período con el que arrancan las pestañas: el mes en curso. */
 export const periodoActual = () => `M${new Date().getMonth()}`;
 
+export const anioActual = () => new Date().getFullYear();
+
+/** Años del desplegable: desde que hay datos (2026) hasta el año que viene, para poder mirar los objetivos ya cargados. */
+export function aniosDisponibles(): number[] {
+  const hasta = anioActual() + 1;
+  return Array.from({ length: hasta - 2026 + 1 }, (_, i) => 2026 + i);
+}
+
+/** Clave de cache + URL de la query de cada tab. El año en curso usa la clave/URL de siempre (así sigue valiendo la precarga del servidor). */
+export function queryPorAnio(clave: string, anio: number): { key: string[]; path: string } {
+  return anio === anioActual() ? { key: [clave], path: `/api/${clave}` } : { key: [clave, String(anio)], path: `/api/${clave}?year=${anio}` };
+}
+
 /** "ACU" (all elapsed months), "M<i>" (one month), or a TRIMESTRES key — shared across every Gerencia General tab with a period selector. */
 export function idxsForPeriodo(periodo: string, nMeses: number): number[] {
   if (periodo === 'ACU') return Array.from({ length: nMeses }, (_, i) => i);
@@ -42,9 +55,12 @@ interface Props {
   onChange: (p: string) => void;
   /** Índice (0-11) del primer mes con datos; los anteriores se muestran deshabilitados. */
   primerMes?: number;
+  /** Si se pasan, muestra el desplegable de año a la izquierda de los meses. */
+  anio?: number;
+  onAnioChange?: (anio: number) => void;
 }
 
-export default function PeriodPicker({ nMeses, periodo, onChange, primerMes = 0 }: Props) {
+export default function PeriodPicker({ nMeses, periodo, onChange, primerMes = 0, anio, onAnioChange }: Props) {
   const btnClass = (active: boolean, disabled: boolean) =>
     `rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
       disabled
@@ -56,6 +72,22 @@ export default function PeriodPicker({ nMeses, periodo, onChange, primerMes = 0 
 
   return (
     <div className="flex flex-wrap items-center gap-3">
+      {anio !== undefined && onAnioChange && (
+        <div className="flex items-center gap-1.5">
+          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Año</span>
+          <select
+            value={anio}
+            onChange={(e) => onAnioChange(Number(e.target.value))}
+            className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-xs font-medium text-slate-200 focus:border-brand-500 focus:outline-none"
+          >
+            {aniosDisponibles().map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Mes</span>
         {MESES.map((mes, i) => {

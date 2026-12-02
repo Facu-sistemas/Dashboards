@@ -25,6 +25,8 @@ export interface Sheet {
 
 export interface SheetDoc {
   sheets: Sheet[];
+  /** id (uuid) de la última revisión que ya incluye este snapshot. */
+  revisionId?: string;
 }
 
 /**
@@ -92,9 +94,98 @@ export async function fetchDashboardSnapshotOrLatestShare(dashboardId: number, l
   const snapshot = records[0]?.spreadsheet_snapshot;
   if (snapshot) {
     const doc = decodeSnapshot(snapshot, label);
-    if (doc.sheets[0]?.cells) return doc;
+    if (doc.sheets[0]?.cells) {
+      await applyPendingRevisions(doc, dashboardId);
+      return doc;
+    }
   }
   return fetchLatestDashboardShareSnapshot(dashboardId, label);
+}
+
+type RevisionRow = {
+  revision_id: string;
+  commands: string;
+};
+
+interface SheetCommand {
+  type: string;
+  sheetId?: string;
+  col?: number;
+  row?: number;
+  content?: string;
+  target?: { left: number; right: number; top: number; bottom: number }[];
+}
+
+
+/**
+ * Odoo NO regraba `spreadsheet_snapshot` en cada edición: mientras alguien
+ * edita el tablero, los cambios quedan como revisiones (`spreadsheet.revision`,
+ * una por cambio) y el snapshot recién se actualiza cuando Odoo lo decide.
+ * Confirmado en vivo (2026-12-02): cargando objetivos 2027 en el tablero 40, el
+ * snapshot seguía con los valores viejos y 43 revisiones pendientes. Acá se
+ * aplican esas revisiones (las posteriores a `doc.revisionId`) sobre el
+ * snapshot para ver lo mismo que se ve en pantalla. Soporta lo que usa la
+ * carga de objetivos: UPDATE_CELL, DELETE_CONTENT, CLEAR_CELL y deshacer/
+ * rehacer; el resto (bordes, formato, estilos) no cambia valores y se ignora.
+ * Si aparece un comando que mueve filas/columnas/hojas, los números de celda
+ * dejan de ser confiables: se avisa por consola.
+ */
+async function applyPendingRevisions(doc: SheetDoc, dashboardId: number): Promise<void> {
+  let revisions: RevisionRow[];
+  try {
+    revisions = await searchRead<RevisionRow>({
+      model: 'spreadsheet.revision',
+      domain: [['res_model', '=', 'spreadsheet.dashboard'], ['res_id', '=', dashboardId]],
+      fields: ['revision_id', 'commands'],
+      order: 'id asc',
+      limit: 5000,
+    });
+  } catch (err) {
+    console.warn('[spreadsheet-snapshot] no se pudieron leer las revisiones pendientes; se usa solo el snapshot', err);
+    return;
+  }
+  const lastIncluded = doc.revisionId ? revisions.findIndex((r) => r.revision_id === doc.revisionId) : -1;
+  const pending = revisions.slice(lastIncluded + 1);
+  if (pending.length === 0) return;
+
+  const undone = new Set<string>();
+  const parsed: { id: string; commands: SheetCommand[] }[] = [];
+  for (const rev of pending) {
+    let body: { type?: string; commands?: SheetCommand[]; undoneRevisionId?: string; redoneRevisionId?: string };
+    try {
+      body = JSON.parse(rev.commands);
+    } catch {
+      continue;
+    }
+    if (body.type === 'REVISION_UNDONE' && body.undoneRevisionId) undone.add(body.undoneRevisionId);
+    else if (body.type === 'REVISION_REDONE' && body.redoneRevisionId) undone.delete(body.redoneRevisionId);
+    else if (Array.isArray(body.commands)) parsed.push({ id: rev.revision_id, commands: body.commands });
+  }
+
+  const STRUCTURAL = new Set(['ADD_COLUMNS_ROWS', 'REMOVE_COLUMNS_ROWS', 'CREATE_SHEET', 'DELETE_SHEET', 'DUPLICATE_SHEET', 'MOVE_COLUMNS_ROWS']);
+  const sheetOf = (sheetId: string | undefined) => doc.sheets.find((sh) => (sh as { id?: string }).id === sheetId) ?? doc.sheets[0];
+  for (const rev of parsed) {
+    if (undone.has(rev.id)) continue;
+    for (const cmd of rev.commands) {
+      const sheet = sheetOf(cmd.sheetId);
+      if (!sheet) continue;
+      sheet.cells ??= {};
+      if (cmd.type === 'UPDATE_CELL' && cmd.col !== undefined && cmd.row !== undefined) {
+        if (!('content' in cmd)) continue; // solo cambió estilo/formato
+        const key = `${indexToColLetter(cmd.col)}${cmd.row + 1}`;
+        if (cmd.content === undefined || cmd.content === '') delete sheet.cells[key];
+        else sheet.cells[key] = { ...sheet.cells[key], content: cmd.content };
+      } else if (cmd.type === 'CLEAR_CELL' && cmd.col !== undefined && cmd.row !== undefined) {
+        delete sheet.cells[`${indexToColLetter(cmd.col)}${cmd.row + 1}`];
+      } else if (cmd.type === 'DELETE_CONTENT' && cmd.target) {
+        for (const z of cmd.target) {
+          for (let r = z.top; r <= z.bottom; r++) for (let c = z.left; c <= z.right; c++) delete sheet.cells[`${indexToColLetter(c)}${r + 1}`];
+        }
+      } else if (STRUCTURAL.has(cmd.type)) {
+        console.warn(`[spreadsheet-snapshot] revisión con ${cmd.type} en el tablero ${dashboardId}: las posiciones de celda pueden estar corridas hasta que Odoo regrabe el snapshot`);
+      }
+    }
+  }
 }
 
 /** write_date (UTC, "YYYY-MM-DD HH:mm:ss") de un tablero — para mostrar cuándo se editó por última vez. */

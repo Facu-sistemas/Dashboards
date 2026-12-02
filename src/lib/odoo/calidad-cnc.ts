@@ -94,7 +94,7 @@ export async function getCncData(mes: string): Promise<CncData> {
       domain: [['id', '=', PRODUCTO_HORA_ID]],
       fields: ['lst_price'],
     }),
-    getCncObjetivos(),
+    getCncObjetivos(Number(mes.slice(0, 4))),
   ]);
 
   const regiones = await getRegiones(rows.flatMap((r) => (r.partner_id ? [r.partner_id[0]] : [])));

@@ -94,21 +94,25 @@ type ObjetivoPorDia = { colchones: Map<string, number>; living: Map<string, numb
 async function getObjetivoPorDia(start: string, endExclusive: string): Promise<ObjetivoPorDia> {
   const lastDay = addDaysIso(endExclusive, -1);
   const years = [...new Set([start.slice(0, 4), lastDay.slice(0, 4)])].map(Number);
-  const [objetivos, esHabil, diasPorAnio] = await Promise.all([
-    getObjetivosGerencia(),
+  const [objetivosPorAnio, esHabil, diasPorAnio] = await Promise.all([
+    Promise.all(years.map((y) => getObjetivosGerencia(y))),
     getBusinessDayChecker(),
     Promise.all(years.map((y) => getDiasHabiles(y))),
   ]);
+  const objetivosDe = new Map(years.map((y, i) => [y, objetivosPorAnio[i]!]));
+  // El total anual de referencia es el del año en que termina el rango (el más reciente).
+  const objetivos = objetivosPorAnio[objetivosPorAnio.length - 1]!;
   const diasTotal = new Map(years.map((y, i) => [y, diasPorAnio[i]!.diasTotal]));
 
   const colchones = new Map<string, number>();
   const living = new Map<string, number>();
   for (const day of everyDay(start, endExclusive)) {
     const month = Number(day.slice(5, 7)) - 1;
+    const objDia = objetivosDe.get(Number(day.slice(0, 4)))!;
     const habiles = diasTotal.get(Number(day.slice(0, 4)))?.[month] ?? 0;
     const habil = habiles > 0 && esHabil(day);
-    colchones.set(day, habil ? (objetivos.produccion.colchones[month] ?? 0) / habiles : 0);
-    living.set(day, habil ? (objetivos.produccion.sillones[month] ?? 0) / habiles : 0);
+    colchones.set(day, habil ? (objDia.produccion.colchones[month] ?? 0) / habiles : 0);
+    living.set(day, habil ? (objDia.produccion.sillones[month] ?? 0) / habiles : 0);
   }
   return { colchones, living, totalAnual: { colchones: objetivos.totales.produccion.colchones, living: objetivos.totales.produccion.sillones } };
 }

@@ -1,5 +1,6 @@
 import { fetchDashboardSnapshotOrLatestShare, getDashboardWriteDate, colLetterToIndex, type SheetDoc } from './spreadsheet-snapshot';
 import { OdooError } from './types';
+import { getArgentinaTodayIso } from './oee';
 
 /**
  * "Objetivos" — the ONE manually-typed table this whole area is allowed to
@@ -121,9 +122,53 @@ export function getObjetivosWriteDate(): Promise<string | null> {
   return getDashboardWriteDate(DASHBOARD_ID);
 }
 
-export async function getObjetivosGerencia(): Promise<ObjetivosGerencia> {
+/**
+ * La hoja trae un bloque por año, uno debajo del otro; cada bloque arranca con
+ * una fila "Objetivos | <año> | ENERO ...". Devuelve las filas de ese bloque
+ * (hasta el siguiente encabezado). Si la hoja no tiene encabezados de año
+ * (formato viejo, un solo bloque) devuelve todas las filas. Si tiene
+ * encabezados pero ninguno es del año pedido, devuelve [] (objetivos en 0,
+ * no los de otro año).
+ */
+function rowsDelAnio(doc: SheetDoc, rows: Row[], year: number): Row[] {
+  const sheet = doc.sheets[0]!;
+  const yearOfRow = (r: number): number | null => {
+    const raw = sheet.cells?.[`B${r + 1}`]?.content;
+    const n = Number(String(raw ?? '').trim());
+    return normalize(rows[r]?.label) === 'objetivos' && Number.isInteger(n) && n > 2000 ? n : null;
+  };
+  const headers: { row: number; year: number }[] = [];
+  for (let r = 0; r < rows.length; r++) {
+    const y = yearOfRow(r);
+    if (y !== null) headers.push({ row: r, year: y });
+  }
+  if (headers.length === 0) return rows;
+  const idx = headers.findIndex((h) => h.year === year);
+  if (idx === -1) return [];
+  const from = headers[idx]!.row + 1;
+  const to = headers[idx + 1]?.row ?? rows.length;
+  return rows.slice(from, to);
+}
+
+/** Años que tienen bloque cargado en la planilla de objetivos. */
+export async function getAniosConObjetivos(): Promise<number[]> {
   const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, DASHBOARD_LABEL);
-  const rows = readRows(doc);
+  const sheet = doc.sheets[0];
+  const years: number[] = [];
+  for (const [key, cell] of Object.entries(sheet?.cells ?? {})) {
+    const m = /^B(\d+)$/.exec(key);
+    if (!m) continue;
+    const label = sheet!.cells![`A${m[1]}`]?.content;
+    const n = Number(String(cell?.content ?? '').trim());
+    if (normalize(label) === 'objetivos' && Number.isInteger(n) && n > 2000) years.push(n);
+  }
+  return [...new Set(years)].sort((a, b) => a - b);
+}
+
+/** @param year año del bloque de la planilla a leer (por defecto, el año en curso en Argentina). */
+export async function getObjetivosGerencia(year: number = Number(getArgentinaTodayIso().slice(0, 4))): Promise<ObjetivosGerencia> {
+  const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, DASHBOARD_LABEL);
+  const rows = rowsDelAnio(doc, readRows(doc), year);
 
   const produccionStart = sectionStart(rows, 'produccion consensuado');
   const facturacionStart = sectionStart(rows, 'facturacion consensuado');

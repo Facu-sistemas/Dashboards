@@ -221,7 +221,7 @@ async function fetchOdooBase(year: number, lookbackMonths: number): Promise<Odoo
     consumoPorProducto(companyId, start, endExclusive, CONSUMO_COLCHONES_CATEG_IDS),
     consumoPorProducto(companyId, start, endExclusive, CONSUMO_LIVING_CATEG_IDS),
     produccionHistorica(companyId, start, endExclusive),
-    getObjetivosGerencia(),
+    getObjetivosGerencia(year),
     getDiasHabiles(year),
   ]);
 

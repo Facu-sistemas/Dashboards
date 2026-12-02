@@ -176,10 +176,12 @@ export async function getFacturacionTotalPesosMensual(year: number): Promise<num
   return toMonthlyArray(byMonth, months);
 }
 
-export async function getFacturacionGerencia(): Promise<FacturacionGerenciaResult> {
+/** @param yearParam año a mostrar; por defecto el año en curso. Años pasados o futuros se muestran con los 12 meses. */
+export async function getFacturacionGerencia(yearParam?: number): Promise<FacturacionGerenciaResult> {
   const today = getArgentinaTodayIso();
-  const year = Number(today.slice(0, 4));
-  const mesesConDatos = Number(today.slice(5, 7));
+  const currentYear = Number(today.slice(0, 4));
+  const year = yearParam ?? currentYear;
+  const mesesConDatos = year === currentYear ? Number(today.slice(5, 7)) : 12;
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const start = `${year}-01-01`;
   const endExclusive = `${year + 1}-01-01`;
@@ -213,7 +215,7 @@ export async function getFacturacionGerencia(): Promise<FacturacionGerenciaResul
     monthlyByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
     monthlyByCategory([['product_id', 'in', FLETE_PRODUCT_VARIANT_IDS]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
     monthlyByCategory([], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
-    getObjetivosGerencia(),
+    getObjetivosGerencia(year),
     getDiasHabiles(year),
   ]);
 

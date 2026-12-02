@@ -71,10 +71,12 @@ function toMonthlyArray(byMonth: Map<string, number>, months: string[]): number[
   return months.map((m) => byMonth.get(m) ?? 0);
 }
 
-export async function getProduccionGerencia(): Promise<ProduccionGerenciaResult> {
+/** @param yearParam año a mostrar; por defecto el año en curso. Años pasados o futuros se muestran con los 12 meses. */
+export async function getProduccionGerencia(yearParam?: number): Promise<ProduccionGerenciaResult> {
   const today = getArgentinaTodayIso();
-  const year = Number(today.slice(0, 4));
-  const mesesConDatos = Number(today.slice(5, 7));
+  const currentYear = Number(today.slice(0, 4));
+  const year = yearParam ?? currentYear;
+  const mesesConDatos = year === currentYear ? Number(today.slice(5, 7)) : 12;
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const start = `${year}-01-01`;
   const endExclusive = `${year + 1}-01-01`;
@@ -84,7 +86,7 @@ export async function getProduccionGerencia(): Promise<ProduccionGerenciaResult>
   const [livingRows, colchonesRows, objetivos, diasHabiles] = await Promise.all([
     fetchMonthlyRows(LIVING_CATEG_IDS, companyId, start, endExclusive, true),
     fetchMonthlyRows(COLCHONES_CATEG_IDS, companyId, start, endExclusive, true),
-    getObjetivosGerencia(),
+    getObjetivosGerencia(year),
     getDiasHabiles(year),
   ]);
 
