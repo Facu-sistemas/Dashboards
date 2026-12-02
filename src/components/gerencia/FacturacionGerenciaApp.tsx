@@ -6,13 +6,13 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import GerenciaSyncButton from './GerenciaSyncButton';
 import VentasGerenciaKpiCard from './VentasGerenciaKpiCard';
 import EvolutivoSemaforo from './EvolutivoSemaforo';
+import { fuenteDe } from './fuentes';
+import { EQ_BLO, EQ_COL, NOTA_EQUIVALENCIA } from './equivalencias';
 import FacturacionMontoChart from './FacturacionMontoChart';
 import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
 import MedidaToggle, { seriesPorMedida, type Medida } from './MedidaToggle';
-import UeVsCantidadChart from './UeVsCantidadChart';
-import UeVsCantidadDesvioChart from './UeVsCantidadDesvioChart';
 
 interface Props {
   dehydratedState?: DehydratedState;
@@ -41,11 +41,9 @@ interface FacturacionGerenciaResult {
   objetivoTotalAnual: { sillones: number; colchones: number; block: number; totalPesos: number };
 }
 
-// Sillón equivalente: mismo factor que Ventas (1 sillón = 3 colchones = 60kg
-// de block) — Facturación comparte esa convención con Ventas, a diferencia
-// de Producción (ver ProduccionGerenciaApp.tsx, EQ_COL_PROD = 10).
-const EQ_COL = 3;
-const EQ_BLO = 60;
+// Sillón equivalente: mismo factor que Ventas (ver equivalencias.ts) —
+// Facturación comparte esa convención con Ventas, a diferencia de Producción
+// (EQ_COL_PROD).
 
 function eqSillones(sillones: number, colchones: number, block: number): number {
   return sillones + colchones / EQ_COL + block / EQ_BLO;
@@ -92,7 +90,7 @@ function FacturacionGerenciaInner() {
   const data = query.data;
   const nMeses = data?.mesesConDatos ?? 12;
   const [periodo, setPeriodo] = useState(periodoActual);
-  const [medida, setMedida] = useState<Medida>('completo');
+  const [medida, setMedida] = useState<Medida>('ue');
 
   const idxs = useMemo(() => idxsForPeriodo(periodo, nMeses), [periodo, nMeses]);
 
@@ -154,10 +152,10 @@ function FacturacionGerenciaInner() {
                 {[series.sillones, series.colchones].map((s, i) => {
                   const k = i === 0 ? sillones : colchones;
                   return (
-                    <VentasGerenciaKpiCard key={s.label} label={s.label} real={k.real} objetivoProrrateado={k.obj} unidad="u" consensuado={consensuadoDelPeriodo(periodo, s.objetivo, s.objetivoAnual)} />
+                    <VentasGerenciaKpiCard key={s.label} label={s.label} tip={fuenteDe('facturacion', s.label)} real={k.real} objetivoProrrateado={k.obj} unidad="u" consensuado={consensuadoDelPeriodo(periodo, s.objetivo, s.objetivoAnual)} />
                   );
                 })}
-                <VentasGerenciaKpiCard label="Block (kg)" real={block.real} objetivoProrrateado={block.obj} unidad="kg" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.block, data.objetivoTotalAnual.block)} />
+                <VentasGerenciaKpiCard label="Block (kg)" tip={fuenteDe('facturacion', "Block (kg)")} real={block.real} objetivoProrrateado={block.obj} unidad="kg" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.block, data.objetivoTotalAnual.block)} />
                 <VentasGerenciaKpiCard
                   label="Total eq. sillones"
                   real={totalEq.real}
@@ -170,28 +168,20 @@ function FacturacionGerenciaInner() {
 
               <CumplimientoBars
                 rows={[
-                  { label: series.sillones.label, pct: pctOf(sillones.real, sillones.obj), real: sillones.real, objetivo: sillones.obj },
-                  { label: series.colchones.label, pct: pctOf(colchones.real, colchones.obj), real: colchones.real, objetivo: colchones.obj },
-                  { label: 'Block kg', pct: pctOf(block.real, block.obj), real: block.real, objetivo: block.obj },
-                  { label: 'Total equivalente (unid.)', pct: pctOf(totalEq.real, totalEq.obj), real: totalEq.real, objetivo: totalEq.obj, destacado: true },
+                  { label: series.sillones.label, tip: fuenteDe('facturacion', series.sillones.label), pct: pctOf(sillones.real, sillones.obj), real: sillones.real, objetivo: sillones.obj },
+                  { label: series.colchones.label, tip: fuenteDe('facturacion', series.colchones.label), pct: pctOf(colchones.real, colchones.obj), real: colchones.real, objetivo: colchones.obj },
+                  { label: 'Block kg', tip: fuenteDe('facturacion', 'Block kg'), pct: pctOf(block.real, block.obj), real: block.real, objetivo: block.obj },
+                  { label: 'Total equivalente (unid.)', tip: fuenteDe('facturacion', 'Total equivalente (unid.)'), pct: pctOf(totalEq.real, totalEq.obj), real: totalEq.real, objetivo: totalEq.obj, destacado: true },
                 ]}
-                nota="Facturación en unidades (facturas de cliente posteadas) · Barra hasta 180% · línea = 100%."
+                nota={`Facturación en unidades (facturas de cliente posteadas) · Barra hasta 180% · línea = 100%. ${NOTA_EQUIVALENCIA}`}
               />
 
               <div className="flex flex-col gap-4">
                 {[series.sillones, series.colchones].map((s) => (
-                  <EvolutivoSemaforo key={s.label} title={s.label} year={data.year} real={s.real} objetivo={s.objetivo} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
+                  <EvolutivoSemaforo key={s.label} title={s.label} tip={fuenteDe('facturacion', s.label)} year={data.year} real={s.real} objetivo={s.objetivo} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
                 ))}
-                <EvolutivoSemaforo title="Block (kg)" year={data.year} real={data.real.block} objetivo={data.objetivo.block} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} unidad="kg" />
-                <EvolutivoSemaforo title="Total equivalente (sillones)" year={data.year} real={eqRealMonthly} objetivo={eqObjMonthly} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <UeVsCantidadChart title="Sillones" ue={data.real.sillonesUE} cantidad={data.real.sillonesCant} nMeses={nMeses} />
-                  <UeVsCantidadDesvioChart title="Sillones" ue={data.real.sillonesUE} cantidad={data.real.sillonesCant} nMeses={nMeses} />
-                </div>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <UeVsCantidadChart title="Colchones" ue={data.real.colchonesUE} cantidad={data.real.colchonesCant} nMeses={nMeses} />
-                  <UeVsCantidadDesvioChart title="Colchones" ue={data.real.colchonesUE} cantidad={data.real.colchonesCant} nMeses={nMeses} />
-                </div>
+                <EvolutivoSemaforo title="Block (kg)" tip={fuenteDe('facturacion', "Block (kg)")} year={data.year} real={data.real.block} objetivo={data.objetivo.block} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} unidad="kg" />
+                <EvolutivoSemaforo title="Total equivalente (sillones)" tip={fuenteDe('facturacion', "Total equivalente (sillones)")} year={data.year} real={eqRealMonthly} objetivo={eqObjMonthly} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
               </div>
 
               <div>
@@ -207,11 +197,11 @@ function FacturacionGerenciaInner() {
                     destacado
                     consensuado={consensuadoDelPeriodo(periodo, data.objetivo.totalPesos, data.objetivoTotalAnual.totalPesos)}
                   />
-                  <VentasGerenciaKpiCard label="Sillones $" real={sillonesPesos} objetivoProrrateado={0} format="currency" sinObjetivo />
-                  <VentasGerenciaKpiCard label="Colchones $" real={colchonesPesos} objetivoProrrateado={0} format="currency" sinObjetivo />
-                  <VentasGerenciaKpiCard label="Block $" real={blockPesos} objetivoProrrateado={0} format="currency" sinObjetivo />
-                  <VentasGerenciaKpiCard label="Reventa $" real={reventaPesos} objetivoProrrateado={0} format="currency" sinObjetivo />
-                  <VentasGerenciaKpiCard label="Flete $" real={fletePesos} objetivoProrrateado={0} format="currency" sinObjetivo />
+                  <VentasGerenciaKpiCard label="Sillones $" tip={fuenteDe('facturacion', "Sillones $")} real={sillonesPesos} objetivoProrrateado={0} format="currency" sinObjetivo />
+                  <VentasGerenciaKpiCard label="Colchones $" tip={fuenteDe('facturacion', "Colchones $")} real={colchonesPesos} objetivoProrrateado={0} format="currency" sinObjetivo />
+                  <VentasGerenciaKpiCard label="Block $" tip={fuenteDe('facturacion', "Block $")} real={blockPesos} objetivoProrrateado={0} format="currency" sinObjetivo />
+                  <VentasGerenciaKpiCard label="Reventa $" tip={fuenteDe('facturacion', "Reventa $")} real={reventaPesos} objetivoProrrateado={0} format="currency" sinObjetivo />
+                  <VentasGerenciaKpiCard label="Flete $" tip={fuenteDe('facturacion', "Flete $")} real={fletePesos} objetivoProrrateado={0} format="currency" sinObjetivo />
                 </div>
                 <p className="mt-3 text-[10px] text-slate-500">
                   El tablero de gestión de Odoo solo define objetivo para el total facturado en $, no por categoría — por eso el desglose
@@ -220,7 +210,7 @@ function FacturacionGerenciaInner() {
               </div>
 
               <div className="flex flex-col gap-4">
-                <EvolutivoSemaforo title="Total facturado ($)" year={data.year} real={data.real.totalPesos} objetivo={data.objetivo.totalPesos} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
+                <EvolutivoSemaforo title="Total facturado ($)" tip={fuenteDe('facturacion', "Total facturado ($)")} year={data.year} real={data.real.totalPesos} objetivo={data.objetivo.totalPesos} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <FacturacionMontoChart title="Sillones ($)" real={data.real.sillonesPesos} nMeses={nMeses} />
                   <FacturacionMontoChart title="Colchones ($)" real={data.real.colchonesPesos} nMeses={nMeses} />

@@ -3,22 +3,27 @@ interface Props {
   dataUpdatedAt: number | undefined;
 }
 
-// timeZone: 'America/Argentina/Buenos_Aires' is load-bearing — see
-// monthOptions.ts for the general reason (UTC-anchored dates render one
-// unit off in Argentina), but the reason here is different: this renders
-// once during SSR (Node's local timezone, usually UTC) and again on client
-// hydration (the browser's local timezone, Argentina) — without pinning
-// both passes to the same explicit zone, they'd disagree and React would
-// flag a hydration mismatch on every page load.
+// El texto se arma a mano a partir de las partes de la fecha, en zona Argentina
+// y 24 hs. Se renderiza una vez en el servidor (Node) y otra al hidratar en el
+// navegador; `Intl.DateTimeFormat` con hora de 12 hs ("p. m.") usa espacios
+// distintos según la versión de ICU de cada lado (espacio fino vs. común) y
+// React marcaba un error de hidratación en cada carga. Con partes numéricas
+// el texto es idéntico en ambos.
 const fmt = new Intl.DateTimeFormat('es-AR', {
   timeZone: 'America/Argentina/Buenos_Aires',
-  day: '2-digit',
-  month: '2-digit',
+  day: 'numeric',
+  month: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
+  hourCycle: 'h23',
 });
+
+function formatearFecha(ms: number): string {
+  const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
+}
 
 export default function LastUpdated({ dataUpdatedAt }: Props) {
   if (!dataUpdatedAt) return null;
-  return <p className="text-xs text-slate-500">Última actualización: {fmt.format(new Date(dataUpdatedAt))}</p>;
+  return <p className="text-xs text-slate-500">Última actualización: {formatearFecha(dataUpdatedAt)}</p>;
 }

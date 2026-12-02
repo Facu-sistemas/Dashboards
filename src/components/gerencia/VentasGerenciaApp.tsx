@@ -6,12 +6,12 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import GerenciaSyncButton from './GerenciaSyncButton';
 import VentasGerenciaKpiCard from './VentasGerenciaKpiCard';
 import EvolutivoSemaforo from './EvolutivoSemaforo';
+import { fuenteDe } from './fuentes';
+import { EQ_BLO, EQ_COL, NOTA_EQUIVALENCIA } from './equivalencias';
 import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
 import MedidaToggle, { seriesPorMedida, type Medida } from './MedidaToggle';
-import UeVsCantidadChart from './UeVsCantidadChart';
-import UeVsCantidadDesvioChart from './UeVsCantidadDesvioChart';
 
 interface Props {
   dehydratedState?: DehydratedState;
@@ -28,12 +28,8 @@ interface VentasGerenciaResult {
   objetivoTotalAnual: { sillones: number; colchones: number; block: number; reventa: number };
 }
 
-// Sillón equivalente: 1 sillón = 3 colchones = 60kg de block, mismo factor
-// que usa el tablero original (public/data/index.html, EQ_COL/EQ_BLO) para
-// la KPI "Total eq. sillones". La reventa se mide en $ y queda afuera del
+// Sillón equivalente (factores en equivalencias.ts) para la KPI "Total eq. sillones". La reventa se mide en $ y queda afuera del
 // equivalente en unidades.
-const EQ_COL = 3;
-const EQ_BLO = 60;
 
 function eqSillones(sillones: number, colchones: number, block: number): number {
   return sillones + colchones / EQ_COL + block / EQ_BLO;
@@ -82,7 +78,7 @@ function VentasGerenciaInner() {
   const data = query.data;
   const nMeses = data?.mesesConDatos ?? 12;
   const [periodo, setPeriodo] = useState(periodoActual);
-  const [medida, setMedida] = useState<Medida>('completo');
+  const [medida, setMedida] = useState<Medida>('ue');
 
   const idxs = useMemo(() => idxsForPeriodo(periodo, nMeses), [periodo, nMeses]);
 
@@ -137,11 +133,11 @@ function VentasGerenciaInner() {
                 {[series.sillones, series.colchones].map((s, i) => {
                   const k = i === 0 ? sillones : colchones;
                   return (
-                    <VentasGerenciaKpiCard key={s.label} label={s.label} real={k.real} objetivoProrrateado={k.obj} unidad="u" consensuado={consensuadoDelPeriodo(periodo, s.objetivo, s.objetivoAnual)} />
+                    <VentasGerenciaKpiCard key={s.label} label={s.label} tip={fuenteDe('ventas', s.label)} real={k.real} objetivoProrrateado={k.obj} unidad="u" consensuado={consensuadoDelPeriodo(periodo, s.objetivo, s.objetivoAnual)} />
                   );
                 })}
-                <VentasGerenciaKpiCard label="Block (kg)" real={block.real} objetivoProrrateado={block.obj} unidad="kg" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.block, data.objetivoTotalAnual.block)} />
-                <VentasGerenciaKpiCard label="Reventa $" real={reventa.real} objetivoProrrateado={reventa.obj} format="currency" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.reventa, data.objetivoTotalAnual.reventa)} />
+                <VentasGerenciaKpiCard label="Block (kg)" tip={fuenteDe('ventas', "Block (kg)")} real={block.real} objetivoProrrateado={block.obj} unidad="kg" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.block, data.objetivoTotalAnual.block)} />
+                <VentasGerenciaKpiCard label="Reventa $" tip={fuenteDe('ventas', "Reventa $")} real={reventa.real} objetivoProrrateado={reventa.obj} format="currency" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.reventa, data.objetivoTotalAnual.reventa)} />
                 <VentasGerenciaKpiCard
                   label="Total eq. sillones"
                   real={totalEq.real}
@@ -154,30 +150,22 @@ function VentasGerenciaInner() {
 
               <CumplimientoBars
                 rows={[
-                  { label: series.sillones.label, pct: pctOf(sillones.real, sillones.obj), real: sillones.real, objetivo: sillones.obj },
-                  { label: series.colchones.label, pct: pctOf(colchones.real, colchones.obj), real: colchones.real, objetivo: colchones.obj },
-                  { label: 'Block kg', pct: pctOf(block.real, block.obj), real: block.real, objetivo: block.obj },
-                  { label: 'Reventa $', pct: pctOf(reventa.real, reventa.obj), real: reventa.real, objetivo: reventa.obj, format: 'currency' },
-                  { label: 'Total equivalente (unid.)', pct: pctOf(totalEq.real, totalEq.obj), real: totalEq.real, objetivo: totalEq.obj, destacado: true },
+                  { label: series.sillones.label, tip: fuenteDe('ventas', series.sillones.label), pct: pctOf(sillones.real, sillones.obj), real: sillones.real, objetivo: sillones.obj },
+                  { label: series.colchones.label, tip: fuenteDe('ventas', series.colchones.label), pct: pctOf(colchones.real, colchones.obj), real: colchones.real, objetivo: colchones.obj },
+                  { label: 'Block kg', tip: fuenteDe('ventas', 'Block kg'), pct: pctOf(block.real, block.obj), real: block.real, objetivo: block.obj },
+                  { label: 'Reventa $', tip: fuenteDe('ventas', 'Reventa $'), pct: pctOf(reventa.real, reventa.obj), real: reventa.real, objetivo: reventa.obj, format: 'currency' },
+                  { label: 'Total equivalente (unid.)', tip: fuenteDe('ventas', 'Total equivalente (unid.)'), pct: pctOf(totalEq.real, totalEq.obj), real: totalEq.real, objetivo: totalEq.obj, destacado: true },
                 ]}
-                nota="Barra hasta 180% · línea = 100% · Reventa se mide en $ y no forma parte del total equivalente en unidades."
+                nota={`Barra hasta 180% · línea = 100% · Reventa se mide en $ y no forma parte del total equivalente en unidades. ${NOTA_EQUIVALENCIA}`}
               />
 
               <div className="flex flex-col gap-4">
                 {[series.sillones, series.colchones].map((s) => (
-                  <EvolutivoSemaforo key={s.label} title={s.label} year={data.year} real={s.real} objetivo={s.objetivo} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
+                  <EvolutivoSemaforo key={s.label} title={s.label} tip={fuenteDe('ventas', s.label)} year={data.year} real={s.real} objetivo={s.objetivo} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
                 ))}
-                <EvolutivoSemaforo title="Block (kg)" year={data.year} real={data.real.block} objetivo={data.objetivo.block} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} unidad="kg" />
-                <EvolutivoSemaforo title="Reventa ($)" year={data.year} real={data.real.reventa} objetivo={data.objetivo.reventa} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
-                <EvolutivoSemaforo title="Total equivalente (sillones)" year={data.year} real={eqRealMonthly} objetivo={eqObjMonthly} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <UeVsCantidadChart title="Sillones" ue={data.real.sillonesUE} cantidad={data.real.sillonesCant} nMeses={nMeses} />
-                  <UeVsCantidadDesvioChart title="Sillones" ue={data.real.sillonesUE} cantidad={data.real.sillonesCant} nMeses={nMeses} />
-                </div>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <UeVsCantidadChart title="Colchones" ue={data.real.colchonesUE} cantidad={data.real.colchonesCant} nMeses={nMeses} />
-                  <UeVsCantidadDesvioChart title="Colchones" ue={data.real.colchonesUE} cantidad={data.real.colchonesCant} nMeses={nMeses} />
-                </div>
+                <EvolutivoSemaforo title="Block (kg)" tip={fuenteDe('ventas', "Block (kg)")} year={data.year} real={data.real.block} objetivo={data.objetivo.block} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} unidad="kg" />
+                <EvolutivoSemaforo title="Reventa ($)" tip={fuenteDe('ventas', "Reventa ($)")} year={data.year} real={data.real.reventa} objetivo={data.objetivo.reventa} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
+                <EvolutivoSemaforo title="Total equivalente (sillones)" tip={fuenteDe('ventas', "Total equivalente (sillones)")} year={data.year} real={eqRealMonthly} objetivo={eqObjMonthly} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
               </div>
             </>
           );

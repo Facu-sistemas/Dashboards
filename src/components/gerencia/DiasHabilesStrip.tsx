@@ -1,3 +1,6 @@
+import Tip from '@/components/shared/Tip';
+import { TIP_DIAS_HABILES } from './fuentes';
+
 interface Props {
   diasTranscurridos: number[];
   diasTotal: number[];
@@ -24,7 +27,9 @@ export default function DiasHabilesStrip({ diasTranscurridos, diasTotal, idxs }:
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 p-3">
-      <span className="whitespace-nowrap text-xs font-medium text-slate-300">{label}</span>
+      <Tip text={TIP_DIAS_HABILES} className="cursor-help whitespace-nowrap text-xs font-medium text-slate-300">
+        {label}
+      </Tip>
       <div className="h-1.5 min-w-[6rem] flex-1 rounded-full bg-slate-800">
         <div className="h-1.5 rounded-full bg-brand-500" style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>

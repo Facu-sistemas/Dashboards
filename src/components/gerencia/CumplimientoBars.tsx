@@ -1,4 +1,6 @@
+import Tip from '@/components/shared/Tip';
 import { formatValue } from './format';
+import { TIP_CUMPLIMIENTO } from './fuentes';
 
 interface Row {
   label: string;
@@ -9,6 +11,8 @@ interface Row {
   destacado?: boolean;
   /** No hay objetivo en esta medida — se muestra el real y "sin objetivo" en vez de un % contra 0. */
   sinObjetivo?: boolean;
+  /** Hover «de dónde sale» el real y el objetivo (ver fuentes.ts). */
+  tip?: string;
 }
 
 interface Props {
@@ -43,7 +47,11 @@ export default function CumplimientoBars({ rows, nota }: Props) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-sm font-medium text-slate-200">% cumplimiento proporcional a días hábiles</h3>
+        <h3 className="text-sm font-medium text-slate-200">
+          <Tip text={TIP_CUMPLIMIENTO} className="cursor-help border-b border-dotted border-slate-500">
+            % cumplimiento proporcional a días hábiles
+          </Tip>
+        </h3>
         <span className="text-[10px] text-slate-500">real / (objetivo x dt/dm)</span>
       </div>
 
@@ -56,7 +64,14 @@ export default function CumplimientoBars({ rows, nota }: Props) {
               key={row.label}
               className={`flex items-center gap-3 ${row.destacado ? 'mt-1.5 border-t border-dashed border-slate-800 pt-2.5' : ''}`}
             >
-              <div className={`w-28 shrink-0 text-xs sm:w-36 ${row.destacado ? 'font-bold text-slate-100' : 'text-slate-400'}`}>{row.label}</div>
+              <div className={`w-28 shrink-0 text-xs sm:w-36 ${row.destacado ? 'font-bold text-slate-100' : 'text-slate-400'}`}>{row.tip ? (
+                  <Tip text={row.tip} className="cursor-help border-b border-dotted border-slate-600">
+                    {row.label}
+                  </Tip>
+                ) : (
+                  row.label
+                )}
+              </div>
               <div className="relative h-2.5 flex-1 rounded-full bg-slate-800">
                 <div className={`h-2.5 rounded-full ${colorFor(row.pct)}`} style={{ width: `${(pctClamped / MAX_PCT) * 100}%` }} />
                 <div className="absolute top-1/2 h-4 w-px -translate-y-1/2 bg-slate-500/60" style={{ left: `${markerLeft}%` }} />
