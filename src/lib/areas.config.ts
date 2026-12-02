@@ -125,7 +125,6 @@ export const AREAS: AreaConfig[] = [
       { slug: 'costo-devoluciones', name: 'Costo de devoluciones' },
       { slug: 'quiz-bandas', name: 'Quiz de Bandas' },
       { slug: 'sgc-iso', name: 'SGC ISO 9001' },
-      { slug: 'calidad-cnc', name: 'Calidad (CNC)' },
     ],
   },
   {
@@ -226,12 +225,13 @@ export const AREAS: AreaConfig[] = [
   {
     slug: 'planta',
     name: 'Planta',
-    description: 'Carpintería, embalaje, ajustes de inventario y productividad',
+    description: 'Carpintería, embalaje, calidad CNC, ajustes de inventario y productividad',
     accent: 'teal',
     icon: ICONS.factory,
     tabs: [
       { slug: 'calculadora-carpinteria', name: 'Calculadora Carpintería' },
       { slug: 'embalaje', name: 'Embalaje' },
+      { slug: 'calidad-cnc', name: 'Calidad (CNC)' },
       { slug: 'ajustes-inventario', name: 'Ajustes de inventario' },
       { slug: 'productividad', name: 'Productividad (test)' },
     ],

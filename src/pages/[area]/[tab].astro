@@ -78,11 +78,11 @@ if (areaSlug === 'test' && (tabSlug === 'conversor' || tabSlug === 'barcode')) {
 }
 // Pestañas que pasaron de Gerencia General a otro módulo: los enlaces y marcadores viejos siguen funcionando.
 const TABS_MOVIDAS: Record<string, string> = {
-  'calidad-cnc': 'gestion-calidad',
+  'calidad-cnc': 'planta',
   'ajustes-inventario': 'planta',
   productividad: 'planta',
 };
-if (areaSlug === 'gerencia-general' && tabSlug && TABS_MOVIDAS[tabSlug]) {
+if ((areaSlug === 'gerencia-general' || areaSlug === 'gestion-calidad') && tabSlug && TABS_MOVIDAS[tabSlug]) {
   return Astro.redirect(`/${TABS_MOVIDAS[tabSlug]}/${tabSlug}`, 301);
 }
 const area = getArea(areaSlug!);
@@ -123,7 +123,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'gestion-calidad' && tabSlug === 'costo-devoluciones' && <CostoDevolucionesTab />}
   {area.slug === 'gestion-calidad' && tabSlug === 'quiz-bandas' && <QuizBandasTab />}
   {area.slug === 'gestion-calidad' && tabSlug === 'sgc-iso' && <SgcTab />}
-  {area.slug === 'gestion-calidad' && tabSlug === 'calidad-cnc' && <CalidadCncTab />}
+  {area.slug === 'planta' && tabSlug === 'calidad-cnc' && <CalidadCncTab />}
   {area.slug === 'test' && tabSlug === 'colchon' && <ColchonTab />}
   {area.slug === 'test' && tabSlug === 'utiles' && <UtilesTab />}
   {area.slug === 'test' && tabSlug === 'cumpleanos' && <CumpleanosTab />}
