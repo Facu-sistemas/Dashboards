@@ -5,8 +5,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import GerenciaSyncButton from './GerenciaSyncButton';
 import VentasGerenciaKpiCard from './VentasGerenciaKpiCard';
-import VentasGerenciaChart from './VentasGerenciaChart';
-import DesvioMensualChart from './DesvioMensualChart';
+import EvolutivoSemaforo from './EvolutivoSemaforo';
 import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
@@ -118,7 +117,7 @@ function VentasGerenciaInner() {
           const series = seriesPorMedida(medida, data.real, data.objetivo, data.objetivoTotalAnual);
           const kpi = (s: typeof series.sillones) => ({
             real: sum(s.real, idxs),
-            obj: s.objetivo ? objetivoProrrateado(s.objetivo, data.diasTranscurridos, data.diasTotal, idxs) : 0,
+            obj: objetivoProrrateado(s.objetivo, data.diasTranscurridos, data.diasTotal, idxs),
           });
           const sillones = kpi(series.sillones);
           const colchones = kpi(series.colchones);
@@ -138,7 +137,7 @@ function VentasGerenciaInner() {
                 {[series.sillones, series.colchones].map((s, i) => {
                   const k = i === 0 ? sillones : colchones;
                   return (
-                    <VentasGerenciaKpiCard key={s.label} label={s.label} real={k.real} objetivoProrrateado={k.obj} unidad="u" sinObjetivo={!s.objetivo} consensuado={consensuadoDelPeriodo(periodo, s.objetivo, s.objetivoAnual)} nota={s.nota} />
+                    <VentasGerenciaKpiCard key={s.label} label={s.label} real={k.real} objetivoProrrateado={k.obj} unidad="u" consensuado={consensuadoDelPeriodo(periodo, s.objetivo, s.objetivoAnual)} />
                   );
                 })}
                 <VentasGerenciaKpiCard label="Block (kg)" real={block.real} objetivoProrrateado={block.obj} unidad="kg" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.block, data.objetivoTotalAnual.block)} />
@@ -155,8 +154,8 @@ function VentasGerenciaInner() {
 
               <CumplimientoBars
                 rows={[
-                  { label: series.sillones.label, pct: pctOf(sillones.real, sillones.obj), real: sillones.real, objetivo: sillones.obj, sinObjetivo: !series.sillones.objetivo },
-                  { label: series.colchones.label, pct: pctOf(colchones.real, colchones.obj), real: colchones.real, objetivo: colchones.obj, sinObjetivo: !series.colchones.objetivo },
+                  { label: series.sillones.label, pct: pctOf(sillones.real, sillones.obj), real: sillones.real, objetivo: sillones.obj },
+                  { label: series.colchones.label, pct: pctOf(colchones.real, colchones.obj), real: colchones.real, objetivo: colchones.obj },
                   { label: 'Block kg', pct: pctOf(block.real, block.obj), real: block.real, objetivo: block.obj },
                   { label: 'Reventa $', pct: pctOf(reventa.real, reventa.obj), real: reventa.real, objetivo: reventa.obj, format: 'currency' },
                   { label: 'Total equivalente (unid.)', pct: pctOf(totalEq.real, totalEq.obj), real: totalEq.real, objetivo: totalEq.obj, destacado: true },
@@ -166,30 +165,18 @@ function VentasGerenciaInner() {
 
               <div className="flex flex-col gap-4">
                 {[series.sillones, series.colchones].map((s) => (
-                  <div key={s.label} className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                    <VentasGerenciaChart title={s.label} real={s.real} objetivo={s.objetivo} nMeses={nMeses} idxs={idxs} />
-                    <DesvioMensualChart title={s.label} real={s.real} objetivo={s.objetivo} notaSinObjetivo={s.nota} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} idxs={idxs} />
-                  </div>
+                  <EvolutivoSemaforo key={s.label} title={s.label} year={data.year} real={s.real} objetivo={s.objetivo} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
                 ))}
+                <EvolutivoSemaforo title="Block (kg)" year={data.year} real={data.real.block} objetivo={data.objetivo.block} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} unidad="kg" />
+                <EvolutivoSemaforo title="Reventa ($)" year={data.year} real={data.real.reventa} objetivo={data.objetivo.reventa} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
+                <EvolutivoSemaforo title="Total equivalente (sillones)" year={data.year} real={eqRealMonthly} objetivo={eqObjMonthly} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} />
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <VentasGerenciaChart title="Block (kg)" real={data.real.block} objetivo={data.objetivo.block} nMeses={nMeses} idxs={idxs} />
-                  <DesvioMensualChart title="Block (kg)" real={data.real.block} objetivo={data.objetivo.block} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} idxs={idxs} />
+                  <UeVsCantidadChart title="Sillones" ue={data.real.sillonesUE} cantidad={data.real.sillonesCant} nMeses={nMeses} />
+                  <UeVsCantidadDesvioChart title="Sillones" ue={data.real.sillonesUE} cantidad={data.real.sillonesCant} nMeses={nMeses} />
                 </div>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <VentasGerenciaChart title="Reventa ($)" real={data.real.reventa} objetivo={data.objetivo.reventa} nMeses={nMeses} idxs={idxs} format="currency" />
-                  <DesvioMensualChart title="Reventa ($)" real={data.real.reventa} objetivo={data.objetivo.reventa} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} idxs={idxs} format="currency" />
-                </div>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <VentasGerenciaChart title="Total equivalente (sillones)" real={eqRealMonthly} objetivo={eqObjMonthly} nMeses={nMeses} idxs={idxs} />
-                  <DesvioMensualChart title="Total equivalente (sillones)" real={eqRealMonthly} objetivo={eqObjMonthly} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} idxs={idxs} />
-                </div>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <UeVsCantidadChart title="Sillones" ue={data.real.sillonesUE} cantidad={data.real.sillonesCant} nMeses={nMeses} idxs={idxs} />
-                  <UeVsCantidadDesvioChart title="Sillones" ue={data.real.sillonesUE} cantidad={data.real.sillonesCant} nMeses={nMeses} idxs={idxs} />
-                </div>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <UeVsCantidadChart title="Colchones" ue={data.real.colchonesUE} cantidad={data.real.colchonesCant} nMeses={nMeses} idxs={idxs} />
-                  <UeVsCantidadDesvioChart title="Colchones" ue={data.real.colchonesUE} cantidad={data.real.colchonesCant} nMeses={nMeses} idxs={idxs} />
+                  <UeVsCantidadChart title="Colchones" ue={data.real.colchonesUE} cantidad={data.real.colchonesCant} nMeses={nMeses} />
+                  <UeVsCantidadDesvioChart title="Colchones" ue={data.real.colchonesUE} cantidad={data.real.colchonesCant} nMeses={nMeses} />
                 </div>
               </div>
             </>

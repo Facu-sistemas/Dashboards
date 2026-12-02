@@ -12,10 +12,11 @@ interface Props {
 }
 
 /**
- * La planilla de objetivos carga sillones en UE y colchones en unidades —
- * en la medida que no coincide, las tarjetas muestran solo el real (sin
- * objetivo inventado). El total equivalente no depende del toggle: usa
- * siempre el criterio de la planilla para poder compararse contra su objetivo.
+ * El objetivo de la planilla es uno solo por producto (sillones, colchones) y
+ * se usa igual en las tres medidas: no se convierte entre UE y cantidad, se
+ * compara el real de la medida elegida contra ese mismo número (decisión de
+ * Gerencia). El total equivalente no depende del toggle: usa siempre
+ * sillones en UE + colchones en unidades, igual que la planilla.
  */
 export default function MedidaToggle({ medida, onChange }: Props) {
   return (
@@ -39,9 +40,11 @@ export default function MedidaToggle({ medida, onChange }: Props) {
       </div>
       <span className="text-[10px] text-slate-500">
         {medida === 'completo'
-          ? 'Completo: sillones en UE y colchones en unidades, cada uno con su objetivo (como estaba antes del toggle).'
-          : 'Objetivo cargado en UE para sillones y en unidades para colchones.'}{' '}
-        El total equivalente usa siempre ese criterio.
+          ? 'Completo: sillones en UE y colchones en unidades.'
+          : medida === 'ue'
+            ? 'Sillones y colchones en unidad equivalente.'
+            : 'Sillones y colchones en cantidad de unidades.'}{' '}
+        El objetivo es el mismo en las tres medidas (el cargado en Odoo). El total equivalente usa siempre sillones en UE + colchones en unidades.
       </span>
     </div>
   );
@@ -62,18 +65,14 @@ export interface RealUeYCantidad {
 export interface SerieMedida {
   label: string;
   real: number[];
-  /** Solo presente cuando la medida elegida es la misma en la que la planilla carga el objetivo. */
-  objetivo?: number[];
-  objetivoAnual?: number;
-  nota?: string;
+  objetivo: number[];
+  objetivoAnual: number;
 }
 
 /**
- * Serie de sillones y colchones según la medida elegida. Sillones tiene
- * objetivo solo en UE y colchones solo en unidades (así los carga la
- * planilla); en la otra medida se devuelve únicamente el real. "Completo"
- * fija cada producto en la medida en la que tiene objetivo (sillones UE,
- * colchones unidades) — es como se veía antes de que existiera el toggle.
+ * Serie de sillones y colchones según la medida elegida. El objetivo es el
+ * mismo en las tres medidas. "Completo" fija sillones en UE y colchones en
+ * unidades (como se veía antes de que existiera el toggle).
  */
 export function seriesPorMedida(
   medida: Medida,
@@ -83,22 +82,18 @@ export function seriesPorMedida(
 ): { sillones: SerieMedida; colchones: SerieMedida } {
   const medidaSillones: 'ue' | 'cant' = medida === 'cant' ? 'cant' : 'ue';
   const medidaColchones: 'ue' | 'cant' = medida === 'ue' ? 'ue' : 'cant';
-  const sillonesNativo = medidaSillones === 'ue';
-  const colchonesNativo = medidaColchones === 'cant';
   return {
     sillones: {
       label: etiquetaMedida('Sillones', medidaSillones),
-      real: sillonesNativo ? real.sillonesUE : real.sillonesCant,
-      objetivo: sillonesNativo ? objetivo.sillones : undefined,
-      objetivoAnual: sillonesNativo ? objetivoAnual.sillones : undefined,
-      nota: sillonesNativo ? undefined : 'El objetivo de sillones está cargado en UE.',
+      real: medidaSillones === 'ue' ? real.sillonesUE : real.sillonesCant,
+      objetivo: objetivo.sillones,
+      objetivoAnual: objetivoAnual.sillones,
     },
     colchones: {
       label: etiquetaMedida('Colchones', medidaColchones),
-      real: colchonesNativo ? real.colchonesCant : real.colchonesUE,
-      objetivo: colchonesNativo ? objetivo.colchones : undefined,
-      objetivoAnual: colchonesNativo ? objetivoAnual.colchones : undefined,
-      nota: colchonesNativo ? undefined : 'El objetivo de colchones está cargado en unidades.',
+      real: medidaColchones === 'cant' ? real.colchonesCant : real.colchonesUE,
+      objetivo: objetivo.colchones,
+      objetivoAnual: objetivoAnual.colchones,
     },
   };
 }

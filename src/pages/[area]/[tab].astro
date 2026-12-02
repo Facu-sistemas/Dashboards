@@ -76,6 +76,15 @@ const { area: areaSlug, tab: tabSlug } = Astro.params;
 if (areaSlug === 'test' && (tabSlug === 'conversor' || tabSlug === 'barcode')) {
   return Astro.redirect(`/test/utiles#${tabSlug}`, 301);
 }
+// Pestañas que pasaron de Gerencia General a otro módulo: los enlaces y marcadores viejos siguen funcionando.
+const TABS_MOVIDAS: Record<string, string> = {
+  'calidad-cnc': 'gestion-calidad',
+  'ajustes-inventario': 'planta',
+  productividad: 'planta',
+};
+if (areaSlug === 'gerencia-general' && tabSlug && TABS_MOVIDAS[tabSlug]) {
+  return Astro.redirect(`/${TABS_MOVIDAS[tabSlug]}/${tabSlug}`, 301);
+}
 const area = getArea(areaSlug!);
 const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
 if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astro.locals.usuario!.areasPermitidas.includes(area.slug)) {
@@ -114,11 +123,11 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'gestion-calidad' && tabSlug === 'costo-devoluciones' && <CostoDevolucionesTab />}
   {area.slug === 'gestion-calidad' && tabSlug === 'quiz-bandas' && <QuizBandasTab />}
   {area.slug === 'gestion-calidad' && tabSlug === 'sgc-iso' && <SgcTab />}
-  {area.slug === 'gerencia-general' && tabSlug === 'calidad-cnc' && <CalidadCncTab />}
+  {area.slug === 'gestion-calidad' && tabSlug === 'calidad-cnc' && <CalidadCncTab />}
   {area.slug === 'test' && tabSlug === 'colchon' && <ColchonTab />}
   {area.slug === 'test' && tabSlug === 'utiles' && <UtilesTab />}
   {area.slug === 'test' && tabSlug === 'cumpleanos' && <CumpleanosTab />}
-  {area.slug === 'gerencia-general' && tabSlug === 'productividad' && <ProductividadTab />}
+  {area.slug === 'planta' && tabSlug === 'productividad' && <ProductividadTab />}
   {area.slug === 'test' && tabSlug === 'flujo' && <FlujoTab />}
   {area.slug === 'test' && tabSlug === 'permisos-odoo' && <PermisosOdooTab />}
   {area.slug === 'test' && tabSlug === 'uso-base-datos' && <UsoBaseDatosTab />}
@@ -130,7 +139,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'gerencia-general' && tabSlug === 'produccion' && <ProduccionGerenciaTab />}
   {area.slug === 'comercial' && tabSlug === 'detalle-produccion' && <ProduccionDetalleTab />}
   {area.slug === 'gerencia-general' && tabSlug === 'facturacion' && <FacturacionGerenciaTab />}
-  {area.slug === 'gerencia-general' && tabSlug === 'ajustes-inventario' && <AjustesInventarioTab />}
+  {area.slug === 'planta' && tabSlug === 'ajustes-inventario' && <AjustesInventarioTab />}
   {area.slug === 'comercial' && tabSlug === 'clientes-activos' && <ClientesActivosTab />}
   {area.slug === 'rrhh' && tabSlug === 'resumen' && <ResumenRrhhTab />}
   {area.slug === 'rrhh' && tabSlug === 'vacaciones' && <VacacionesTab />}

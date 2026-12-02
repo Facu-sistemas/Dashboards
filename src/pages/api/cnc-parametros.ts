@@ -16,7 +16,7 @@ const bodySchema = z.object({
   pct: z.number().min(0).max(1),
 });
 
-const AREA = 'gerencia-general';
+const AREA = 'gestion-calidad';
 
 // GET /api/cnc-parametros — parámetros guardados por nota ({ disponible, params })
 export const GET: APIRoute = async (context) => {
