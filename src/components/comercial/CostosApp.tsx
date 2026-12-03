@@ -51,9 +51,9 @@ function ProductPicker({ selectedId, onSelect, onUpdated }: { selectedId: number
   const total = query.data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4">
+    <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4 lg:sticky lg:top-4 lg:self-start">
       <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Buscar producto por nombre..." className="rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-brand-500 focus:outline-none" />
-      <div className="max-h-96 overflow-y-auto rounded border border-slate-800">
+      <div className="max-h-[calc(100vh-13rem)] min-h-[16rem] overflow-y-auto rounded border border-slate-800">
         <table className="w-full border-collapse text-sm">
           <thead className="sticky top-0 bg-slate-900">
             <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-500">
