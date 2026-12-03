@@ -405,37 +405,21 @@ function Contenido() {
               aria-label="Mes"
               value={mesSel}
               onChange={(e) => elegirPeriodo(anioSel, Number(e.target.value))}
-              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 capitalize text-slate-100"
+              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
             >
               {MESES.map((nom, i) => (
-                <option key={nom} value={i + 1} disabled={anioSel * 12 + i + 1 > anioActual * 12 + mesActualNum} className="capitalize">
-                  {nom}
+                <option key={nom} value={i + 1} disabled={anioSel * 12 + i + 1 > anioActual * 12 + mesActualNum}>
+                  {nom[0]!.toUpperCase() + nom.slice(1)}
                   {anioSel === anioActual && i + 1 === mesActualNum ? ' (en curso)' : ''}
                 </option>
               ))}
             </select>
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-            <span>{calculando ? `Calculando ${calculando} indicadores…` : data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
-            {!data.esDev ? null : data.fotosDisponible ? (
-              <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-0.5 text-slate-300 hover:text-slate-100 disabled:opacity-50">
-                {guardando ? 'Guardando…' : 'Guardar foto ahora'}
-              </button>
-            ) : (
-              <span className="text-amber-500">Falta correr docs/tablero-central-schema.sql para guardar fotos</span>
-            )}
-            {aviso && <span className="text-slate-300">{aviso}</span>}
-            {data.fotosDisponible && (
-              <span title="El último día de cada mes (28, 29, 30 o 31) a las 23 h se guarda sola una foto de todos los indicadores, para armar el historial.">
-                Próxima foto automática: {textoFecha(data.proximaFoto)}, 23 h
-              </span>
-            )}
-          </div>
         </div>
 
-        <div className="flex items-end justify-center gap-3">
-          <span className="hidden max-w-[84px] pb-6 text-[10px] font-extrabold leading-tight tracking-wide text-slate-500 xl:block">% QUE CUMPLEN ÚLTIMOS 12 MESES</span>
-          <div className="flex items-end gap-1">
+        <div className="flex min-w-0 flex-col items-center gap-1.5">
+          <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">% que cumplen · últimos 12 meses</span>
+          <div className="flex max-w-full items-end gap-0.5 overflow-x-auto">
             {tendenciaGlobal.map((t) => {
               const pct = t.pct;
               const col = pct == null ? COL['sin-dato'] : pct >= 50 ? COL.verde : pct >= 30 ? COL.amarillo : COL.rojo;
@@ -446,9 +430,9 @@ function Contenido() {
                   onClick={() => elegirPeriodo(Number(t.mes.slice(0, 4)), Number(t.mes.slice(5, 7)))}
                   title={pct == null ? `${nombreMes(t.mes)}: sin datos` : `${nombreMes(t.mes)}: ${pct}% de los ${t.n} indicadores con dato cumplen`}
                   aria-label={`${nombreMes(t.mes)}${pct == null ? ': sin datos' : `: ${pct}% cumplen`}`}
-                  className={`flex w-7 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${t.mes === data.mes ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}
+                  className={`flex w-6 shrink-0 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${t.mes === data.mes ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}
                 >
-                  <i className="block w-3.5 rounded-sm" style={{ height: 4 + ((pct ?? 0) / 100) * 32, background: col, opacity: pct == null ? 0.4 : 1 }} />
+                  <i className="block w-3 rounded-sm" style={{ height: 4 + ((pct ?? 0) / 100) * 32, background: col, opacity: pct == null ? 0.4 : 1 }} />
                   <span className="text-[9px] font-bold text-slate-500">{MES_CORTO[Number(t.mes.slice(5, 7)) - 1]}</span>
                 </button>
               );
@@ -474,6 +458,22 @@ function Contenido() {
           </div>
         </div>
       </header>
+      <div className="-mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-slate-500">
+        <span>{calculando ? `Calculando ${calculando} indicadores…` : data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
+        {!data.esDev ? null : data.fotosDisponible ? (
+          <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-0.5 text-slate-300 hover:text-slate-100 disabled:opacity-50">
+            {guardando ? 'Guardando…' : 'Guardar foto ahora'}
+          </button>
+        ) : (
+          <span className="text-amber-500">Falta correr docs/tablero-central-schema.sql para guardar fotos</span>
+        )}
+        {aviso && <span className="text-slate-300">{aviso}</span>}
+        {data.fotosDisponible && (
+          <span title="El último día de cada mes (28, 29, 30 o 31) a las 23 h se guarda sola una foto de todos los indicadores, para armar el historial.">
+            Próxima foto automática: {textoFecha(data.proximaFoto)}, 23 h
+          </span>
+        )}
+      </div>
 
       {/* Selector de área con su anillo */}
       <nav aria-label="Áreas" className="grid gap-3 sm:grid-cols-3">
