@@ -145,8 +145,8 @@ function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
       </div>
       <span className="text-[15px] font-bold leading-snug text-slate-100">{ind.nombre}</span>
       <div className="mt-auto flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-[26px] font-extrabold leading-none tracking-tight tabular-nums" style={{ color: f.cargando || valor == null ? 'rgb(var(--slate-600))' : color }}>
+        <div className="min-w-0 shrink">
+          <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: f.cargando || valor == null ? 'rgb(var(--slate-600))' : color }}>
             {f.cargando ? '…' : valor == null ? '—' : formatearValor(ind, valor)}
           </div>
           <div className="mt-1.5 text-xs font-semibold text-slate-500">
@@ -179,6 +179,15 @@ function Contenido() {
   const qc = useQueryClient();
   const { data, isLoading, error } = useApiQuery<Meta>(['tablero-central', mesPedido], `/api/tablero-central${mesPedido ? `?mes=${mesPedido}` : ''}`);
   const mes = data?.mes;
+  const [anioActual, mesActualNum] = (data?.mesActual ?? '2026-12').split('-').map(Number) as [number, number];
+  const anioSel = Number((mes ?? data?.mesActual ?? '2026-12').slice(0, 4));
+  const mesSel = Number((mes ?? data?.mesActual ?? '2026-12').slice(5, 7));
+  const anios = Array.from({ length: anioActual - 2025 + 1 }, (_, i) => 2025 + i);
+  const elegirPeriodo = (y: number, m: number) => {
+    // Si el año elegido no llega a ese mes (futuro), cae al último mes disponible.
+    const tope = y === anioActual ? mesActualNum : 12;
+    setMesPedido(`${y}-${String(Math.min(m, tope)).padStart(2, '0')}`);
+  };
 
   const conResolver = INDICADORES.filter((i) => i.resolver);
   const resultados = useQueries({
@@ -288,46 +297,63 @@ function Contenido() {
   const sectores = [...new Set(delArea.map((f) => f.ind.sector))];
 
   return (
-    <div className="space-y-6">
-      {/* Cabecera: período + tendencia + anillo general */}
-      <header className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
-        <div className="space-y-3">
+    <div className="space-y-5">
+      {/* Cabecera: período + tendencia + anillo general, en una sola fila */}
+      <header className="grid items-center gap-x-8 gap-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-5 py-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <div className="space-y-2">
           <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">Tablero de indicadores · {nombreMes(data.mes)}</div>
-          <label className="flex items-center gap-2 text-sm text-slate-400">
-            Período
-            <select value={data.mes} onChange={(e) => setMesPedido(e.target.value)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100">
-              {data.meses.map((m) => (
-                <option key={m} value={m}>
-                  {nombreMes(m)}
-                  {m === data.mesActual ? ' (en curso)' : ''}
+          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
+            <span>Período</span>
+            <select
+              aria-label="Año"
+              value={anioSel}
+              onChange={(e) => elegirPeriodo(Number(e.target.value), mesSel)}
+              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100"
+            >
+              {anios.map((y) => (
+                <option key={y} value={y}>
+                  {y}
                 </option>
               ))}
             </select>
-          </label>
-          <div className="flex items-center gap-3 text-xs text-slate-500">
+            <select
+              aria-label="Mes"
+              value={mesSel}
+              onChange={(e) => elegirPeriodo(anioSel, Number(e.target.value))}
+              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 capitalize text-slate-100"
+            >
+              {MESES.map((nom, i) => (
+                <option key={nom} value={i + 1} disabled={anioSel * 12 + i + 1 > anioActual * 12 + mesActualNum} className="capitalize">
+                  {nom}
+                  {anioSel === anioActual && i + 1 === mesActualNum ? ' (en curso)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
             <span>{calculando ? `Calculando ${calculando} indicadores…` : data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
             {data.fotosDisponible ? (
-              <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:text-slate-100 disabled:opacity-50">
+              <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-0.5 text-slate-300 hover:text-slate-100 disabled:opacity-50">
                 {guardando ? 'Guardando…' : 'Guardar foto ahora'}
               </button>
             ) : (
               <span className="text-amber-500">Falta correr docs/tablero-central-schema.sql para guardar fotos</span>
             )}
+            {aviso && <span className="text-slate-300">{aviso}</span>}
           </div>
-          {aviso && <p className="text-xs text-slate-300">{aviso}</p>}
         </div>
 
-        <div className="flex items-end gap-3">
-          <span className="max-w-[90px] pb-6 text-[10px] font-extrabold leading-tight tracking-wide text-slate-500">% QUE CUMPLEN ÚLTIMOS 12 MESES</span>
-          <div className="flex items-end gap-1.5">
-            {(tendenciaGlobal.length ? tendenciaGlobal : []).map((t) => {
+        <div className="flex items-end justify-center gap-3">
+          <span className="hidden max-w-[84px] pb-6 text-[10px] font-extrabold leading-tight tracking-wide text-slate-500 xl:block">% QUE CUMPLEN ÚLTIMOS 12 MESES</span>
+          <div className="flex items-end gap-1">
+            {tendenciaGlobal.map((t) => {
               const pct = t.pct;
               const col = pct == null ? COL['sin-dato'] : pct >= 50 ? COL.verde : pct >= 30 ? COL.amarillo : COL.rojo;
               return (
                 <button
                   key={t.mes}
                   type="button"
-                  onClick={() => setMesPedido(t.mes)}
+                  onClick={() => elegirPeriodo(Number(t.mes.slice(0, 4)), Number(t.mes.slice(5, 7)))}
                   title={pct == null ? `${nombreMes(t.mes)}: sin datos` : `${nombreMes(t.mes)}: ${pct}% de los ${t.n} indicadores con dato cumplen`}
                   aria-label={`${nombreMes(t.mes)}${pct == null ? ': sin datos' : `: ${pct}% cumplen`}`}
                   className={`flex w-7 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${t.mes === data.mes ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}
@@ -340,13 +366,13 @@ function Contenido() {
           </div>
         </div>
 
-        <div className="flex items-center gap-5">
-          <Anillo cuenta={total} size={96} fuente={26} />
-          <div className="flex flex-col gap-1.5 text-[13px] font-bold">
+        <div className="flex items-center justify-end gap-4">
+          <Anillo cuenta={total} size={88} fuente={24} />
+          <div className="flex flex-col gap-0.5 text-[13px] font-bold">
             {([['verde', 'cumplen'], ['amarillo', 'en alerta'], ['rojo', 'no cumplen']] as const).map(([k, t]) => (
               <span key={k} className="flex items-center gap-2">
                 <i className="h-2.5 w-2.5 rounded-full" style={{ background: COL[k] }} />
-                <b className="w-6 text-lg tabular-nums text-slate-100">{total[k]}</b>
+                <b className="w-6 text-base tabular-nums text-slate-100">{total[k]}</b>
                 <span className="text-slate-500">{t}</span>
               </span>
             ))}
