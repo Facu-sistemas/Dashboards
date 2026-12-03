@@ -177,7 +177,10 @@ interface Fila {
   estado: Estado;
 }
 
-function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
+/** Clave de sessionStorage que lee AreaLayout para mostrar "Volver al Tablero central" en la pestaña de detalle. */
+const CLAVE_VOLVER = 'fl-volver-tablero';
+
+function Tile({ f, serie, volverA }: { f: Fila; serie: (number | null)[] | undefined; volverA: string }) {
   const { ind, estado, valor } = f;
   const chip = CHIP[ind.tipo];
   const color = COL[estado];
@@ -232,7 +235,18 @@ function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
   return (
     <Tip text={hoverDe(ind, valor, f.objetivo, f.detalle)} className="block h-full">
       {ind.destino ? (
-        <a href={ind.destino} className="block h-full" aria-label={`Ver detalle de ${ind.nombre}`}>
+        <a
+          href={ind.destino}
+          className="block h-full"
+          aria-label={`Ver detalle de ${ind.nombre}`}
+          onClick={() => {
+            try {
+              sessionStorage.setItem(CLAVE_VOLVER, JSON.stringify({ destino: new URL(ind.destino!, location.origin).pathname, volver: volverA }));
+            } catch {
+              /* sin sessionStorage no hay botón de volver; el link anda igual */
+            }
+          }}
+        >
           {cuerpo}
         </a>
       ) : (
@@ -309,8 +323,17 @@ function Esqueleto() {
 }
 
 function Contenido() {
-  const [mesPedido, setMesPedido] = useState<string | null>(null);
-  const [areaSel, setAreaSel] = useState<AreaTablero>('com');
+  // Mes y área pueden venir en la URL (?mes=2026-11&area=prod): así el botón "Volver al Tablero central" deja todo como estaba.
+  const [mesPedido, setMesPedido] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const m = new URLSearchParams(location.search).get('mes');
+    return m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) ? m : null;
+  });
+  const [areaSel, setAreaSel] = useState<AreaTablero>(() => {
+    if (typeof window === 'undefined') return 'com';
+    const a = new URLSearchParams(location.search).get('area');
+    return AREAS_TABLERO.some((x) => x.id === a) ? (a as AreaTablero) : 'com';
+  });
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const qc = useQueryClient();
@@ -656,7 +679,7 @@ function Contenido() {
               </div>
               <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
                 {filasSector.map((f) => (
-                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} />
+                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} volverA={`/tablero-central/indicadores?mes=${data.mes}&area=${areaSel}`} />
                 ))}
               </div>
             </section>

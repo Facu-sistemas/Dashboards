@@ -50,6 +50,38 @@ if (!tab) throw new Error(`Unknown tab "${tabSlug}" for area "${areaSlug}"`);
     </main>
   </div>
 
+  <!-- Botón "Volver al Tablero central": solo aparece si se llegó a esta pestaña con click en una tarjeta del tablero
+       (lo marca TableroCentralApp en sessionStorage). Si se navega a otra pestaña, la marca se borra. -->
+  <a
+    id="volver-tablero"
+    href="/tablero-central/indicadores"
+    class="fixed bottom-4 left-4 z-40 hidden items-center gap-2 rounded-full border border-slate-700 bg-slate-900/95 px-4 py-2 text-sm font-semibold text-slate-100 shadow-lg transition hover:-translate-y-0.5 hover:border-brand-500 print:hidden"
+  >
+    <span aria-hidden="true">←</span> Volver al Tablero central
+  </a>
+  <script is:inline>
+    (() => {
+      const CLAVE = 'fl-volver-tablero';
+      let marca = null;
+      try {
+        marca = JSON.parse(sessionStorage.getItem(CLAVE) || 'null');
+      } catch {
+        return;
+      }
+      if (!marca || location.pathname.startsWith('/tablero-central')) return;
+      if (marca.destino !== location.pathname) {
+        sessionStorage.removeItem(CLAVE);
+        return;
+      }
+      const a = document.getElementById('volver-tablero');
+      if (!a) return;
+      if (typeof marca.volver === 'string' && marca.volver.startsWith('/tablero-central/')) a.setAttribute('href', marca.volver);
+      // Ojo: el atributo `hidden` no alcanza, una clase de display lo pisaría; por eso se cambia la clase.
+      a.classList.remove('hidden');
+      a.classList.add('inline-flex');
+    })();
+  </script>
+
   <!--
     La animación de .tab-enter (ver global.css) usa animation-fill-mode:
     both, que deja el transform "vigente" para siempre después de terminar
