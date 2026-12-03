@@ -1,0 +1,14 @@
+/** Resultado de un indicador para un mes. `valor: null` = no hay dato ese mes. */
+export interface ResultadoIndicador {
+  valor: number | null;
+  /** Texto corto con el cruce usado (se muestra en el hover): qué números se dividieron, de qué fuente. */
+  detalle?: string;
+}
+
+export interface ContextoResolver {
+  /** Mes pedido, 'YYYY-MM'. */
+  mes: string;
+}
+
+/** Cada resolver reutiliza las consultas ya hechas en la web (solo lectura) y devuelve el valor del mes. */
+export type Resolver = (ctx: ContextoResolver) => Promise<ResultadoIndicador>;

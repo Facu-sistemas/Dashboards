@@ -67,6 +67,7 @@ import CumplimientoProveedoresTab from '@/components/compras/cumplimiento-provee
 import FacturacionTestTab from '@/components/finanzas-test/FacturacionTestTab.astro';
 import CostosTestTab from '@/components/finanzas-test/CostosTestTab.astro';
 import CostosProductosTestTab from '@/components/finanzas-test/CostosProductosTestTab.astro';
+import TableroCentralTab from '@/components/tablero-central/TableroCentralTab.astro';
 import { getArea } from '@/lib/areas.config';
 
 export const prerender = false;
@@ -93,6 +94,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
 ---
 
 <AreaLayout areaSlug={area.slug} tabSlug={tabSlug!}>
+  {area.slug === 'tablero-central' && tabSlug === 'indicadores' && <TableroCentralTab />}
   {area.slug === 'compras' && tabSlug === 'rotacion-gasto' && <RotacionGastoTab />}
   {area.slug === 'compras' && tabSlug === 'aviso-quiebre' && <AvisoQuiebreTab />}
   {area.slug === 'compras' && tabSlug === 'compras-mp' && <PresupuestoMpTab />}

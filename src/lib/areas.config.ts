@@ -72,6 +72,14 @@ const ICONS = {
 
 export const AREAS: AreaConfig[] = [
   {
+    slug: 'tablero-central',
+    name: 'Tablero central',
+    description: 'Todos los indicadores de la empresa con semáforo, en una sola pantalla',
+    accent: 'indigo',
+    icon: ICONS.barChart,
+    tabs: [{ slug: 'indicadores', name: 'Indicadores' }],
+  },
+  {
     slug: 'compras',
     name: 'Compras',
     description: 'Facturación y consumo de materia prima',
