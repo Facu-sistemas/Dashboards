@@ -1,7 +1,32 @@
 import type { Resolver } from './tipos';
+import { costoNoCalidad } from './costoNoCalidad';
+import { ticketPromedio } from './ticketPromedio';
+import { saludCliente } from './saludCliente';
+import { planVenta } from './planVenta';
+import { difInventarioPf } from './difInventarioPf';
+import { cumplPlanificacion } from './cumplPlanificacion';
+import { planConsensuado } from './planConsensuado';
+import { difInventarioMp } from './difInventarioMp';
+import { ausentismo } from './ausentismo';
+import { califProveedores } from './califProveedores';
+import { presupuestoCompras } from './presupuestoCompras';
+import { rotacionPersonal } from './rotacionPersonal';
 
 /**
- * Registro de resolvers por clave (la del campo `resolver` del catálogo). Se van sumando a medida que se conecta
- * cada indicador; los que no están acá se muestran como "Sin dato". Cada archivo es solo lectura.
+ * Registro de resolvers por clave (la del campo `resolver` del catálogo). Los indicadores cuya clave no está acá se
+ * muestran como "Sin dato". Cada resolver es solo lectura.
  */
-export const RESOLVERS: Record<string, Resolver> = {};
+export const RESOLVERS: Record<string, Resolver> = {
+  costoNoCalidad,
+  ticketPromedio,
+  saludCliente,
+  planVenta,
+  difInventarioPf,
+  cumplPlanificacion,
+  planConsensuado,
+  difInventarioMp,
+  ausentismo,
+  califProveedores,
+  presupuestoCompras,
+  rotacionPersonal,
+};

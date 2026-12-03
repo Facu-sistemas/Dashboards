@@ -498,7 +498,7 @@ export const INDICADORES: Indicador[] = [
     responsable: "Responsable de RRHH",
     fuenteDato: "Legajos y liquidación de sueldos",
     destino: "/rrhh/resumen",
-    resolver: null,
+    resolver: 'rotacionPersonal',
   },
   {
     id: 'ausentismo',
