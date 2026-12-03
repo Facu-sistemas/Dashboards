@@ -161,7 +161,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'finanzas' && tabSlug === 'facturacion-productos-test' && <FacturacionTestTab />}
   {area.slug === 'finanzas' && tabSlug === 'costos-test' && <CostosTestTab />}
   {area.slug === 'finanzas' && tabSlug === 'costos-productos-test' && <CostosProductosTestTab />}
-  {!['compras', 'comercial', 'manufactura', 'almacen', 'planta', 'produccion', 'gestion-calidad', 'test', 'gerencia-general', 'rrhh', 'finanzas', 'logistica', 'fichaje'].includes(
+  {!['compras', 'comercial', 'manufactura', 'almacen', 'planta', 'produccion', 'gestion-calidad', 'test', 'gerencia-general', 'rrhh', 'finanzas', 'logistica', 'fichaje', 'tablero-central'].includes(
     area.slug
   ) && <PlaceholderTab areaName={area.name} />}
 </AreaLayout>

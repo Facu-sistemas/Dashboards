@@ -2,32 +2,77 @@ import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
 import { hoyArgentina, mesDe } from '@/lib/calidad-sgc-mes';
-import { calcularMes } from '@/lib/tablero-central/calcular';
+import { INDICADORES } from '@/lib/tablero-central/catalogo';
+import { RESOLVERS } from '@/lib/tablero-central/resolvers';
+import { calcularMes, type ValoresMes } from '@/lib/tablero-central/calcular';
+import { withTtlCache } from '@/lib/cache';
 import { guardarCierreTablero, leerCierresTablero } from '@/lib/supabase/tablero-central';
 
 export const prerender = false;
 
 const puedeVer = (l: App.Locals) => l.usuario?.areasPermitidas.includes('tablero-central') ?? false;
+function mesesHasta(mes: string, n: number): string[] {
+  let y = Number(mes.slice(0, 4));
+  let m = Number(mes.slice(5, 7));
+  const out: string[] = [];
+  for (let i = 0; i < n; i++) {
+    out.unshift(`${y}-${String(m).padStart(2, '0')}`);
+    m--;
+    if (m === 0) {
+      m = 12;
+      y--;
+    }
+  }
+  return out;
+}
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-// GET /api/tablero-central?mes=YYYY-MM — valores del mes (en vivo si es el actual o no hay foto; si no, la foto guardada) + todas las fotos para la tendencia.
+const cierresCacheados = () => withTtlCache('tablero-central:cierres', 60_000, leerCierresTablero);
+
+async function valorDelMes(id: string, mes: string, actual: string, cierres: { mes: string; datos: ValoresMes }[]) {
+  const foto = cierres.find((c) => c.mes === mes)?.datos[id];
+  if (foto && mes !== actual) return foto;
+  const ind = INDICADORES.find((i) => i.id === id);
+  const fn = ind?.resolver ? RESOLVERS[ind.resolver] : undefined;
+  if (!fn) return { valor: null };
+  return withTtlCache(`tablero-central:${id}:${mes}`, mes === actual ? 120_000 : 3_600_000, async () => {
+    try {
+      return await fn({ mes });
+    } catch (err) {
+      console.error(`[tablero-central] ${id}`, err);
+      return { valor: null, detalle: 'No se pudo calcular ahora' };
+    }
+  });
+}
+
+// GET /api/tablero-central?mes=YYYY-MM — datos livianos del período (sin calcular nada contra Odoo).
+// GET ...&ind=<id> — valor de ese indicador en el mes (foto guardada si el mes ya cerró; si no, en vivo).
+// GET ...&ind=<id>&tendencia=1 — su valor en los 12 meses hasta el pedido, de a 3 por vez para no castigar a Odoo.
+// Se calcula indicador por indicador para que la pantalla vaya mostrando cada tarjeta apenas está lista.
 export const GET: APIRoute = async (context) => {
   if (!puedeVer(context.locals)) return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
   return handleApiRoute(async () => {
     const actual = mesDe(hoyArgentina());
     const mes = context.url.searchParams.get('mes') ?? actual;
     if (!MES.test(mes)) throw new ApiValidationError('Mes inválido');
-    const { disponible, cierres } = await leerCierresTablero();
-    const foto = cierres.find((c) => c.mes === mes);
-    const enVivo = mes === actual || !foto;
-    const valores = enVivo ? await calcularMes(mes) : foto!.datos;
+    const { disponible, cierres } = await cierresCacheados();
+    const id = context.url.searchParams.get('ind');
+    if (id) {
+      if (!INDICADORES.some((i) => i.id === id)) throw new ApiValidationError('Indicador inválido');
+      if (context.url.searchParams.get('tendencia') !== '1') return valorDelMes(id, mes, actual, cierres);
+      const meses = mesesHasta(mes, 12);
+      const serie: (number | null)[] = [];
+      for (let i = 0; i < meses.length; i += 3) {
+        serie.push(...(await Promise.all(meses.slice(i, i + 3).map(async (m) => (await valorDelMes(id, m, actual, cierres)).valor))));
+      }
+      return { meses, serie };
+    }
     return {
       mes,
       mesActual: actual,
-      enVivo,
-      valores,
+      enVivo: mes === actual || !cierres.some((c) => c.mes === mes),
       fotosDisponible: disponible,
-      cierres: cierres.map((c) => ({ mes: c.mes, datos: c.datos, cerradoEn: c.cerradoEn, automatico: c.automatico })),
+      meses: [...new Set([actual, ...cierres.map((c) => c.mes)])].sort().reverse(),
     };
   });
 };

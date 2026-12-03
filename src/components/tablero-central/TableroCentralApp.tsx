@@ -1,113 +1,167 @@
-import { useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
+import { exigirJson } from '@/lib/respuesta-no-json';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import Tip from '@/components/shared/Tip';
-import { AREAS_TABLERO, INDICADORES, type Indicador } from '@/lib/tablero-central/catalogo';
+import { AREAS_TABLERO, INDICADORES, type AreaTablero, type Indicador } from '@/lib/tablero-central/catalogo';
 import { ETIQUETA, desvio, estadoDe, formatearValor, type Estado } from '@/lib/tablero-central/semaforo';
-import type { ValoresMes } from '@/lib/tablero-central/calcular';
 
-interface Respuesta {
+interface Meta {
   mes: string;
   mesActual: string;
   enVivo: boolean;
-  valores: ValoresMes;
   fotosDisponible: boolean;
-  cierres: { mes: string; datos: ValoresMes; cerradoEn: string; automatico: boolean }[];
+  meses: string[];
 }
 
-const CLASE: Record<Estado, { punto: string; texto: string; borde: string; barra: string }> = {
-  verde: { punto: 'bg-status-green', texto: 'text-status-green', borde: 'border-status-green/40', barra: 'bg-status-green' },
-  amarillo: { punto: 'bg-status-yellow', texto: 'text-status-yellow', borde: 'border-status-yellow/40', barra: 'bg-status-yellow' },
-  rojo: { punto: 'bg-status-red', texto: 'text-status-red', borde: 'border-status-red/40', barra: 'bg-status-red' },
-  'sin-dato': { punto: 'bg-slate-600', texto: 'text-slate-500', borde: 'border-slate-800', barra: 'bg-slate-600' },
-};
-const TIPO: Record<Indicador['tipo'], { letra: string; nombre: string }> = {
-  q: { letra: 'Q', nombre: 'Calidad' },
-  c: { letra: 'C', nombre: 'Costo' },
-  d: { letra: 'D', nombre: 'Entrega' },
-};
+async function pedir<T>(path: string): Promise<T> {
+  const res = await fetch(path, { headers: { Accept: 'application/json' } });
+  exigirJson(res);
+  const body = (await res.json()) as { ok: boolean; data?: T; error?: string };
+  if (!res.ok || !body.ok || body.data === undefined) throw new Error(body.error ?? 'Error');
+  return body.data;
+}
+
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const MES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const nombreMes = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+const CODIGO_AREA: Record<AreaTablero, string> = { com: 'COM', prod: 'PRO', adm: 'ADM' };
+
+// Los colores del semáforo son los mismos en los dos temas (cada tema define sus tonos en global.css).
+const COL: Record<Estado, string> = {
+  verde: 'rgb(var(--status-green))',
+  amarillo: 'rgb(var(--status-yellow))',
+  rojo: 'rgb(var(--status-red))',
+  'sin-dato': 'rgb(var(--slate-500))',
+};
+const SOFT: Record<Estado, string> = {
+  verde: 'rgb(var(--status-green) / 0.16)',
+  amarillo: 'rgb(var(--status-yellow) / 0.18)',
+  rojo: 'rgb(var(--status-red) / 0.16)',
+  'sin-dato': 'rgb(var(--slate-500) / 0.14)',
+};
+const CHIP: Record<Indicador['tipo'], { letra: string; nombre: string; style: CSSProperties }> = {
+  q: { letra: 'Q', nombre: 'Calidad', style: { background: '#b131fa', color: '#fff' } },
+  c: { letra: 'C', nombre: 'Costo', style: { background: '#ff1cc0', color: '#fff' } },
+  d: { letra: 'D', nombre: 'Entrega', style: { background: '#fff', color: '#1b0828', border: '1px solid rgb(0 0 0 / .25)' } },
+};
+
+interface Cuenta {
+  verde: number;
+  amarillo: number;
+  rojo: number;
+  /** Sin fuente conectada o sin dato del mes (ya terminaron de calcularse). */
+  sinDato: number;
+  total: number;
+}
+/** % que cumplen sobre los que tienen dato (los "sin dato" no suman ni restan). */
+const pctCumplen = (c: Cuenta) => (c.verde + c.amarillo + c.rojo ? Math.round((c.verde / (c.verde + c.amarillo + c.rojo)) * 100) : null);
+/** Anillo de 4 tramos: cumplen, alerta, no cumplen y sin dato (gris). */
+function anillo(c: Cuenta): string {
+  const t = c.verde + c.amarillo + c.rojo + c.sinDato;
+  if (!t) return 'rgb(var(--slate-500) / 0.25)';
+  const a = (c.verde / t) * 360;
+  const b = ((c.verde + c.amarillo) / t) * 360;
+  const r = ((c.verde + c.amarillo + c.rojo) / t) * 360;
+  return `conic-gradient(${COL.verde} 0deg ${a}deg, ${COL.amarillo} ${a}deg ${b}deg, ${COL.rojo} ${b}deg ${r}deg, rgb(var(--slate-500) / 0.45) ${r}deg 360deg)`;
+}
+
+function Anillo({ cuenta, size, fuente }: { cuenta: Cuenta; size: number; fuente: number }) {
+  const p = pctCumplen(cuenta);
+  return (
+    <span className="relative inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: size, height: size, background: anillo(cuenta) }}>
+      <span className="flex flex-col items-center justify-center rounded-full bg-slate-950 font-extrabold tabular-nums text-slate-100" style={{ position: 'absolute', inset: Math.round(size * 0.115), fontSize: fuente }}>
+        {p == null ? '—' : `${p}%`}
+        {size >= 90 && <small className="text-[9px] font-extrabold tracking-widest text-slate-500">CUMPLEN</small>}
+      </span>
+    </span>
+  );
+}
 
 function hoverDe(ind: Indicador, valor: number | null, detalle?: string): string {
   const l = [
-    `${ind.nombre} — ${ind.descripcion || ind.sector}`,
+    `${ind.nombre}${ind.descripcion ? ` — ${ind.descripcion}` : ''}`,
     `Cómo se calcula: ${ind.formula}`,
     `Fuente: ${ind.fuenteDato}`,
     `Objetivo: ${ind.direccion === '+' ? 'al menos' : 'hasta'} ${formatearValor(ind, ind.objetivo)} · alerta dentro del ${Math.round(ind.tolerancia * 100)}%`,
     `Frecuencia: ${ind.frecuencia} · Responsable: ${ind.responsable}`,
   ];
   if (detalle) l.push(`Cruce de este mes: ${detalle}`);
-  if (valor == null) l.push(ind.resolver ? 'Este mes no hay dato para calcularlo.' : 'Todavía no está conectado a una fuente: se muestra "Sin dato".');
+  if (valor == null && !detalle) l.push(ind.resolver ? 'Este mes no hay dato para calcularlo.' : 'Todavía no está conectado a una fuente: se muestra "Sin dato".');
   if (ind.destino) l.push('Click para abrir el tablero con el detalle.');
   return l.join('\n');
 }
 
-function Sparkline({ puntos, color }: { puntos: (number | null)[]; color: string }) {
+function Linea({ puntos, color }: { puntos: (number | null)[] | undefined; color: string }) {
+  const caja = 'flex h-10 w-[110px] shrink-0 items-end justify-end text-[10px] text-slate-600';
+  if (!puntos) return <span className={caja}>cargando historia…</span>;
   const vals = puntos.filter((v): v is number => v != null);
-  if (vals.length < 2) return null;
+  if (vals.length < 2) return <span className={caja}>sin historia</span>;
   const mn = Math.min(...vals);
-  const mx = Math.max(...vals);
-  const s = mx - mn || 1;
+  const s = Math.max(...vals) - mn || 1;
   const n = puntos.length;
   const pts = puntos
-    .map((v, i) => (v == null ? null : `${((i / (n - 1)) * 100).toFixed(1)},${(30 - ((v - mn) / s) * 26).toFixed(1)}`))
-    .filter(Boolean)
-    .join(' ');
+    .map((v, i) => (v == null ? null : ([(i / (n - 1)) * 100, 32 - ((v - mn) / s) * 28] as const)))
+    .filter((p): p is readonly [number, number] => p != null);
+  const ult = pts[pts.length - 1]!;
   return (
-    <svg aria-hidden="true" width="84" height="32" viewBox="0 0 100 34" preserveAspectRatio="none" className="shrink-0 overflow-visible">
-      <polyline points={pts} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    <svg aria-hidden="true" width="110" height="40" viewBox="0 0 100 36" preserveAspectRatio="none" className="shrink-0 overflow-visible">
+      <polyline points={pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <circle cx={ult[0]} cy={ult[1]} r="3.5" fill={color} />
     </svg>
   );
 }
 
-const COLOR_SVG: Record<Estado, string> = { verde: 'var(--status-green)', amarillo: 'var(--status-yellow)', rojo: 'var(--status-red)', 'sin-dato': 'var(--slate-500, #64748b)' };
+interface Fila {
+  ind: Indicador;
+  codigo: string;
+  valor: number | null;
+  detalle?: string;
+  cargando: boolean;
+  estado: Estado;
+}
 
-function Tarjeta({ ind, valor, detalle, serie }: { ind: Indicador; valor: number | null; detalle?: string; serie: (number | null)[] }) {
-  const estado = estadoDe(ind, valor, ind.objetivo);
-  const c = CLASE[estado];
-  const t = TIPO[ind.tipo];
-  const llena = valor != null && ind.objetivo > 0 ? Math.min(100, (valor / (ind.objetivo * (ind.direccion === '+' ? 1 : 2))) * 100) : 0;
-  const marca = ind.direccion === '+' ? 100 : 50;
+function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
+  const { ind, estado, valor } = f;
+  const chip = CHIP[ind.tipo];
+  const color = COL[estado];
   const cuerpo = (
-    <div className={`flex h-full flex-col gap-3 rounded-xl border bg-slate-900/60 p-4 transition ${c.borde} ${ind.destino ? 'hover:bg-slate-900 hover:shadow-lg' : ''}`}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded bg-slate-800 text-[11px] font-bold text-slate-300" title={t.nombre}>
-            {t.letra}
+    <div
+      className="flex h-full min-h-[190px] flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-left transition hover:-translate-y-0.5 hover:bg-slate-900 hover:shadow-xl"
+      style={{ borderTop: `3px solid ${color}` }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-2">
+          <span className="text-xs font-extrabold tracking-wide text-slate-500">{f.codigo}</span>
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-extrabold" style={chip.style} title={chip.nombre}>
+            {chip.letra}
           </span>
-          <span className="text-sm font-semibold leading-snug text-slate-100">{ind.nombre}</span>
-        </div>
-        <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold ${c.texto}`}>
-          <span className={`h-2.5 w-2.5 rounded-full ${c.punto}`} />
+        </span>
+        <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold" style={{ color, background: SOFT[estado] }}>
+          <span className="h-2 w-2 rounded-full" style={{ background: color, boxShadow: `0 0 8px ${color}` }} />
           {ETIQUETA[estado]}
         </span>
       </div>
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <div className={`text-2xl font-bold tabular-nums ${valor == null ? 'text-slate-600' : 'text-slate-100'}`}>{valor == null ? '—' : formatearValor(ind, valor)}</div>
-          <div className="mt-0.5 text-xs text-slate-500">
-            Objetivo {ind.direccion === '+' ? '≥' : '≤'} {formatearValor(ind, ind.objetivo)}
-            {valor != null && <span className={`ml-2 font-semibold ${c.texto}`}>{desvio(valor, ind.objetivo)}</span>}
+      <span className="text-[15px] font-bold leading-snug text-slate-100">{ind.nombre}</span>
+      <div className="mt-auto flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-[26px] font-extrabold leading-none tracking-tight tabular-nums" style={{ color: f.cargando || valor == null ? 'rgb(var(--slate-600))' : color }}>
+            {f.cargando ? '…' : valor == null ? '—' : formatearValor(ind, valor)}
+          </div>
+          <div className="mt-1.5 text-xs font-semibold text-slate-500">
+            Objetivo {formatearValor(ind, ind.objetivo)}
+            {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, ind.objetivo)}</span>}
           </div>
         </div>
-        <Sparkline puntos={serie} color={COLOR_SVG[estado]} />
-      </div>
-      <div className="relative h-1.5 rounded-full bg-slate-800">
-        <div className={`h-full rounded-full ${c.barra}`} style={{ width: `${llena}%` }} />
-        {valor != null && <span className="absolute top-[-3px] h-3 w-0.5 bg-slate-300" style={{ left: `${marca}%` }} />}
-      </div>
-      <div className="flex items-center justify-between text-[11px] text-slate-500">
-        <span>{ind.sector}</span>
-        {ind.destino && <span className="font-semibold text-brand-400">Ver detalle →</span>}
+        {f.cargando ? <span className="flex h-10 w-[110px] shrink-0 items-end justify-end text-[10px] text-slate-600">calculando…</span> : <Linea puntos={serie} color={color} />}
       </div>
     </div>
   );
   return (
-    <Tip text={hoverDe(ind, valor, detalle)} className="block">
+    <Tip text={hoverDe(ind, valor, f.detalle)} className="block h-full">
       {ind.destino ? (
-        <a href={ind.destino} className="block h-full">
+        <a href={ind.destino} className="block h-full" aria-label={`Ver detalle de ${ind.nombre}`}>
           {cuerpo}
         </a>
       ) : (
@@ -119,37 +173,95 @@ function Tarjeta({ ind, valor, detalle, serie }: { ind: Indicador; valor: number
 
 function Contenido() {
   const [mesPedido, setMesPedido] = useState<string | null>(null);
-  const [filtro, setFiltro] = useState<'todos' | Estado>('todos');
+  const [areaSel, setAreaSel] = useState<AreaTablero>('com');
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const qc = useQueryClient();
-  const { data, isLoading, error } = useApiQuery<Respuesta>(['tablero-central', mesPedido], `/api/tablero-central${mesPedido ? `?mes=${mesPedido}` : ''}`);
+  const { data, isLoading, error } = useApiQuery<Meta>(['tablero-central', mesPedido], `/api/tablero-central${mesPedido ? `?mes=${mesPedido}` : ''}`);
+  const mes = data?.mes;
 
-  const meses = useMemo(() => {
-    if (!data) return [];
-    const set = new Set<string>([data.mesActual, ...data.cierres.map((c) => c.mes)]);
-    return [...set].sort().reverse();
-  }, [data]);
+  const conResolver = INDICADORES.filter((i) => i.resolver);
+  const resultados = useQueries({
+    queries: conResolver.map((i) => ({
+      queryKey: ['tablero-central-ind', i.id, mes],
+      queryFn: () => pedir<{ valor: number | null; detalle?: string }>(`/api/tablero-central?mes=${mes}&ind=${i.id}`),
+      enabled: !!mes,
+      staleTime: 60_000,
+      refetchOnWindowFocus: false,
+    })),
+  });
+  const valorDe = new Map(conResolver.map((i, k) => [i.id, resultados[k]!]));
 
-  const serieDe = (id: string): (number | null)[] => {
-    if (!data) return [];
-    const porMes = new Map(data.cierres.map((c) => [c.mes, c.datos[id]?.valor ?? null]));
-    porMes.set(data.mes, data.valores[id]?.valor ?? null);
-    return [...porMes.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, v]) => v).slice(-12);
+  // Líneas de tendencia: fetch aparte (no cuenta en el "Actualizando…" global), de a 2 indicadores por vez.
+  const [series, setSeries] = useState<Record<string, (number | null)[]>>({});
+  const [mesesSerie, setMesesSerie] = useState<string[]>([]);
+  useEffect(() => {
+    if (!mes) return;
+    let vivo = true;
+    setSeries({});
+    const cola = [...conResolver];
+    const trabajador = async () => {
+      for (let i = cola.shift(); i && vivo; i = cola.shift()) {
+        try {
+          const r = await pedir<{ meses: string[]; serie: (number | null)[] }>(`/api/tablero-central?mes=${mes}&ind=${i.id}&tendencia=1`);
+          if (vivo) {
+            setMesesSerie(r.meses);
+            setSeries((p) => ({ ...p, [i.id]: r.serie }));
+          }
+        } catch {
+          if (vivo) setSeries((p) => ({ ...p, [i.id]: [] }));
+        }
+      }
+    };
+    void Promise.all([trabajador(), trabajador()]);
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes]);
+
+  const filas: Fila[] = useMemo(() => {
+    const idxArea: Record<string, number> = {};
+    return INDICADORES.map((ind) => {
+      idxArea[ind.area] = (idxArea[ind.area] ?? 0) + 1;
+      const q = valorDe.get(ind.id);
+      const valor = q?.data?.valor ?? null;
+      return {
+        ind,
+        codigo: `${CODIGO_AREA[ind.area]}-${String(idxArea[ind.area]).padStart(2, '0')}`,
+        valor,
+        detalle: q?.data?.detalle,
+        cargando: !!ind.resolver && (!q || q.isLoading),
+        estado: estadoDe(ind, valor, ind.objetivo),
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultados.map((r) => `${r.isLoading}${r.data?.valor ?? 'x'}`).join('|')]);
+
+  const cuenta = (lista: Fila[]): Cuenta => {
+    const c: Cuenta = { verde: 0, amarillo: 0, rojo: 0, sinDato: 0, total: lista.length };
+    for (const f of lista) {
+      if (f.cargando) continue;
+      if (f.estado === 'sin-dato') c.sinDato++;
+      else c[f.estado]++;
+    }
+    return c;
   };
+  const total = cuenta(filas);
+  const calculando = filas.filter((f) => f.cargando).length;
 
-  const filas = useMemo(
-    () =>
-      INDICADORES.map((ind) => {
-        const r = data?.valores[ind.id];
-        const valor = r?.valor ?? null;
-        return { ind, valor, detalle: r?.detalle, estado: estadoDe(ind, valor, ind.objetivo) };
-      }),
-    [data],
-  );
-  const conteo = { verde: 0, amarillo: 0, rojo: 0, 'sin-dato': 0 } as Record<Estado, number>;
-  for (const f of filas) conteo[f.estado]++;
-  const conDato = conteo.verde + conteo.amarillo + conteo.rojo;
+  // "% que cumplen" de los últimos 12 meses (se arma con las líneas de tendencia a medida que llegan).
+  const tendenciaGlobal = mesesSerie.map((m, k) => {
+    let ok = 0;
+    let n = 0;
+    for (const ind of INDICADORES) {
+      const v = series[ind.id]?.[k];
+      if (v == null) continue;
+      n++;
+      if (estadoDe(ind, v, ind.objetivo) === 'verde') ok++;
+    }
+    return { mes: m, pct: n ? Math.round((ok / n) * 100) : null, n };
+  });
 
   async function guardarFoto() {
     if (!data) return;
@@ -168,85 +280,143 @@ function Contenido() {
     }
   }
 
-  if (isLoading && !data) return <p className="text-sm text-slate-400">Calculando indicadores…</p>;
+  if (isLoading && !data) return <p className="text-sm text-slate-400">Cargando…</p>;
   if (error && !data) return <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudo cargar el tablero: {(error as Error).message}</p>;
   if (!data) return null;
 
+  const delArea = filas.filter((f) => f.ind.area === areaSel);
+  const sectores = [...new Set(delArea.map((f) => f.ind.sector))];
+
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-center gap-4">
-        <label className="flex items-center gap-2 text-sm text-slate-400">
-          Período
-          <select value={data.mes} onChange={(e) => setMesPedido(e.target.value)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100">
-            {meses.map((m) => (
-              <option key={m} value={m}>
-                {nombreMes(m)}
-                {m === data.mesActual ? ' (en curso)' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="flex flex-wrap gap-2 text-xs font-semibold">
-          {(['todos', 'verde', 'amarillo', 'rojo', 'sin-dato'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setFiltro(k)}
-              aria-pressed={filtro === k}
-              className={`rounded-full border px-3 py-1 ${filtro === k ? 'border-brand-500 bg-brand-500/15 text-slate-100' : 'border-slate-700 text-slate-400 hover:text-slate-200'}`}
-            >
-              {k === 'todos' ? `Todos (${filas.length})` : `${ETIQUETA[k]} (${conteo[k]})`}
-            </button>
-          ))}
-        </div>
-        <div className="ml-auto flex items-center gap-3 text-xs text-slate-500">
-          <span>{data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
-          {data.fotosDisponible ? (
-            <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:text-slate-100 disabled:opacity-50">
-              {guardando ? 'Guardando…' : 'Guardar foto ahora'}
-            </button>
-          ) : (
-            <span className="text-amber-400">Falta correr docs/tablero-central-schema.sql para guardar fotos</span>
-          )}
-        </div>
-      </div>
-      {aviso && <p className="text-sm text-slate-300">{aviso}</p>}
-
-      <section className="grid gap-4 sm:grid-cols-4">
-        {(['verde', 'amarillo', 'rojo', 'sin-dato'] as const).map((k) => (
-          <div key={k} className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-            <div className={`flex items-center gap-2 text-xs font-semibold ${CLASE[k].texto}`}>
-              <span className={`h-2.5 w-2.5 rounded-full ${CLASE[k].punto}`} />
-              {ETIQUETA[k]}
-            </div>
-            <div className="mt-1 text-3xl font-bold tabular-nums text-slate-100">{conteo[k]}</div>
-            <div className="text-xs text-slate-500">{k === 'sin-dato' ? 'sin fuente conectada o sin dato del mes' : conDato ? `${Math.round((conteo[k] / conDato) * 100)}% de los que tienen dato` : ''}</div>
+    <div className="space-y-6">
+      {/* Cabecera: período + tendencia + anillo general */}
+      <header className="flex flex-wrap items-center justify-between gap-6 rounded-2xl border border-slate-800 bg-slate-900/50 p-5">
+        <div className="space-y-3">
+          <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">Tablero de indicadores · {nombreMes(data.mes)}</div>
+          <label className="flex items-center gap-2 text-sm text-slate-400">
+            Período
+            <select value={data.mes} onChange={(e) => setMesPedido(e.target.value)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100">
+              {data.meses.map((m) => (
+                <option key={m} value={m}>
+                  {nombreMes(m)}
+                  {m === data.mesActual ? ' (en curso)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="flex items-center gap-3 text-xs text-slate-500">
+            <span>{calculando ? `Calculando ${calculando} indicadores…` : data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
+            {data.fotosDisponible ? (
+              <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:text-slate-100 disabled:opacity-50">
+                {guardando ? 'Guardando…' : 'Guardar foto ahora'}
+              </button>
+            ) : (
+              <span className="text-amber-500">Falta correr docs/tablero-central-schema.sql para guardar fotos</span>
+            )}
           </div>
-        ))}
-      </section>
+          {aviso && <p className="text-xs text-slate-300">{aviso}</p>}
+        </div>
 
-      {AREAS_TABLERO.map((area) => {
-        const delArea = filas.filter((f) => f.ind.area === area.id && (filtro === 'todos' || f.estado === filtro));
-        if (!delArea.length) return null;
-        const sectores = [...new Set(delArea.map((f) => f.ind.sector))];
-        return (
-          <section key={area.id} className="space-y-5">
-            <h3 className="text-base font-semibold text-slate-100">{area.nombre}</h3>
-            {sectores.map((sector) => (
-              <div key={sector} className="space-y-2">
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{sector}</h4>
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {delArea
-                    .filter((f) => f.ind.sector === sector)
-                    .map((f) => (
-                      <Tarjeta key={f.ind.id} ind={f.ind} valor={f.valor} detalle={f.detalle} serie={serieDe(f.ind.id)} />
-                    ))}
-                </div>
-              </div>
+        <div className="flex items-end gap-3">
+          <span className="max-w-[90px] pb-6 text-[10px] font-extrabold leading-tight tracking-wide text-slate-500">% QUE CUMPLEN ÚLTIMOS 12 MESES</span>
+          <div className="flex items-end gap-1.5">
+            {(tendenciaGlobal.length ? tendenciaGlobal : []).map((t) => {
+              const pct = t.pct;
+              const col = pct == null ? COL['sin-dato'] : pct >= 50 ? COL.verde : pct >= 30 ? COL.amarillo : COL.rojo;
+              return (
+                <button
+                  key={t.mes}
+                  type="button"
+                  onClick={() => setMesPedido(t.mes)}
+                  title={pct == null ? `${nombreMes(t.mes)}: sin datos` : `${nombreMes(t.mes)}: ${pct}% de los ${t.n} indicadores con dato cumplen`}
+                  aria-label={`${nombreMes(t.mes)}${pct == null ? ': sin datos' : `: ${pct}% cumplen`}`}
+                  className={`flex w-7 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${t.mes === data.mes ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}
+                >
+                  <i className="block w-3.5 rounded-sm" style={{ height: 4 + ((pct ?? 0) / 100) * 32, background: col, opacity: pct == null ? 0.4 : 1 }} />
+                  <span className="text-[9px] font-bold text-slate-500">{MES_CORTO[Number(t.mes.slice(5, 7)) - 1]}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-5">
+          <Anillo cuenta={total} size={96} fuente={26} />
+          <div className="flex flex-col gap-1.5 text-[13px] font-bold">
+            {([['verde', 'cumplen'], ['amarillo', 'en alerta'], ['rojo', 'no cumplen']] as const).map(([k, t]) => (
+              <span key={k} className="flex items-center gap-2">
+                <i className="h-2.5 w-2.5 rounded-full" style={{ background: COL[k] }} />
+                <b className="w-6 text-lg tabular-nums text-slate-100">{total[k]}</b>
+                <span className="text-slate-500">{t}</span>
+              </span>
             ))}
-          </section>
-        );
-      })}
+            <span className="flex items-center gap-2 text-xs text-slate-500">
+              <i className="h-2.5 w-2.5 rounded-full" style={{ background: COL['sin-dato'] }} />
+              <b className="w-6 text-sm tabular-nums">{total.sinDato}</b>
+              sin dato
+            </span>
+          </div>
+        </div>
+      </header>
+
+      {/* Selector de área con su anillo */}
+      <nav aria-label="Áreas" className="grid gap-3 sm:grid-cols-3">
+        {AREAS_TABLERO.map((a) => {
+          const lista = filas.filter((f) => f.ind.area === a.id);
+          const c = cuenta(lista);
+          const sel = a.id === areaSel;
+          return (
+            <button
+              key={a.id}
+              type="button"
+              aria-pressed={sel}
+              onClick={() => setAreaSel(a.id)}
+              className={`flex items-center gap-4 rounded-2xl border px-4 py-3 text-left transition ${sel ? 'border-slate-500 bg-slate-800/80 shadow-lg' : 'border-slate-800 bg-slate-900/50 hover:bg-slate-900'}`}
+            >
+              <Anillo cuenta={c} size={58} fuente={15} />
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className="text-lg font-extrabold text-slate-100">{a.nombre}</span>
+                <span className="flex items-center gap-3 text-[11px] font-extrabold tracking-widest" style={{ color: sel ? COL.amarillo : 'rgb(var(--slate-500))' }}>
+                  {lista.length} INDICADORES
+                  <span className="flex items-center gap-2 tracking-normal">
+                    {(['verde', 'amarillo', 'rojo', 'sinDato'] as const).map((k) => (
+                      <span key={k} className="flex items-center gap-1" style={{ color: k === 'sinDato' ? COL['sin-dato'] : COL[k] }} title={k === 'sinDato' ? 'Sin dato' : ETIQUETA[k]}>
+                        <i className="h-2 w-2 rounded-full" style={{ background: k === 'sinDato' ? COL['sin-dato'] : COL[k] }} />
+                        {c[k]}
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Sectores del área elegida, de arriba hacia abajo */}
+      <div className="space-y-8">
+        {sectores.map((sector) => {
+          const filasSector = delArea.filter((f) => f.ind.sector === sector);
+          return (
+            <section key={sector} aria-label={sector}>
+              <div className="mb-3 flex items-center gap-3">
+                <h3 className="text-sm font-extrabold uppercase tracking-widest" style={{ color: COL.amarillo }}>
+                  {sector}
+                </h3>
+                <i className="h-px flex-1 bg-slate-800" />
+                <span className="whitespace-nowrap text-xs font-bold text-slate-500">
+                  {filasSector.length} {filasSector.length === 1 ? 'indicador' : 'indicadores'}
+                </span>
+              </div>
+              <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
+                {filasSector.map((f) => (
+                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} />
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }

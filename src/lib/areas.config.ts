@@ -67,6 +67,7 @@ const ICONS = {
     '<path d="M3 20V10l6 3v-3l6 3V6h3v14z"/><line x1="3" y1="20" x2="21" y2="20"/>',
   share:
     '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><line x1="8.2" y1="10.8" x2="15.8" y2="7.2"/><line x1="8.2" y1="13.2" x2="15.8" y2="16.8"/>',
+  gauge: '<path d="M4 18a8 8 0 1116 0"/><line x1="12" y1="18" x2="16.5" y2="11"/><circle cx="12" cy="18" r="1.4"/><line x1="6.3" y1="12.3" x2="7.5" y2="13"/><line x1="12" y1="8" x2="12" y2="9.3"/><line x1="17.7" y1="12.3" x2="16.5" y2="13"/>',
   coins: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.66 3.13 3 7 3s7-1.34 7-3V6"/><path d="M5 12v6c0 1.66 3.13 3 7 3s7-1.34 7-3v-6"/>',
 };
 
@@ -75,8 +76,8 @@ export const AREAS: AreaConfig[] = [
     slug: 'tablero-central',
     name: 'Tablero central',
     description: 'Todos los indicadores de la empresa con semáforo, en una sola pantalla',
-    accent: 'indigo',
-    icon: ICONS.barChart,
+    accent: 'purple',
+    icon: ICONS.gauge,
     tabs: [{ slug: 'indicadores', name: 'Indicadores' }],
   },
   {
