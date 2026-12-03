@@ -1,23 +1,28 @@
-import { fetchNotasColchonComoCnc } from '@/lib/odoo/notas-credito-devolucion';
-import { monthBounds } from '@/lib/date';
+import { getCncData } from '@/lib/odoo/calidad-cnc';
+import { getCncParametros } from '@/lib/supabase/cnc-parametros';
+import { IMPORTE_MINIMO, PARAMETROS } from '@/components/calidad/calidad-demo-data';
 import { fmtNum } from './calculos-comercial';
+import { cncDelMes } from './cnc-calculo';
 import type { Resolver } from './tipos';
 
-/** Primer mes con el criterio de motivo/nota de la N/C cargado en Odoo (mismo corte que Calidad CNC). */
+/** Primer mes con el criterio de motivo/nota de la N/C cargado en Odoo (mismo corte que Planta > Calidad (CNC)). */
 const DESDE = '2026-10';
 
 /**
- * Costo de la no calidad ($M): suma sin IVA de las notas de crédito posteadas del mes que cuentan para CNC
- * (error de facturación, garantía real, etc. con "¿Cuenta?" = Sí, importe >= mínimo). Fuente única:
- * fetchNotasColchonComoCnc (la misma que usa Gerencia > Calidad CNC). No suma flete ni horas de reparación.
+ * Costo de la no calidad (% de la facturación), el mismo número de Planta > Calidad (CNC): pérdida de cada nota de crédito que
+ * cuenta (% del importe + flete del cliente si la nota lleva flete + horas × valor hora), con los parámetros por nota que se
+ * guardan en esa pestaña, ÷ facturación neta del mes. Objetivo del mes: hoja "Hoja2" del tablero de gestión de Odoo.
+ * El recupero se carga a mano en esa pestaña y no se guarda, así que acá no se descuenta.
  */
 export const costoNoCalidad: Resolver = async ({ mes }) => {
   if (mes < DESDE) return { valor: null, detalle: 'Antes de octubre 2026 las notas de crédito no tienen motivo/nota cargados en Odoo' };
-  const { start, endExclusive } = monthBounds(mes);
-  const notas = (await fetchNotasColchonComoCnc(start)).filter((n) => n.invoiceDate >= start && n.invoiceDate < endExclusive);
-  const total = notas.reduce((s, n) => s + n.amountUntaxed, 0);
+  const [data, guardados] = await Promise.all([getCncData(mes), getCncParametros()]);
+  const objetivo = data.objetivos[Number(mes.slice(5, 7))];
+  const r = cncDelMes(data, guardados.params, PARAMETROS, IMPORTE_MINIMO);
+  if (!(data.facturacionNeta > 0)) return { valor: null, detalle: 'El mes no tiene facturación neta todavía', objetivo };
   return {
-    valor: total / 1e6,
-    detalle: `${notas.length} notas de crédito que cuentan para CNC (sin IVA) suman $${fmtNum(total)}. No incluye flete ni horas de reparación.`,
+    valor: (r.total / data.facturacionNeta) * 100,
+    objetivo,
+    detalle: `Pérdida de ${r.cuentan} notas de crédito que cuentan $${fmtNum(r.total)} ÷ facturación neta $${fmtNum(data.facturacionNeta)}. Mismos parámetros que Planta > Calidad (CNC); sin recupero (no se guarda).${objetivo == null ? ' Sin objetivo del mes en Odoo: se usa el fijo.' : ''}`,
   };
 };

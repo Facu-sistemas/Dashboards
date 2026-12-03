@@ -82,12 +82,12 @@ function Anillo({ cuenta, size, fuente }: { cuenta: Cuenta; size: number; fuente
   );
 }
 
-function hoverDe(ind: Indicador, valor: number | null, detalle?: string): string {
+function hoverDe(ind: Indicador, valor: number | null, objetivo: number, detalle?: string): string {
   const l = [
     `${ind.nombre}${ind.descripcion ? ` — ${ind.descripcion}` : ''}`,
     `Cómo se calcula: ${ind.formula}`,
     `Fuente: ${ind.fuenteDato}`,
-    `Objetivo: ${ind.direccion === '+' ? 'al menos' : 'hasta'} ${formatearValor(ind, ind.objetivo)} · alerta dentro del ${Math.round(ind.tolerancia * 100)}%`,
+    `Objetivo${objetivo !== ind.objetivo ? ' del mes (sale de Odoo)' : ''}: ${ind.direccion === '+' ? 'al menos' : 'hasta'} ${formatearValor(ind, objetivo)} · alerta dentro del ${Math.round(ind.tolerancia * 100)}%`,
     `Frecuencia: ${ind.frecuencia} · Responsable: ${ind.responsable}`,
   ];
   if (detalle) l.push(`Cruce de este mes: ${detalle}`);
@@ -120,6 +120,8 @@ interface Fila {
   ind: Indicador;
   codigo: string;
   valor: number | null;
+  /** Objetivo del mes: el de Odoo/la web si el resolver lo trae, si no el fijo del catálogo. */
+  objetivo: number;
   detalle?: string;
   cargando: boolean;
   estado: Estado;
@@ -162,8 +164,8 @@ function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
               {valor == null ? '—' : formatearValor(ind, valor)}
             </div>
             <div className="mt-1.5 text-xs font-semibold text-slate-500">
-              Objetivo {formatearValor(ind, ind.objetivo)}
-              {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, ind.objetivo)}</span>}
+              Objetivo {formatearValor(ind, f.objetivo)}
+              {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, f.objetivo)}</span>}
             </div>
           </div>
           <Linea puntos={serie} color={color} />
@@ -172,7 +174,7 @@ function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
     </div>
   );
   return (
-    <Tip text={hoverDe(ind, valor, f.detalle)} className="block h-full">
+    <Tip text={hoverDe(ind, valor, f.objetivo, f.detalle)} className="block h-full">
       {ind.destino ? (
         <a href={ind.destino} className="block h-full" aria-label={`Ver detalle de ${ind.nombre}`}>
           {cuerpo}
@@ -272,7 +274,7 @@ function Contenido() {
   const resultados = useQueries({
     queries: conResolver.map((i) => ({
       queryKey: ['tablero-central-ind', i.id, mes],
-      queryFn: () => pedir<{ valor: number | null; detalle?: string }>(`/api/tablero-central?mes=${mes}&ind=${i.id}`),
+      queryFn: () => pedir<{ valor: number | null; detalle?: string; objetivo?: number }>(`/api/tablero-central?mes=${mes}&ind=${i.id}`),
       enabled: !!mes,
       staleTime: 60_000,
       refetchOnWindowFocus: false,
@@ -282,6 +284,7 @@ function Contenido() {
 
   // Líneas de tendencia: fetch aparte (no cuenta en el "Actualizando…" global), de a 2 indicadores por vez.
   const [series, setSeries] = useState<Record<string, (number | null)[]>>({});
+  const [objetivosSerie, setObjetivosSerie] = useState<Record<string, (number | null)[]>>({});
   const [mesesSerie, setMesesSerie] = useState<string[]>([]);
   useEffect(() => {
     if (!mes) return;
@@ -291,10 +294,11 @@ function Contenido() {
     const trabajador = async () => {
       for (let i = cola.shift(); i && vivo; i = cola.shift()) {
         try {
-          const r = await pedir<{ meses: string[]; serie: (number | null)[] }>(`/api/tablero-central?mes=${mes}&ind=${i.id}&tendencia=1`);
+          const r = await pedir<{ meses: string[]; serie: (number | null)[]; objetivos: (number | null)[] }>(`/api/tablero-central?mes=${mes}&ind=${i.id}&tendencia=1`);
           if (vivo) {
             setMesesSerie(r.meses);
             setSeries((p) => ({ ...p, [i.id]: r.serie }));
+            setObjetivosSerie((p) => ({ ...p, [i.id]: r.objetivos }));
           }
         } catch {
           if (vivo) setSeries((p) => ({ ...p, [i.id]: [] }));
@@ -314,17 +318,19 @@ function Contenido() {
       idxArea[ind.area] = (idxArea[ind.area] ?? 0) + 1;
       const q = valorDe.get(ind.id);
       const valor = q?.data?.valor ?? null;
+      const objetivo = q?.data?.objetivo ?? ind.objetivo;
       return {
         ind,
+        objetivo,
         codigo: `${CODIGO_AREA[ind.area]}-${String(idxArea[ind.area]).padStart(2, '0')}`,
         valor,
         detalle: q?.data?.detalle,
         cargando: !!ind.resolver && (!q || q.isLoading),
-        estado: estadoDe(ind, valor, ind.objetivo),
+        estado: estadoDe(ind, valor, objetivo),
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resultados.map((r) => `${r.isLoading}${r.data?.valor ?? 'x'}`).join('|')]);
+  }, [resultados.map((r) => `${r.isLoading}${r.data?.valor ?? 'x'}${r.data?.objetivo ?? ''}`).join('|')]);
 
   const cuenta = (lista: Fila[]): Cuenta => {
     const c: Cuenta = { verde: 0, amarillo: 0, rojo: 0, sinDato: 0, total: lista.length };
@@ -346,7 +352,7 @@ function Contenido() {
       const v = series[ind.id]?.[k];
       if (v == null) continue;
       n++;
-      if (estadoDe(ind, v, ind.objetivo) === 'verde') ok++;
+      if (estadoDe(ind, v, objetivosSerie[ind.id]?.[k] ?? ind.objetivo) === 'verde') ok++;
     }
     return { mes: m, pct: n ? Math.round((ok / n) * 100) : null, n };
   });

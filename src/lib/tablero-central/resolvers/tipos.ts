@@ -3,6 +3,8 @@ export interface ResultadoIndicador {
   valor: number | null;
   /** Texto corto con el cruce usado (se muestra en el hover): qué números se dividieron, de qué fuente. */
   detalle?: string;
+  /** Objetivo del mes cuando sale de Odoo o de la web (pisa el fijo del catálogo). */
+  objetivo?: number;
 }
 
 export interface ContextoResolver {

@@ -62,11 +62,11 @@ export const GET: APIRoute = async (context) => {
       if (!INDICADORES.some((i) => i.id === id)) throw new ApiValidationError('Indicador inválido');
       if (context.url.searchParams.get('tendencia') !== '1') return valorDelMes(id, mes, actual, cierres);
       const meses = mesesHasta(mes, 12);
-      const serie: (number | null)[] = [];
+      const res: { valor: number | null; objetivo?: number }[] = [];
       for (let i = 0; i < meses.length; i += 3) {
-        serie.push(...(await Promise.all(meses.slice(i, i + 3).map(async (m) => (await valorDelMes(id, m, actual, cierres)).valor))));
+        res.push(...(await Promise.all(meses.slice(i, i + 3).map((m) => valorDelMes(id, m, actual, cierres)))));
       }
-      return { meses, serie };
+      return { meses, serie: res.map((r) => r.valor), objetivos: res.map((r) => r.objetivo ?? null) };
     }
     return {
       mes,

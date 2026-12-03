@@ -11,6 +11,11 @@ import { ausentismo } from './ausentismo';
 import { califProveedores } from './califProveedores';
 import { presupuestoCompras } from './presupuestoCompras';
 import { rotacionPersonal } from './rotacionPersonal';
+import { desvioEntrega } from './desvioEntrega';
+import { despachosATiempo } from './despachosATiempo';
+import { facturacionObjetivo } from './facturacionObjetivo';
+import { avanceSgc } from './avanceSgc';
+import { presupuestoRrhh } from './presupuestoRrhh';
 
 /**
  * Registro de resolvers por clave (la del campo `resolver` del catálogo). Los indicadores cuya clave no está acá se
@@ -29,4 +34,9 @@ export const RESOLVERS: Record<string, Resolver> = {
   califProveedores,
   presupuestoCompras,
   rotacionPersonal,
+  presupuestoRrhh,
+  avanceSgc,
+  facturacionObjetivo,
+  despachosATiempo,
+  desvioEntrega,
 };
