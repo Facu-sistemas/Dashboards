@@ -394,6 +394,11 @@ function Contenido() {
   const total = cuenta(filas);
   const calculando = filas.filter((f) => f.cargando).length;
   const refrescando = filas.filter((f) => f.refrescando).length;
+  // Progreso del cálculo contra Odoo: cuántos indicadores conectados ya terminaron (bien o con error) sobre el total.
+  const totalConectados = resultados.length;
+  const terminados = resultados.filter((r) => !r.isFetching).length;
+  const actualizando = terminados < totalConectados;
+  const pctProgreso = totalConectados ? Math.round((terminados / totalConectados) * 100) : 100;
 
   // "% que cumplen" de los últimos 12 meses (se arma con las líneas de tendencia a medida que llegan).
   const tendenciaGlobal = mesesSerie.map((m, k) => {
@@ -510,7 +515,19 @@ function Contenido() {
         </div>
       </header>
       <div className="-mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-slate-500">
-        <span>{calculando ? `Calculando ${calculando} indicadores…` : refrescando ? `Mostrando el último cálculo guardado; actualizando ${refrescando} indicadores contra Odoo…` : data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
+        {actualizando ? (
+          <span className="flex items-center gap-2" role="progressbar" aria-valuemin={0} aria-valuemax={totalConectados} aria-valuenow={terminados} aria-label="Indicadores actualizados">
+            <span className="relative h-1.5 w-40 overflow-hidden rounded-full bg-slate-800">
+              <span className="absolute inset-y-0 left-0 rounded-full bg-brand-500 transition-[width] duration-500 ease-out" style={{ width: `${pctProgreso}%` }} />
+            </span>
+            <span className="tabular-nums">
+              {terminados} de {totalConectados} indicadores
+              {refrescando && !calculando ? ' · mostrando el último cálculo guardado mientras se actualiza' : ''}
+            </span>
+          </span>
+        ) : (
+          <span>{data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
+        )}
         {!data.esDev ? null : data.fotosDisponible ? (
           <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-0.5 text-slate-300 hover:text-slate-100 disabled:opacity-50">
             {guardando ? 'Guardando…' : 'Guardar foto ahora'}
