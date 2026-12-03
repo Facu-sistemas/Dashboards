@@ -7,6 +7,15 @@ export const prerender = false;
 
 <BaseLayout title="Portal del empleado — Frontera Living" ocultarTema>
   <main class="mx-auto min-h-screen w-full max-w-3xl px-4 py-6">
-    <EmpleadosApp client:only="react" />
+    <EmpleadosApp client:only="react">
+      <!-- HTML del servidor mientras baja el JS: pinta el título al instante (FCP/LCP) y evita pantalla en blanco. Igual a EsqueletoInicial. -->
+      <div slot="fallback" class="flex flex-col">
+        <div class="flex flex-col items-center gap-4 pt-8">
+          <img src="/Logo%20FL%20icon.svg" alt="" width="48" height="48" class="h-12 w-12" />
+          <h1 class="text-2xl font-bold text-slate-100">Portal del empleado</h1>
+          <p class="py-12 text-center text-slate-400">Cargando...</p>
+        </div>
+      </div>
+    </EmpleadosApp>
   </main>
 </BaseLayout>

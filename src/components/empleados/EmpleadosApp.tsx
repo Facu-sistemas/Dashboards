@@ -72,7 +72,7 @@ export default function EmpleadosApp() {
   return (
     <div className="flex flex-col">
       {fase === 'cargando' ? (
-        <p className="py-20 text-center text-slate-400">Cargando...</p>
+        <EsqueletoInicial />
       ) : fase === 'login' ? (
         <Login alEntrar={entrar} errorInicial={error} />
       ) : fase === 'entrando' ? (
@@ -81,6 +81,17 @@ export default function EmpleadosApp() {
         <Portal data={data!} alSalir={salir} alActualizar={cargar} />
       )}
       <CambiarTema />
+    </div>
+  );
+}
+
+/** Cabecera de la pantalla de entrada. Mismo markup que el fallback de empleados.astro (HTML del servidor): al hidratar no se mueve nada. */
+function EsqueletoInicial() {
+  return (
+    <div className="flex flex-col items-center gap-4 pt-8">
+      <img src="/Logo%20FL%20icon.svg" alt="" width={48} height={48} className="h-12 w-12" />
+      <h1 className="text-2xl font-bold text-slate-100">Portal del empleado</h1>
+      <p className="py-12 text-center text-slate-400">Cargando...</p>
     </div>
   );
 }
@@ -186,7 +197,7 @@ function Login({ alEntrar, errorInicial }: { alEntrar: (nombre: string) => Promi
 
   return (
     <div className="flex flex-col items-center gap-4 pt-8">
-      <img src="/Logo%20FL%20icon.svg" alt="" className="h-12 w-12" />
+      <img src="/Logo%20FL%20icon.svg" alt="" width={48} height={48} className="h-12 w-12" />
       <h1 className="text-2xl font-bold text-slate-100">Portal del empleado</h1>
       <p className="max-w-sm text-center text-sm text-slate-400">
         Mirá de frente a la cámara: entrás con la misma cara que registraste para fichar.

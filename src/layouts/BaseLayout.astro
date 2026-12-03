@@ -2,6 +2,7 @@
 // Manrope servida desde el propio sitio (antes Google Fonts: CSS bloqueante + 2 conexiones extra a otros dominios, lo que más pesa en el celular).
 import '@fontsource-variable/manrope';
 import '@/styles/global.css';
+import manropeLatin from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url';
 import ScrollToTop from '@/components/nav/ScrollToTop.astro';
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
@@ -44,6 +45,8 @@ const manifest = ruta.startsWith('/fichaje')
     <!-- Instalable como app (quiosco de Fichaje, puesto de Embalaje o Frontera Living en general): se abre sin barra de direcciones ni pestañas. -->
     <link rel="manifest" href={manifest} />
     <meta name="theme-color" content="#020617" />
+    <!-- Precarga la Manrope latina (la que usa casi todo el texto): arranca en paralelo al CSS y evita el salto de tipografía. -->
+    <link rel="preload" href={manropeLatin} as="font" type="font/woff2" crossorigin />
     <title>{title}</title>
     <script is:inline>
       // Blocking (not type=module, not deferred) and first in <head> on
