@@ -32,6 +32,14 @@ interface JsonRpcResponse<T> {
 
 let requestCounter = 0;
 
+/**
+ * Tope de espera por llamada a Odoo. Sin esto, si Odoo se satura la página queda colgada hasta que Vercel corta la función
+ * (60 s) sin mostrar nada. Con el tope, la llamada falla antes y la pantalla puede mostrar el error y reintentar desde el
+ * navegador. Es por llamada (cada página de un searchReadAll tiene su propio tope), así que las consultas grandes paginadas
+ * siguen funcionando.
+ */
+const ODOO_TIMEOUT_MS = 40_000;
+
 async function jsonRpcCall<T>(url: string, service: string, method: string, args: unknown[]): Promise<T> {
   const id = ++requestCounter;
   const body = {
@@ -47,8 +55,12 @@ async function jsonRpcCall<T>(url: string, service: string, method: string, args
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(ODOO_TIMEOUT_MS),
     });
   } catch (err) {
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      throw new OdooError(`Odoo no respondió en ${ODOO_TIMEOUT_MS / 1000} s (${service}.${method})`, err);
+    }
     throw new OdooError(`Network error contacting Odoo at ${url}`, err);
   }
 
@@ -56,7 +68,13 @@ async function jsonRpcCall<T>(url: string, service: string, method: string, args
     throw new OdooError(`Odoo HTTP error ${res.status} ${res.statusText}`);
   }
 
-  const payload = (await res.json()) as JsonRpcResponse<T>;
+  let payload: JsonRpcResponse<T>;
+  try {
+    payload = (await res.json()) as JsonRpcResponse<T>;
+  } catch (err) {
+    // El tope de espera también corta la lectura de la respuesta.
+    throw new OdooError(`Odoo cortó o tardó demasiado en mandar la respuesta (${service}.${method})`, err);
+  }
   if (payload.error) {
     const detail = payload.error.data?.message ?? payload.error.message;
     throw new OdooError(`Odoo RPC error: ${detail}`, payload.error);

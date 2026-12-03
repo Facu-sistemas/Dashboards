@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { exigirJson } from '@/lib/respuesta-no-json';
@@ -41,6 +41,27 @@ function haceCuanto(iso: string): string {
   const d = Math.round(h / 24);
   return `hace ${d} ${d === 1 ? 'día' : 'días'}`;
 }
+
+/**
+ * Cola para no saturar a Odoo: como mucho `max` cálculos a la vez. Sin esto, abrir el tablero mandaba ~40 pedidos juntos y
+ * mientras tanto las demás pantallas de la web (que también consultan Odoo) quedaban esperando.
+ */
+function crearCola(max: number) {
+  let activos = 0;
+  const espera: (() => void)[] = [];
+  return async function enCola<T>(tarea: () => Promise<T>): Promise<T> {
+    if (activos >= max) await new Promise<void>((r) => espera.push(r));
+    activos++;
+    try {
+      return await tarea();
+    } finally {
+      activos--;
+      espera.shift()?.();
+    }
+  };
+}
+/** Una sola cola para todo el tablero: los números del mes primero, la historia después. */
+const colaOdoo = crearCola(4);
 
 async function pedir<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } });
@@ -309,7 +330,7 @@ function Contenido() {
   const resultados = useQueries({
     queries: conResolver.map((i) => ({
       queryKey: ['tablero-central-ind', i.id, mes],
-      queryFn: () => pedir<ValorIndicador>(`/api/tablero-central?mes=${mes}&ind=${i.id}`),
+      queryFn: () => colaOdoo(() => pedir<ValorIndicador>(`/api/tablero-central?mes=${mes}&ind=${i.id}`)),
       enabled: !!mes,
       staleTime: 60_000,
       refetchOnWindowFocus: false,
@@ -317,13 +338,14 @@ function Contenido() {
   });
   const valorDe = new Map(conResolver.map((i, k) => [i.id, resultados[k]!]));
 
-  // Líneas de tendencia: fetch aparte (no cuenta en el "Actualizando…" global), de a 2 indicadores por vez.
+  // Líneas de tendencia: fetch aparte (no cuenta en el "Actualizando…" global), de a 2 indicadores por vez y recién cuando
+  // terminaron los números del mes, para que lo que se ve primero salga antes y Odoo no reciba todo junto.
+  const valoresListos = !!mes && resultados.every((r) => !r.isFetching);
   const [series, setSeries] = useState<Record<string, (number | null)[]>>({});
   const [objetivosSerie, setObjetivosSerie] = useState<Record<string, (number | null)[]>>({});
   const [mesesSerie, setMesesSerie] = useState<string[]>([]);
   useEffect(() => {
     if (!mes) return;
-    let vivo = true;
     // Arranca con las líneas guardadas en la caché y las va reemplazando por las recién calculadas.
     const guardadas: Record<string, (number | null)[]> = {};
     const objGuardados: Record<string, (number | null)[]> = {};
@@ -336,11 +358,19 @@ function Contenido() {
     }
     setSeries(guardadas);
     setObjetivosSerie(objGuardados);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes]);
+
+  const historiaPedida = useRef<string | null>(null);
+  useEffect(() => {
+    if (!mes || !valoresListos || historiaPedida.current === mes) return;
+    historiaPedida.current = mes;
+    let vivo = true;
     const cola = [...conResolver];
     const trabajador = async () => {
       for (let i = cola.shift(); i && vivo; i = cola.shift()) {
         try {
-          const r = await pedir<Tendencia>(`/api/tablero-central?mes=${mes}&ind=${i.id}&tendencia=1`);
+          const r = await colaOdoo(() => pedir<Tendencia>(`/api/tablero-central?mes=${mes}&ind=${i.id}&tendencia=1`));
           if (vivo) {
             setMesesSerie(r.meses);
             setSeries((p) => ({ ...p, [i.id]: r.serie }));
@@ -354,9 +384,11 @@ function Contenido() {
     void Promise.all([trabajador(), trabajador()]);
     return () => {
       vivo = false;
+      // Si se cambió de mes a mitad de camino, el mes nuevo vuelve a pedir su historia.
+      if (historiaPedida.current === mes) historiaPedida.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mes]);
+  }, [mes, valoresListos]);
 
   const filas: Fila[] = useMemo(() => {
     const idxArea: Record<string, number> = {};
