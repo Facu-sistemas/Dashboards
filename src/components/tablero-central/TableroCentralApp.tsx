@@ -400,17 +400,28 @@ function Contenido() {
   const actualizando = terminados < totalConectados;
   const pctProgreso = totalConectados ? Math.round((terminados / totalConectados) * 100) : 100;
 
-  // "% que cumplen" de los últimos 12 meses (se arma con las líneas de tendencia a medida que llegan).
+  // "% que cumplen" de los últimos 12 meses, sobre una BASE COMÚN: solo los indicadores que tienen dato en todos los meses
+  // cerrados de la ventana. Así las barras comparan lo mismo mes a mes (si no, un indicador que recién empieza a tener dato
+  // —por ejemplo los de Logística, que cubren 6 meses— cambia la barra sin que cambie nada en la empresa).
+  // El mes en curso no exige dato (puede no tenerlo todavía) y se marca como parcial.
+  const lineasListas = conResolver.every((i) => series[i.id] !== undefined);
+  const cerrados = mesesSerie.map((m, k) => ({ m, k })).filter((x) => x.m !== data?.mesActual);
+  const base = INDICADORES.filter((ind) => {
+    const sr = series[ind.id];
+    return !!sr && cerrados.length > 0 && cerrados.every(({ k }) => sr[k] != null);
+  });
+  const BASE_MINIMA = 3;
   const tendenciaGlobal = mesesSerie.map((m, k) => {
     let ok = 0;
     let n = 0;
-    for (const ind of INDICADORES) {
+    for (const ind of base) {
       const v = series[ind.id]?.[k];
       if (v == null) continue;
       n++;
       if (estadoDe(ind, v, objetivosSerie[ind.id]?.[k] ?? ind.objetivo) === 'verde') ok++;
     }
-    return { mes: m, pct: n ? Math.round((ok / n) * 100) : null, n };
+    const comparable = lineasListas && base.length >= BASE_MINIMA && n > 0;
+    return { mes: m, pct: comparable ? Math.round((ok / n) * 100) : null, n, ok, parcial: m === data?.mesActual };
   });
 
   async function guardarFoto() {
@@ -473,27 +484,46 @@ function Contenido() {
           </div>
         </div>
 
-        <div className="flex min-w-0 flex-col items-center gap-1.5">
+        <div className="flex min-w-0 flex-col items-center gap-1">
           <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">% que cumplen · últimos 12 meses</span>
-          <div className="flex max-w-full items-end gap-0.5 overflow-x-auto">
+          <div className="flex max-w-full items-end gap-1 overflow-x-auto pt-1">
             {tendenciaGlobal.map((t) => {
               const pct = t.pct;
-              const col = pct == null ? COL['sin-dato'] : pct >= 50 ? COL.verde : pct >= 30 ? COL.amarillo : COL.rojo;
+              const col = pct == null ? 'rgb(var(--slate-500) / 0.35)' : pct >= 50 ? COL.verde : pct >= 30 ? COL.amarillo : COL.rojo;
+              const titulo =
+                pct == null
+                  ? `${nombreMes(t.mes)}: ${lineasListas ? 'no hay suficientes indicadores con historia para comparar' : 'cargando la historia de los indicadores…'}`
+                  : `${nombreMes(t.mes)}: ${t.ok} de ${t.n} indicadores cumplen (${pct}%).${t.parcial ? ' Mes en curso: todavía parcial.' : ''}`;
               return (
                 <button
                   key={t.mes}
                   type="button"
                   onClick={() => elegirPeriodo(Number(t.mes.slice(0, 4)), Number(t.mes.slice(5, 7)))}
-                  title={pct == null ? `${nombreMes(t.mes)}: sin datos` : `${nombreMes(t.mes)}: ${pct}% de los ${t.n} indicadores con dato cumplen`}
-                  aria-label={`${nombreMes(t.mes)}${pct == null ? ': sin datos' : `: ${pct}% cumplen`}`}
-                  className={`flex w-6 shrink-0 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${t.mes === data.mes ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}
+                  title={titulo}
+                  aria-label={titulo}
+                  className={`flex w-8 shrink-0 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${t.mes === data.mes ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}
                 >
-                  <i className="block w-3 rounded-sm" style={{ height: 4 + ((pct ?? 0) / 100) * 32, background: col, opacity: pct == null ? 0.4 : 1 }} />
-                  <span className="text-[9px] font-bold text-slate-500">{MES_CORTO[Number(t.mes.slice(5, 7)) - 1]}</span>
+                  <span className="text-[10px] font-bold tabular-nums text-slate-400">{pct == null ? '—' : `${pct}%`}</span>
+                  <i
+                    className="block w-4 rounded-sm"
+                    style={{
+                      height: pct == null ? 8 : 8 + (pct / 100) * 48,
+                      background: t.parcial && pct != null ? `repeating-linear-gradient(45deg, ${col} 0 4px, transparent 4px 7px)` : col,
+                      border: t.parcial && pct != null ? `1px solid ${col}` : undefined,
+                    }}
+                  />
+                  <span className="text-[10px] font-bold text-slate-500">{MES_CORTO[Number(t.mes.slice(5, 7)) - 1]}</span>
                 </button>
               );
             })}
           </div>
+          <span className="text-[10px] text-slate-500" title="Para que las barras comparen lo mismo mes a mes, solo cuentan los indicadores que tienen dato en todos los meses. Los que recién empiezan a tener historia (por ejemplo los de Logística o el costo de la no calidad) no entran acá, pero sí en el anillo del mes.">
+            {!lineasListas
+              ? 'Cargando la historia…'
+              : base.length >= BASE_MINIMA
+                ? `Base: ${base.length} indicadores con dato en todos los meses · rayado = mes en curso`
+                : 'Todavía no hay suficientes indicadores con 12 meses de historia para comparar'}
+          </span>
         </div>
 
         <div className="flex items-center justify-end gap-4">
