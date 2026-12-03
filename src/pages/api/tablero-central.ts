@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
 import { hoyArgentina, mesDe } from '@/lib/calidad-sgc-mes';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
+import { proximoCierre } from '@/lib/tablero-central/proximo-cierre';
 import { RESOLVERS } from '@/lib/tablero-central/resolvers';
 import { calcularMes, type ValoresMes } from '@/lib/tablero-central/calcular';
 import { withTtlCache } from '@/lib/cache';
@@ -72,6 +73,8 @@ export const GET: APIRoute = async (context) => {
       mesActual: actual,
       enVivo: mes === actual || !cierres.some((c) => c.mes === mes),
       fotosDisponible: disponible,
+      esDev: context.locals.usuario?.rol === 'dev',
+      proximaFoto: proximoCierre(actual, cierres.map((c) => c.mes)),
       meses: [...new Set([actual, ...cierres.map((c) => c.mes)])].sort().reverse(),
     };
   });

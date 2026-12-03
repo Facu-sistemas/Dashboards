@@ -12,6 +12,8 @@ interface Meta {
   mesActual: string;
   enVivo: boolean;
   fotosDisponible: boolean;
+  esDev: boolean;
+  proximaFoto: string;
   meses: string[];
 }
 
@@ -26,6 +28,7 @@ async function pedir<T>(path: string): Promise<T> {
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const MES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const nombreMes = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+const textoFecha = (iso: string) => `${Number(iso.slice(8, 10))} de ${MESES[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}`;
 const CODIGO_AREA: Record<AreaTablero, string> = { com: 'COM', prod: 'PRO', adm: 'ADM' };
 
 // Los colores del semáforo son los mismos en los dos temas (cada tema define sus tonos en global.css).
@@ -408,7 +411,7 @@ function Contenido() {
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
             <span>{calculando ? `Calculando ${calculando} indicadores…` : data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
-            {data.fotosDisponible ? (
+            {!data.esDev ? null : data.fotosDisponible ? (
               <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-0.5 text-slate-300 hover:text-slate-100 disabled:opacity-50">
                 {guardando ? 'Guardando…' : 'Guardar foto ahora'}
               </button>
@@ -416,6 +419,11 @@ function Contenido() {
               <span className="text-amber-500">Falta correr docs/tablero-central-schema.sql para guardar fotos</span>
             )}
             {aviso && <span className="text-slate-300">{aviso}</span>}
+            {data.fotosDisponible && (
+              <span title="El último día de cada mes (28, 29, 30 o 31) a las 23 h se guarda sola una foto de todos los indicadores, para armar el historial.">
+                Próxima foto automática: {textoFecha(data.proximaFoto)}, 23 h
+              </span>
+            )}
           </div>
         </div>
 
