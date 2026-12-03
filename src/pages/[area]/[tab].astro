@@ -4,6 +4,7 @@ import PlaceholderTab from '@/components/nav/PlaceholderTab.astro';
 import FacturacionTab from '@/components/finanzas/FacturacionTab.astro';
 import RotacionGastoTab from '@/components/compras/RotacionGastoTab.astro';
 import TendenciaPreciosTab from '@/components/comercial/TendenciaPreciosTab.astro';
+import CostosTab from '@/components/comercial/CostosTab.astro';
 import CarteraClientesTab from '@/components/comercial/CarteraClientesTab.astro';
 import ClientesActivosTab from '@/components/comercial/ClientesActivosTab.astro';
 import PlanProduccionDetalleTab from '@/components/manufactura/PlanProduccionDetalleTab.astro';
@@ -101,6 +102,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'compras' && tabSlug === 'facturacion' && <FacturacionTab />}
   {area.slug === 'compras' && tabSlug === 'cumplimiento-proveedores' && <CumplimientoProveedoresTab />}
   {area.slug === 'comercial' && tabSlug === 'tendencia-precios' && <TendenciaPreciosTab />}
+  {area.slug === 'comercial' && tabSlug === 'costos' && <CostosTab />}
   {area.slug === 'comercial' && tabSlug === 'salud-cartera' && <CarteraClientesTab />}
   {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <PlanProduccionDetalleTab />}
   {area.slug === 'manufactura' && tabSlug === 'seguimiento-mo' && <SeguimientoMoTab />}

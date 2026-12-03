@@ -1,0 +1,17 @@
+---
+import CostosApp from './CostosApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Costos</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Evolución mensual del costo de un producto fabricado. Odoo no guarda el historial del costo estándar, así que se toma de lo que quedó registrado en cada orden de
+      fabricación: el costo unitario al que el producto terminado entró al stock. El valor de un mes es el promedio ponderado por cantidad de las órdenes de ese mes; los
+      meses sin fabricación arrastran el último valor. La banda muestra el rango entre la orden más barata y la más cara, y la línea punteada el costo actual de la lista de
+      materiales. Click en una barra para ver las órdenes. Datos en vivo desde Odoo — solo lectura.
+    </p>
+  </header>
+
+  <CostosApp client:load />
+</div>
