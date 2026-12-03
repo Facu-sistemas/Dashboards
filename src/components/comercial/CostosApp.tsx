@@ -1,5 +1,6 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Area, Bar, CartesianGrid, Cell, ComposedChart, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import { useChartTheme } from '@/components/shared/useChartTheme';
@@ -288,6 +289,48 @@ function MovementsPanel({ selectedId, onSelect }: { selectedId: number | null; o
   );
 }
 
+/** Fuerza a releer todo desde Odoo: el server descarta su caché y se refrescan las consultas del tab (novedades, buscador y detalle). */
+function SyncButton() {
+  const queryClient = useQueryClient();
+  const [sincronizando, setSincronizando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function sincronizar() {
+    setSincronizando(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/product-cost-sync', { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error('No se pudo sincronizar con Odoo.');
+      await Promise.all(['product-cost-movements', 'products-cost', 'product-cost-trend'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo sincronizar con Odoo.');
+    } finally {
+      setSincronizando(false);
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {error && <p className="text-xs text-red-400">{error}</p>}
+      <button
+        type="button"
+        onClick={sincronizar}
+        disabled={sincronizando}
+        title="Descarta lo que el servidor tenía guardado de Odoo y vuelve a traer las órdenes de fabricación y los costos actuales. Útil si fabricaron o cambiaron un costo hace instantes"
+        className="flex min-w-[10.5rem] items-center justify-center gap-1.5 whitespace-nowrap rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 transition-colors hover:border-brand-500 hover:text-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`h-3.5 w-3.5 ${sincronizando ? 'animate-spin' : ''}`}>
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+        </span>
+        {sincronizando ? 'Sincronizando…' : 'Forzar sincronización'}
+      </button>
+    </div>
+  );
+}
+
 function Inner() {
   const [sel, setSel] = useState<{ id: number; name: string } | null>(null);
   const [listAt, setListAt] = useState(0);
@@ -305,7 +348,7 @@ function Inner() {
   const varPct = first && last ? (last / first - 1) * 100 : null;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex justify-end"><LastUpdated dataUpdatedAt={trend.dataUpdatedAt || listAt} /></div>
+      <div className="flex flex-wrap items-center justify-end gap-4"><LastUpdated dataUpdatedAt={trend.dataUpdatedAt || listAt} /><SyncButton /></div>
       <MovementsPanel selectedId={sel?.id ?? null} onSelect={pick} />
       <div ref={detailRef} className="grid grid-cols-1 gap-6 scroll-mt-4 lg:grid-cols-[360px_1fr]">
         <ProductPicker selectedId={sel?.id ?? null} onSelect={(id, name) => pick(id, name)} onUpdated={setListAt} />
