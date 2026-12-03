@@ -8,6 +8,7 @@ import { RESOLVERS } from '@/lib/tablero-central/resolvers';
 import { calcularMes, type ValoresMes } from '@/lib/tablero-central/calcular';
 import { withTtlCache } from '@/lib/cache';
 import { guardarCierreTablero, leerCierresTablero } from '@/lib/supabase/tablero-central';
+import { claveSerie, claveValor, guardarCache, leerCacheDelMes } from '@/lib/supabase/tablero-central-cache';
 
 export const prerender = false;
 
@@ -28,6 +29,9 @@ function mesesHasta(mes: string, n: number): string[] {
 }
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 
+/** Detalle de un cálculo que falló: ese resultado no pisa la caché (se sigue mostrando el último bueno). */
+const ERROR_CALCULO = 'No se pudo calcular ahora';
+
 const cierresCacheados = () => withTtlCache('tablero-central:cierres', 60_000, leerCierresTablero);
 
 async function valorDelMes(id: string, mes: string, actual: string, cierres: { mes: string; datos: ValoresMes }[]) {
@@ -41,12 +45,12 @@ async function valorDelMes(id: string, mes: string, actual: string, cierres: { m
       return await fn({ mes });
     } catch (err) {
       console.error(`[tablero-central] ${id}`, err);
-      return { valor: null, detalle: 'No se pudo calcular ahora' };
+      return { valor: null, detalle: ERROR_CALCULO };
     }
   });
 }
 
-// GET /api/tablero-central?mes=YYYY-MM — datos livianos del período (sin calcular nada contra Odoo).
+// GET /api/tablero-central?mes=YYYY-MM — datos livianos del período y la caché del mes (sin calcular nada contra Odoo).
 // GET ...&ind=<id> — valor de ese indicador en el mes (foto guardada si el mes ya cerró; si no, en vivo).
 // GET ...&ind=<id>&tendencia=1 — su valor en los 12 meses hasta el pedido, de a 3 por vez para no castigar a Odoo.
 // Se calcula indicador por indicador para que la pantalla vaya mostrando cada tarjeta apenas está lista.
@@ -60,13 +64,19 @@ export const GET: APIRoute = async (context) => {
     const id = context.url.searchParams.get('ind');
     if (id) {
       if (!INDICADORES.some((i) => i.id === id)) throw new ApiValidationError('Indicador inválido');
-      if (context.url.searchParams.get('tendencia') !== '1') return valorDelMes(id, mes, actual, cierres);
+      // Cada cálculo fresco se guarda en la caché, para que la próxima apertura lo muestre al instante.
+      if (context.url.searchParams.get('tendencia') !== '1') {
+        const r = await valorDelMes(id, mes, actual, cierres);
+        if ('detalle' in r && r.detalle === ERROR_CALCULO) return r;
+        return { ...r, calculadoEn: await guardarCache(claveValor(id, mes), r) };
+      }
       const meses = mesesHasta(mes, 12);
       const res: { valor: number | null; objetivo?: number }[] = [];
       for (let i = 0; i < meses.length; i += 3) {
         res.push(...(await Promise.all(meses.slice(i, i + 3).map((m) => valorDelMes(id, m, actual, cierres)))));
       }
-      return { meses, serie: res.map((r) => r.valor), objetivos: res.map((r) => r.objetivo ?? null) };
+      const tendencia = { meses, serie: res.map((r) => r.valor), objetivos: res.map((r) => r.objetivo ?? null) };
+      return { ...tendencia, calculadoEn: await guardarCache(claveSerie(id, mes), tendencia) };
     }
     return {
       mes,
@@ -76,6 +86,8 @@ export const GET: APIRoute = async (context) => {
       esDev: context.locals.usuario?.rol === 'dev',
       proximaFoto: proximoCierre(actual, cierres.map((c) => c.mes)),
       meses: [...new Set([actual, ...cierres.map((c) => c.mes)])].sort().reverse(),
+      // Últimos valores y líneas calculados de este mes: la pantalla los pinta al instante y los refresca por detrás.
+      cache: await leerCacheDelMes(mes),
     };
   });
 };

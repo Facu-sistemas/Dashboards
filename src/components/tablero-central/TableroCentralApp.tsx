@@ -15,6 +15,31 @@ interface Meta {
   esDev: boolean;
   proximaFoto: string;
   meses: string[];
+  /** Último cálculo guardado de cada indicador y de su línea ('valor:<id>:<mes>' / 'serie:<id>:<mes>'). */
+  cache: Record<string, { datos: unknown; calculadoEn: string }>;
+}
+
+interface ValorIndicador {
+  valor: number | null;
+  detalle?: string;
+  objetivo?: number;
+  calculadoEn?: string;
+}
+interface Tendencia {
+  meses: string[];
+  serie: (number | null)[];
+  objetivos: (number | null)[];
+}
+
+/** "hace 5 min", "hace 3 h", "hace 2 días". */
+function haceCuanto(iso: string): string {
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
+  if (min < 1) return 'recién';
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `hace ${h} h`;
+  const d = Math.round(h / 24);
+  return `hace ${d} ${d === 1 ? 'día' : 'días'}`;
 }
 
 async function pedir<T>(path: string): Promise<T> {
@@ -123,7 +148,11 @@ interface Fila {
   /** Objetivo del mes: el de Odoo/la web si el resolver lo trae, si no el fijo del catálogo. */
   objetivo: number;
   detalle?: string;
+  /** Sin nada guardado y calculando: se muestra el esqueleto. */
   cargando: boolean;
+  /** Se muestra lo guardado mientras se recalcula por detrás. */
+  refrescando: boolean;
+  calculadoEn?: string;
   estado: Estado;
 }
 
@@ -167,6 +196,12 @@ function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
               Objetivo {formatearValor(ind, f.objetivo)}
               {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, f.objetivo)}</span>}
             </div>
+            {(f.refrescando || f.calculadoEn) && (
+              <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-600" title={f.calculadoEn ? `Calculado el ${new Date(f.calculadoEn).toLocaleString('es-AR')}` : undefined}>
+                {f.refrescando && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />}
+                {f.refrescando ? `actualizando… (dato de ${f.calculadoEn ? haceCuanto(f.calculadoEn) : 'antes'})` : `actualizado ${haceCuanto(f.calculadoEn!)}`}
+              </div>
+            )}
           </div>
           <Linea puntos={serie} color={color} />
         </div>
@@ -274,7 +309,7 @@ function Contenido() {
   const resultados = useQueries({
     queries: conResolver.map((i) => ({
       queryKey: ['tablero-central-ind', i.id, mes],
-      queryFn: () => pedir<{ valor: number | null; detalle?: string; objetivo?: number }>(`/api/tablero-central?mes=${mes}&ind=${i.id}`),
+      queryFn: () => pedir<ValorIndicador>(`/api/tablero-central?mes=${mes}&ind=${i.id}`),
       enabled: !!mes,
       staleTime: 60_000,
       refetchOnWindowFocus: false,
@@ -289,19 +324,30 @@ function Contenido() {
   useEffect(() => {
     if (!mes) return;
     let vivo = true;
-    setSeries({});
+    // Arranca con las líneas guardadas en la caché y las va reemplazando por las recién calculadas.
+    const guardadas: Record<string, (number | null)[]> = {};
+    const objGuardados: Record<string, (number | null)[]> = {};
+    for (const i of conResolver) {
+      const t = data?.cache[`serie:${i.id}:${mes}`]?.datos as Tendencia | undefined;
+      if (!t) continue;
+      guardadas[i.id] = t.serie;
+      objGuardados[i.id] = t.objetivos;
+      setMesesSerie(t.meses);
+    }
+    setSeries(guardadas);
+    setObjetivosSerie(objGuardados);
     const cola = [...conResolver];
     const trabajador = async () => {
       for (let i = cola.shift(); i && vivo; i = cola.shift()) {
         try {
-          const r = await pedir<{ meses: string[]; serie: (number | null)[]; objetivos: (number | null)[] }>(`/api/tablero-central?mes=${mes}&ind=${i.id}&tendencia=1`);
+          const r = await pedir<Tendencia>(`/api/tablero-central?mes=${mes}&ind=${i.id}&tendencia=1`);
           if (vivo) {
             setMesesSerie(r.meses);
             setSeries((p) => ({ ...p, [i.id]: r.serie }));
             setObjetivosSerie((p) => ({ ...p, [i.id]: r.objetivos }));
           }
         } catch {
-          if (vivo) setSeries((p) => ({ ...p, [i.id]: [] }));
+          if (vivo) setSeries((p) => (p[i.id] ? p : { ...p, [i.id]: [] }));
         }
       }
     };
@@ -317,20 +363,24 @@ function Contenido() {
     return INDICADORES.map((ind) => {
       idxArea[ind.area] = (idxArea[ind.area] ?? 0) + 1;
       const q = valorDe.get(ind.id);
-      const valor = q?.data?.valor ?? null;
-      const objetivo = q?.data?.objetivo ?? ind.objetivo;
+      const guardado = data?.cache[`valor:${ind.id}:${mes}`];
+      const r: ValorIndicador | undefined = q?.data ?? (guardado ? { ...(guardado.datos as ValorIndicador), calculadoEn: guardado.calculadoEn } : undefined);
+      const valor = r?.valor ?? null;
+      const objetivo = r?.objetivo ?? ind.objetivo;
       return {
         ind,
         objetivo,
         codigo: `${CODIGO_AREA[ind.area]}-${String(idxArea[ind.area]).padStart(2, '0')}`,
         valor,
-        detalle: q?.data?.detalle,
-        cargando: !!ind.resolver && (!q || q.isLoading),
+        detalle: r?.detalle,
+        cargando: !!ind.resolver && !r && (!q || q.isLoading),
+        refrescando: !!ind.resolver && !q?.data && !!guardado && !!q?.isFetching,
+        calculadoEn: r?.calculadoEn,
         estado: estadoDe(ind, valor, objetivo),
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resultados.map((r) => `${r.isLoading}${r.data?.valor ?? 'x'}${r.data?.objetivo ?? ''}`).join('|')]);
+  }, [data, resultados.map((r) => `${r.isFetching}${r.data?.valor ?? 'x'}${r.data?.objetivo ?? ''}${r.data?.calculadoEn ?? ''}`).join('|')]);
 
   const cuenta = (lista: Fila[]): Cuenta => {
     const c: Cuenta = { verde: 0, amarillo: 0, rojo: 0, sinDato: 0, total: lista.length };
@@ -343,6 +393,7 @@ function Contenido() {
   };
   const total = cuenta(filas);
   const calculando = filas.filter((f) => f.cargando).length;
+  const refrescando = filas.filter((f) => f.refrescando).length;
 
   // "% que cumplen" de los últimos 12 meses (se arma con las líneas de tendencia a medida que llegan).
   const tendenciaGlobal = mesesSerie.map((m, k) => {
@@ -459,7 +510,7 @@ function Contenido() {
         </div>
       </header>
       <div className="-mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-slate-500">
-        <span>{calculando ? `Calculando ${calculando} indicadores…` : data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
+        <span>{calculando ? `Calculando ${calculando} indicadores…` : refrescando ? `Mostrando el último cálculo guardado; actualizando ${refrescando} indicadores contra Odoo…` : data.enVivo ? 'En vivo desde Odoo y la web' : 'Foto guardada del cierre del mes'}</span>
         {!data.esDev ? null : data.fotosDisponible ? (
           <button type="button" onClick={guardarFoto} disabled={guardando} className="rounded border border-slate-700 px-2 py-0.5 text-slate-300 hover:text-slate-100 disabled:opacity-50">
             {guardando ? 'Guardando…' : 'Guardar foto ahora'}
