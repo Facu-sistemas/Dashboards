@@ -129,7 +129,7 @@ function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
   const cuerpo = (
     <div
       className="flex h-full min-h-[190px] flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-left transition hover:-translate-y-0.5 hover:bg-slate-900 hover:shadow-xl"
-      style={{ borderTop: `3px solid ${color}` }}
+      style={{ borderTop: `3px solid ${f.cargando ? 'rgb(var(--slate-600))' : color}` }}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-2">
@@ -140,22 +140,32 @@ function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
         </span>
         <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold" style={{ color, background: SOFT[estado] }}>
           <span className="h-2 w-2 rounded-full" style={{ background: color, boxShadow: `0 0 8px ${color}` }} />
-          {ETIQUETA[estado]}
+          {f.cargando ? 'Calculando…' : ETIQUETA[estado]}
         </span>
       </div>
       <span className="text-[15px] font-bold leading-snug text-slate-100">{ind.nombre}</span>
-      <div className="mt-auto flex items-end justify-between gap-3">
-        <div className="min-w-0 shrink">
-          <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: f.cargando || valor == null ? 'rgb(var(--slate-600))' : color }}>
-            {f.cargando ? '…' : valor == null ? '—' : formatearValor(ind, valor)}
+      {f.cargando ? (
+        <div className="mt-auto flex animate-pulse items-end justify-between gap-3" aria-busy="true" aria-label="Calculando">
+          <div className="space-y-2">
+            <div className="h-6 w-28 rounded bg-slate-800" />
+            <div className="h-3 w-24 rounded bg-slate-800/70" />
           </div>
-          <div className="mt-1.5 text-xs font-semibold text-slate-500">
-            Objetivo {formatearValor(ind, ind.objetivo)}
-            {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, ind.objetivo)}</span>}
-          </div>
+          <div className="h-8 w-[110px] rounded bg-slate-800/60" />
         </div>
-        {f.cargando ? <span className="flex h-10 w-[110px] shrink-0 items-end justify-end text-[10px] text-slate-600">calculando…</span> : <Linea puntos={serie} color={color} />}
-      </div>
+      ) : (
+        <div className="mt-auto flex items-end justify-between gap-3">
+          <div className="min-w-0 shrink">
+            <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: valor == null ? 'rgb(var(--slate-600))' : color }}>
+              {valor == null ? '—' : formatearValor(ind, valor)}
+            </div>
+            <div className="mt-1.5 text-xs font-semibold text-slate-500">
+              Objetivo {formatearValor(ind, ind.objetivo)}
+              {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, ind.objetivo)}</span>}
+            </div>
+          </div>
+          <Linea puntos={serie} color={color} />
+        </div>
+      )}
     </div>
   );
   return (
@@ -168,6 +178,72 @@ function Tile({ f, serie }: { f: Fila; serie: (number | null)[] | undefined }) {
         cuerpo
       )}
     </Tip>
+  );
+}
+
+/** Esqueleto con la misma forma que la pantalla (cabecera, áreas y tarjetas) mientras llega lo primero del servidor. */
+function Esqueleto() {
+  const bloque = (c: string) => <div className={`rounded bg-slate-800 ${c}`} />;
+  return (
+    <div className="animate-pulse space-y-5" aria-busy="true" aria-label="Cargando el tablero">
+      <div className="grid items-center gap-6 rounded-2xl border border-slate-800 bg-slate-900/50 px-5 py-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+        <div className="space-y-3">
+          {bloque('h-3 w-56')}
+          {bloque('h-8 w-60')}
+          {bloque('h-3 w-40')}
+        </div>
+        <div className="flex items-end justify-center gap-1">
+          {Array.from({ length: 12 }, (_, i) => (
+            <div key={i} className="w-7">
+              <div className="mx-auto w-3.5 rounded-sm bg-slate-800" style={{ height: 10 + ((i * 7) % 24) }} />
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-end gap-4">
+          <div className="h-[88px] w-[88px] rounded-full border-[10px] border-slate-800" />
+          <div className="space-y-2">
+            {bloque('h-4 w-24')}
+            {bloque('h-4 w-24')}
+            {bloque('h-4 w-24')}
+          </div>
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-3">
+            <div className="h-[58px] w-[58px] rounded-full border-[7px] border-slate-800" />
+            <div className="space-y-2">
+              {bloque('h-5 w-28')}
+              {bloque('h-3 w-36')}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div>
+        <div className="mb-3 flex items-center gap-3">
+          {bloque('h-4 w-24')}
+          <i className="h-px flex-1 bg-slate-800" />
+        </div>
+        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
+          {Array.from({ length: 5 }, (_, i) => (
+            <div key={i} className="flex min-h-[190px] flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4" style={{ borderTop: '3px solid rgb(var(--slate-600))' }}>
+              <div className="flex justify-between">
+                {bloque('h-4 w-24')}
+                {bloque('h-5 w-20 rounded-full')}
+              </div>
+              {bloque('h-4 w-40')}
+              <div className="mt-auto flex items-end justify-between">
+                <div className="space-y-2">
+                  {bloque('h-6 w-28')}
+                  {bloque('h-3 w-24')}
+                </div>
+                {bloque('h-8 w-[110px]')}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -289,9 +365,9 @@ function Contenido() {
     }
   }
 
-  if (isLoading && !data) return <p className="text-sm text-slate-400">Cargando…</p>;
+  if (isLoading && !data) return <Esqueleto />;
   if (error && !data) return <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudo cargar el tablero: {(error as Error).message}</p>;
-  if (!data) return null;
+  if (!data) return <Esqueleto />;
 
   const delArea = filas.filter((f) => f.ind.area === areaSel);
   const sectores = [...new Set(delArea.map((f) => f.ind.sector))];
