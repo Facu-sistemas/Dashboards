@@ -79,14 +79,19 @@ function produccion(l: string): Fuente | null {
   return null;
 }
 
-const SIN_OBJ_FACT = 'Objetivo: la planilla de Odoo solo define objetivo para el total facturado en $, no por categoría; por eso solo se muestra el real.';
+const SIN_OBJ_FACT = 'Objetivo: el flete no tiene objetivo cargado; por eso solo se muestra el real.';
+const OBJ_PESOS = `Objetivo: ${PLANILLA.replace('Hoja1, bloque del año elegido', 'hoja «Facturacion($)», bloque del año elegido (se ve en la pestaña Facturacion($) de Gerencia General)')}, fila «Consensuado {X} $».\n${PRORRATEO}`;
 const FACT_BASE = 'facturas de cliente posteadas en Odoo (ambas compañías), por fecha de factura. Las notas de crédito restan, salvo las que no son una devolución real (acuerdo comercial, descuento, publicidad).';
 
 function facturacion(l: string): Fuente | null {
   if (l.includes('$') && !l.startsWith('total'))
     return {
       real: `Real: $ facturado sin IVA (price_subtotal) de ${l.startsWith('flete') ? 'los productos «FLETE CLIENTES» y «NOTA DE CREDITO FLETE»' : `la categoría ${l.startsWith('sillones') ? 'Sillones' : l.startsWith('colchones') ? 'Colchones' : l.startsWith('block') ? 'PI / Block Espuma' : 'Reventa'}`}, ${FACT_BASE}`,
-      objetivo: SIN_OBJ_FACT,
+      objetivo: l.startsWith('flete')
+        ? SIN_OBJ_FACT
+        : l.startsWith('reventa')
+          ? `Objetivo: ${PLANILLA}, hoja Gerencia General, sección VENTAS CONSENSUADO, fila «Consensuado REVENTA en $» (la misma que usa Ventas).\n${PRORRATEO}`
+          : OBJ_PESOS.replace('{X}', l.startsWith('sillones') ? 'Sillones' : l.startsWith('colchones') ? 'Colchones' : 'Block'),
     };
   if (l.startsWith('sillones'))
     return {

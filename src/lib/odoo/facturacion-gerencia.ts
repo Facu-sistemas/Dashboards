@@ -87,9 +87,14 @@ export interface FacturacionGerenciaResult {
     colchones: number[];
     block: number[];
     totalPesos: number[];
+    /** Objetivo $ por categoría: hoja "Facturacion($)" del tablero de Odoo (Reventa, de VENTAS CONSENSUADO). */
+    sillonesPesos: number[];
+    colchonesPesos: number[];
+    blockPesos: number[];
+    reventaPesos: number[];
   };
   /** Columna "Total" de la planilla de objetivos — el consensuado del año completo, tal cual está cargado en Odoo. */
-  objetivoTotalAnual: { sillones: number; colchones: number; block: number; totalPesos: number };
+  objetivoTotalAnual: { sillones: number; colchones: number; block: number; totalPesos: number; sillonesPesos: number; colchonesPesos: number; blockPesos: number; reventaPesos: number };
 }
 
 type InvoiceLine = { invoice_date: string; quantity: number; price_subtotal: number; move_type: string; move_id: [number, string] };
@@ -243,12 +248,20 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
       colchones: objetivos.facturacionUnidades.colchones,
       block: objetivos.facturacionUnidades.block,
       totalPesos: objetivos.facturacionPesos.total,
+      sillonesPesos: objetivos.facturacionPesos.sillones,
+      colchonesPesos: objetivos.facturacionPesos.colchones,
+      blockPesos: objetivos.facturacionPesos.block,
+      reventaPesos: objetivos.facturacionPesos.reventa,
     },
     objetivoTotalAnual: {
       sillones: objetivos.totales.facturacionUnidades.sillones,
       colchones: objetivos.totales.facturacionUnidades.colchones,
       block: objetivos.totales.facturacionUnidades.block,
       totalPesos: objetivos.totales.facturacionPesos,
+      sillonesPesos: objetivos.totales.facturacionPesosCategorias.sillones,
+      colchonesPesos: objetivos.totales.facturacionPesosCategorias.colchones,
+      blockPesos: objetivos.totales.facturacionPesosCategorias.block,
+      reventaPesos: objetivos.totales.facturacionPesosCategorias.reventa,
     },
   };
 }

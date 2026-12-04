@@ -13,8 +13,8 @@ import { searchReadAll } from './client';
  */
 
 const DASHBOARD_ID = 40;
-/** Pestaña del objetivo de CNC: "Home/Planta/Calidad (CNC)" ("Hoja2" era el nombre anterior). */
-const HOJAS_CNC = ['home/planta/calidad (cnc)', 'hoja2'];
+/** Pestaña del objetivo de CNC: hoy "CNC"; antes "Home/Planta/Calidad (CNC)" y "Hoja2". */
+const HOJAS_CNC = ['cnc', 'home/planta/calidad (cnc)', 'hoja2'];
 const normNombre = (n: string) => n.replace(/\s+/g, ' ').trim().toLowerCase();
 const esHojaCnc = (n: string) => HOJAS_CNC.includes(normNombre(n));
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];

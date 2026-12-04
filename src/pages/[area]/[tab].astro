@@ -51,6 +51,7 @@ import VentasTab from '@/components/gerencia/VentasTab.astro';
 import ProduccionGerenciaTab from '@/components/gerencia/ProduccionTab.astro';
 import ProduccionDetalleTab from '@/components/gerencia/ProduccionDetalleTab.astro';
 import FacturacionGerenciaTab from '@/components/gerencia/FacturacionTab.astro';
+import FacturacionPesosTab from '@/components/gerencia/FacturacionPesosTab.astro';
 import AjustesInventarioTab from '@/components/gerencia/AjustesInventarioTab.astro';
 import DespachosTab from '@/components/logistica/DespachosTab.astro';
 import CumplimientoTab from '@/components/logistica/CumplimientoTab.astro';
@@ -144,6 +145,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'gerencia-general' && tabSlug === 'produccion' && <ProduccionGerenciaTab />}
   {area.slug === 'comercial' && tabSlug === 'detalle-produccion' && <ProduccionDetalleTab />}
   {area.slug === 'gerencia-general' && tabSlug === 'facturacion' && <FacturacionGerenciaTab />}
+  {area.slug === 'gerencia-general' && tabSlug === 'facturacion-pesos' && <FacturacionPesosTab />}
   {area.slug === 'planta' && tabSlug === 'ajustes-inventario' && <AjustesInventarioTab />}
   {area.slug === 'comercial' && tabSlug === 'clientes-activos' && <ClientesActivosTab />}
   {area.slug === 'rrhh' && tabSlug === 'resumen' && <ResumenRrhhTab />}

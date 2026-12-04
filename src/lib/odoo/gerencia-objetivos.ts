@@ -27,13 +27,15 @@ export interface ObjetivosGerencia {
   ventas: { sillones: number[]; colchones: number[]; block: number[]; reventa: number[] };
   produccion: { sillones: number[]; colchones: number[] };
   facturacionUnidades: { sillones: number[]; colchones: number[]; block: number[] };
-  facturacionPesos: { total: number[] };
+  /** Total $ y, por categoría, la hoja "Facturacion($)" (vacía si la hoja no existe). Reventa sale de VENTAS CONSENSUADO (misma fuente que usa el script). */
+  facturacionPesos: { total: number[]; sillones: number[]; colchones: number[]; block: number[]; reventa: number[] };
   /** Columna "O = Total" de la misma planilla — el consensuado anual completo, para no tener que ir a Odoo a buscarlo. */
   totales: {
     ventas: { sillones: number; colchones: number; block: number; reventa: number };
     produccion: { sillones: number; colchones: number };
     facturacionUnidades: { sillones: number; colchones: number; block: number };
     facturacionPesos: number;
+    facturacionPesosCategorias: { sillones: number; colchones: number; block: number; reventa: number };
   };
 }
 
@@ -65,9 +67,16 @@ interface Row {
 
 /** Pestaña de objetivos de Gerencia General: se busca por nombre ("Hoja1" era el nombre anterior). */
 const HOJAS_GERENCIA = ['gerencia general', 'hoja1'];
+/** Pestaña con el objetivo en $ por categoría (sillones, colchones, block). Opcional: si no existe, esas filas quedan en 0. */
+const HOJAS_PESOS = ['facturacion($)', 'facturacion ($)', 'facturacion $'];
 
-function readRows(doc: SheetDoc): Row[] {
-  const sheet = doc.sheets.find((s) => HOJAS_GERENCIA.includes(normalize(s.name)));
+function hojaDe(doc: SheetDoc, nombres: string[]) {
+  return doc.sheets.find((s) => nombres.includes(normalize(s.name)));
+}
+
+function readRows(doc: SheetDoc, nombres: string[] = HOJAS_GERENCIA, opcional = false): Row[] {
+  const sheet = hojaDe(doc, nombres);
+  if (!sheet && opcional) return [];
   if (!sheet) {
     const nombres = doc.sheets.map((s) => `"${s.name ?? ''}"`).join(', ');
     throw new OdooError(`No se encontró la pestaña "Gerencia General" en "${DASHBOARD_LABEL}" (pestañas: ${nombres || 'ninguna'})`);
@@ -137,8 +146,9 @@ export function getObjetivosWriteDate(): Promise<string | null> {
  * encabezados pero ninguno es del año pedido, devuelve [] (objetivos en 0,
  * no los de otro año).
  */
-function rowsDelAnio(doc: SheetDoc, rows: Row[], year: number): Row[] {
-  const sheet = doc.sheets[0]!;
+function rowsDelAnio(doc: SheetDoc, rows: Row[], year: number, nombres: string[] = HOJAS_GERENCIA): Row[] {
+  const sheet = hojaDe(doc, nombres);
+  if (!sheet) return rows;
   const yearOfRow = (r: number): number | null => {
     const raw = sheet.cells?.[`B${r + 1}`]?.content;
     const n = Number(String(raw ?? '').trim());
@@ -203,16 +213,29 @@ export async function getObjetivosGerencia(year: number = Number(getArgentinaTod
   const facturacionBlockRow = find(rows, facturacionStart, rows.length, 'consensuado block equivalente');
   const facturacionPesosRow = find(rows, facturacionStart, rows.length, 'concensuado en $', 'consensuado en $');
 
+  // Hoja "Facturacion($)": objetivo en $ por categoría (opcional).
+  const rowsPesos = rowsDelAnio(doc, readRows(doc, HOJAS_PESOS, true), year, HOJAS_PESOS);
+  const pesosSillonesRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado sillones $', 'concensuado sillones $');
+  const pesosColchonesRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado colchones $', 'concensuado colchones $');
+  const pesosBlockRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado block $', 'concensuado block $');
+
   return {
     ventas: { sillones: values(ventasSillonesRow), colchones: values(ventasColchonesRow), block: values(ventasBlockRow), reventa: values(ventasReventaRow) },
     produccion: { sillones: values(produccionSillonesRow), colchones: values(produccionColchonesRow) },
     facturacionUnidades: { sillones: values(facturacionSillonesRow), colchones: values(facturacionColchonesRow), block: values(facturacionBlockRow) },
-    facturacionPesos: { total: values(facturacionPesosRow) },
+    facturacionPesos: {
+      total: values(facturacionPesosRow),
+      sillones: values(pesosSillonesRow),
+      colchones: values(pesosColchonesRow),
+      block: values(pesosBlockRow),
+      reventa: values(ventasReventaRow),
+    },
     totales: {
       ventas: { sillones: total(ventasSillonesRow), colchones: total(ventasColchonesRow), block: total(ventasBlockRow), reventa: total(ventasReventaRow) },
       produccion: { sillones: total(produccionSillonesRow), colchones: total(produccionColchonesRow) },
       facturacionUnidades: { sillones: total(facturacionSillonesRow), colchones: total(facturacionColchonesRow), block: total(facturacionBlockRow) },
       facturacionPesos: total(facturacionPesosRow),
+      facturacionPesosCategorias: { sillones: total(pesosSillonesRow), colchones: total(pesosColchonesRow), block: total(pesosBlockRow), reventa: total(ventasReventaRow) },
     },
   };
 }

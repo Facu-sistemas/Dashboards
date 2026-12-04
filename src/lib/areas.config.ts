@@ -121,6 +121,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'ventas', name: 'Ventas' },
       { slug: 'produccion', name: 'Producción' },
       { slug: 'facturacion', name: 'Facturación' },
+      { slug: 'facturacion-pesos', name: 'Facturación ($)' },
     ],
   },
   {
