@@ -1,6 +1,7 @@
 import { searchReadAll } from './client';
 import { getArgentinaTodayIso } from './oee';
 import { addDaysIso } from '@/lib/date';
+import { withTtlCache } from '@/lib/cache';
 
 /**
  * Cumplimiento de proveedores: cada línea de orden de compra confirmada
@@ -85,7 +86,17 @@ function chunks<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
-export async function getCumplimientoProveedores(desde: string, hastaPedido?: string): Promise<CumplimientoProveedoresData> {
+/** Prefijo de la caché propia de este tab (el botón "Forzar sincronización" la descarta con `invalidateByPrefix`). */
+export const CACHE_PREFIX_CUMPLIMIENTO = 'cumplimiento-proveedores:';
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
+/** Resultado guardado 10 minutos por rango de fechas: cambiar filtros o recargar no vuelve a leer ~1.500 líneas y sus movimientos de Odoo. */
+export function getCumplimientoProveedores(desde: string, hastaPedido?: string): Promise<CumplimientoProveedoresData> {
+  const hoy = getArgentinaTodayIso();
+  return withTtlCache(`${CACHE_PREFIX_CUMPLIMIENTO}v1:${desde}:${hastaPedido ?? ''}:${hoy}`, CACHE_TTL_MS, () => cargar(desde, hastaPedido));
+}
+
+async function cargar(desde: string, hastaPedido?: string): Promise<CumplimientoProveedoresData> {
   const hoy = getArgentinaTodayIso();
   // Solo líneas ya vencidas o de hoy: más adelante todavía no se pueden evaluar.
   const hasta = hastaPedido && hastaPedido < hoy ? hastaPedido : hoy;

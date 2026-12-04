@@ -1,4 +1,5 @@
 import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -297,6 +298,25 @@ function CumplimientoInner() {
     { enabled: rangoOk }
   );
   const presetActivo = PRESETS.find((p) => desde === desdeMeses(p.meses) && hasta === hoyLocal())?.meses ?? 0;
+  const queryClient = useQueryClient();
+  const [sincronizando, setSincronizando] = useState(false);
+  const [errorSync, setErrorSync] = useState<string | null>(null);
+
+  /** Descarta la caché del servidor (10 min) y vuelve a leer de Odoo; deja el resultado fresco en la tabla. */
+  async function forzarSync() {
+    setSincronizando(true);
+    setErrorSync(null);
+    try {
+      const res = await fetch(`/api/cumplimiento-proveedores?desde=${desde}&hasta=${hasta}&refresh=1`, { headers: { Accept: 'application/json' } });
+      const body = (await res.json()) as { ok: boolean; data?: CumplimientoProveedoresData; error?: string };
+      if (!res.ok || !body.ok || !body.data) throw new Error(body.error ?? 'No se pudo sincronizar con Odoo.');
+      queryClient.setQueryData(['cumplimiento-proveedores', desde, hasta], body.data);
+    } catch (err) {
+      setErrorSync(err instanceof Error ? err.message : 'No se pudo sincronizar con Odoo.');
+    } finally {
+      setSincronizando(false);
+    }
+  }
 
   const categorias = useMemo(
     () => [...new Set((query.data?.lineas ?? []).map((l) => l.categoria))].sort(collator.compare),
@@ -426,7 +446,33 @@ function CumplimientoInner() {
             </div>
           </fieldset>
 
-          <fieldset className="flex flex-col gap-2 lg:border-l lg:border-slate-800 lg:pl-8">
+
+          <div className="ml-auto flex flex-col items-end gap-2 self-end">
+            <button
+              type="button"
+              onClick={forzarSync}
+              disabled={sincronizando}
+              className="flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded border border-slate-700 px-3 text-sm text-slate-300 transition-colors hover:border-brand-500 hover:text-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`h-4 w-4 ${sincronizando ? 'animate-spin' : ''}`}>
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+              </span>
+              {sincronizando ? 'Sincronizando…' : 'Forzar sincronización'}
+            </button>
+            <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+          </div>
+        </div>
+        {errorSync && (
+          <p role="alert" className="text-xs text-red-400">
+            {errorSync}
+          </p>
+        )}
+        <fieldset className="flex flex-col gap-2 border-t border-slate-800 pt-4">
             <legend className={`${grupoTitulo} mb-2`}>Filtrar por</legend>
             <div className="flex flex-wrap items-end gap-3">
               <label className={campoCls}>
@@ -452,10 +498,6 @@ function CumplimientoInner() {
               </label>
             </div>
           </fieldset>
-        </div>
-        <div className="flex justify-end">
-          <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
-        </div>
       </div>
 
       {rangoOk ? (
