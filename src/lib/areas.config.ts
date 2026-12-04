@@ -91,7 +91,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'aviso-quiebre', name: 'Aviso de quiebre' },
       { slug: 'facturacion', name: 'Facturación' },
       { slug: 'rotacion-gasto', name: 'Descargas' },
-      { slug: 'cumplimiento-proveedores', name: 'Cumplimiento proveedores (test)' },
+      { slug: 'cumplimiento-proveedores', name: 'Cumplimiento proveedores' },
     ],
   },
   {
