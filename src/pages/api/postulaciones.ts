@@ -1,5 +1,8 @@
 import type { APIRoute } from 'astro';
-import { CV_MAX_BYTES, extensionCvPermitida, pareceBot, validarPostulacion } from '@/lib/postulaciones';
+import { CV_MAX_BYTES, extensionCvPermitida, limpiarNombreArchivo, pareceBot, validarPostulacion } from '@/lib/postulaciones';
+
+/** Tope del cuerpo del pedido: los datos de una postulación entran en pocos KB. */
+const MAX_CUERPO = 16 * 1024;
 import { guardarPostulacion, prepararSubidaCv } from '@/lib/supabase/rrhh-postulaciones';
 
 export const prerender = false;
@@ -61,10 +64,19 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
 
   if (!origen || !ORIGENES.includes(origen)) return responder(403, { ok: false, errores: { general: 'Origen no permitido.' } });
 
+  // Solo JSON y chico: los datos de una postulación entran en pocos KB (el CV no pasa por acá).
+  if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
+    return responder(415, { ok: false, errores: { general: 'Formato no admitido.' } });
+  }
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_CUERPO) {
+    return responder(413, { ok: false, errores: { general: 'El formulario es demasiado largo.' } });
+  }
   let campos: Record<string, unknown>;
   try {
-    const body = await request.json();
-    if (!body || typeof body !== 'object') throw new Error();
+    const texto = await request.text();
+    if (texto.length > MAX_CUERPO) throw new Error();
+    const body: unknown = JSON.parse(texto);
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();
     campos = body as Record<string, unknown>;
   } catch {
     return responder(400, { ok: false, errores: { general: 'El formulario llegó incompleto.' } });
@@ -77,13 +89,13 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
 
   try {
     if (campos.accion === 'subir-cv') {
-      const nombre = typeof campos.nombre === 'string' ? campos.nombre : '';
+      const nombre = limpiarNombreArchivo(campos.nombre) ?? '';
       const tamano = Number(campos.tamano);
       if (!Number.isFinite(tamano) || tamano <= 0 || tamano > CV_MAX_BYTES) {
         return responder(400, { ok: false, errores: { cv: 'El CV pesa más de 5 MB.' } });
       }
       const ext = extensionCvPermitida(nombre);
-      if (!ext) return responder(400, { ok: false, errores: { cv: 'El CV tiene que ser PDF, Word (.doc o .docx) o una foto (JPG o PNG).' } });
+      if (!ext) return responder(400, { ok: false, errores: { cv: 'El CV tiene que ser PDF, Word (.docx) o una foto (JPG o PNG).' } });
       const subida = await prepararSubidaCv(ext);
       return responder(200, { ok: true, ...subida });
     }
@@ -94,7 +106,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       const validacion = validarPostulacion(campos);
       if (!validacion.ok) return responder(400, { ok: false, errores: validacion.errores });
       const cvPath = typeof campos.cvPath === 'string' && campos.cvPath ? campos.cvPath : null;
-      const cvNombre = typeof campos.cvNombre === 'string' ? campos.cvNombre : null;
+      const cvNombre = limpiarNombreArchivo(campos.cvNombre);
       const resultado = await guardarPostulacion({ datos: validacion.datos, cvPendiente: cvPath, cvNombre, origen });
       if (!resultado.ok) return responder(400, { ok: false, errores: { cv: resultado.error } });
       return responder(200, { ok: true });

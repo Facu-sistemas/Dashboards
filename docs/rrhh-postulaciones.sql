@@ -36,7 +36,7 @@ grant all on public.rrhh_postulaciones to service_role;
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'rrhh-cvs', 'rrhh-cvs', false, 5242880,
-  array['application/pdf', 'application/msword',
+  array['application/pdf',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         'image/jpeg', 'image/png']
 )

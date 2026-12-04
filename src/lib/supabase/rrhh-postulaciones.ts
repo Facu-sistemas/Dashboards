@@ -35,7 +35,7 @@ export interface ListadoPostulaciones {
   postulaciones: Postulacion[];
 }
 
-const RUTA_PENDIENTE = /^pendientes\/[0-9a-f-]{36}\.(pdf|docx|doc|jpg|png)$/;
+const RUTA_PENDIENTE = /^pendientes\/[0-9a-f-]{36}\.(pdf|docx|jpg|png)$/;
 
 /** Paso 1: link firmado de un solo uso para que el navegador suba el CV directo a Storage (carpeta pendientes/). */
 export async function prepararSubidaCv(tipo: TipoCv): Promise<{ cvPath: string; subirUrl: string }> {

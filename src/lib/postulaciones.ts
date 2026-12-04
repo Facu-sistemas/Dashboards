@@ -28,11 +28,13 @@ export const CV_MAX_BYTES = 5 * 1024 * 1024;
  */
 export const RETENCION_MESES = 12;
 
-/** Tipos de CV aceptados, reconocidos por los primeros bytes (no por la extensión que manda el navegador). */
+/**
+ * Tipos de CV aceptados, reconocidos por los primeros bytes (no por la extensión que manda el navegador).
+ * Sin .doc (Word 97-2003): puede traer macros que se ejecutan al abrirlo en la PC de RRHH. El .docx no ejecuta macros.
+ */
 export const TIPOS_CV = {
   pdf: { mime: 'application/pdf', ext: 'pdf' },
   docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' },
-  doc: { mime: 'application/msword', ext: 'doc' },
   jpg: { mime: 'image/jpeg', ext: 'jpg' },
   png: { mime: 'image/png', ext: 'png' },
 } as const;
@@ -43,7 +45,6 @@ export function detectarTipoCv(bytes: Uint8Array, nombre: string): TipoCv | null
   if (empieza(0x25, 0x50, 0x44, 0x46)) return 'pdf'; // %PDF
   if (empieza(0xff, 0xd8, 0xff)) return 'jpg';
   if (empieza(0x89, 0x50, 0x4e, 0x47)) return 'png';
-  if (empieza(0xd0, 0xcf, 0x11, 0xe0)) return /\.doc$/i.test(nombre) ? 'doc' : null; // OLE (Word 97-2003)
   if (empieza(0x50, 0x4b, 0x03, 0x04)) return /\.docx$/i.test(nombre) ? 'docx' : null; // ZIP (Word moderno)
   return null;
 }
@@ -67,7 +68,44 @@ export interface DatosPostulacion {
 
 export type ResultadoValidacion = { ok: true; datos: DatosPostulacion } | { ok: false; errores: Record<string, string> };
 
-const limpiar = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+// ---- Limpieza de texto -------------------------------------------------------------------------------------------
+// Caracteres de control (salvo saltos de línea en textos largos) y caracteres invisibles o de dirección de texto
+// (U+200B–U+200F, U+202A–U+202E, U+2066–U+2069, U+FEFF): sirven para esconder o disfrazar contenido.
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+const INVISIBLES = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+/** Texto de una línea: solo strings, sin control ni invisibles, espacios colapsados y con largo máximo. */
+export function limpiarLinea(v: unknown, max: number): string {
+  if (typeof v !== 'string') return '';
+  return v.normalize('NFC').replace(CONTROL, '').replace(INVISIBLES, '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/** Texto largo: igual que limpiarLinea pero conserva los saltos de línea (como mucho 2 seguidos). */
+export function limpiarTextoLargo(v: unknown, max: number): string {
+  if (typeof v !== 'string') return '';
+  return v
+    .normalize('NFC')
+    .replace(/\r\n?/g, '\n')
+    .replace(CONTROL, '')
+    .replace(INVISIBLES, '')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, max);
+}
+
+// Solo lo que corresponde a cada campo (lista blanca), en vez de solo recortar lo que sobra.
+const SOLO_NOMBRE = /^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u; // letras (con tildes y ñ), espacio, apóstrofo, punto, guion
+const SOLO_LOCALIDAD = /^[\p{L}\p{M}\d][\p{L}\p{M}\d' .,()-]*$/u; // además números ("25 de Mayo")
+const SOLO_TELEFONO = /^\+?[\d ()-]+$/;
+const EMAIL = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
+
+/** Nombre del archivo del CV tal como se muestra en el tablero: solo caracteres comunes, sin rutas. */
+export function limpiarNombreArchivo(v: unknown): string | null {
+  const base = limpiarLinea(v, 200).split(/[\\/]/).pop() ?? ''; // descarta carpetas (C:\..., /...)
+  const limpio = base.replace(/[^\p{L}\p{M}\d ._()-]/gu, '').slice(-120).trim();
+  return limpio || null;
+}
 
 /**
  * Valida los campos del formulario. `campos` es lo que llega del FormData (strings). Devuelve los datos normalizados o un
@@ -75,20 +113,25 @@ const limpiar = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(
  */
 export function validarPostulacion(campos: Record<string, unknown>): ResultadoValidacion {
   const errores: Record<string, string> = {};
-  const nombre = limpiar(campos.nombre, 80);
-  const apellido = limpiar(campos.apellido, 80);
-  const telefono = limpiar(campos.telefono, 40);
-  const emailCrudo = limpiar(campos.email, 120);
-  const localidad = limpiar(campos.localidad, 120);
-  const area = limpiar(campos.area, 40);
-  const experiencia = typeof campos.experiencia === 'string' ? campos.experiencia.trim().slice(0, 2000) : '';
+  const nombre = limpiarLinea(campos.nombre, 80);
+  const apellido = limpiarLinea(campos.apellido, 80);
+  const telefono = limpiarLinea(campos.telefono, 30);
+  const emailCrudo = limpiarLinea(campos.email, 120);
+  const localidad = limpiarLinea(campos.localidad, 100);
+  const area = limpiarLinea(campos.area, 40);
+  const experiencia = limpiarTextoLargo(campos.experiencia, 2000);
 
   if (nombre.length < 2) errores.nombre = 'Escribí tu nombre.';
+  else if (!SOLO_NOMBRE.test(nombre)) errores.nombre = 'El nombre solo puede tener letras.';
   if (apellido.length < 2) errores.apellido = 'Escribí tu apellido.';
+  else if (!SOLO_NOMBRE.test(apellido)) errores.apellido = 'El apellido solo puede tener letras.';
   const digitos = telefono.replace(/\D/g, '');
-  if (digitos.length < 7 || digitos.length > 15) errores.telefono = 'Escribí un teléfono con característica, por ejemplo 3564 445900.';
-  if (emailCrudo && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailCrudo)) errores.email = 'El email no parece válido.';
+  if (!SOLO_TELEFONO.test(telefono) || digitos.length < 7 || digitos.length > 15) {
+    errores.telefono = 'Escribí un teléfono con característica, solo con números, por ejemplo 3564 445900.';
+  }
+  if (emailCrudo && !EMAIL.test(emailCrudo)) errores.email = 'El email no parece válido.';
   if (localidad.length < 2) errores.localidad = 'Escribí en qué ciudad vivís.';
+  else if (!SOLO_LOCALIDAD.test(localidad)) errores.localidad = 'Escribí solo el nombre de la ciudad.';
   if (!(AREAS_POSTULACION as readonly string[]).includes(area)) errores.area = 'Elegí un área.';
   if (campos.consentimiento !== 'si') errores.consentimiento = 'Necesitamos tu autorización para guardar tus datos.';
 
