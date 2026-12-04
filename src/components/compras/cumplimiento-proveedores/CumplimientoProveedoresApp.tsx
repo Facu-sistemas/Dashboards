@@ -280,7 +280,9 @@ function CumplimientoInner() {
   const [desde, setDesde] = useState(() => desdeMeses(6));
   const [hasta, setHasta] = useState(hoyLocal);
   const [tol, setTol] = useState(0);
-  const [tolCant, setTolCant] = useState(0);
+  // Se guarda lo que se escribe como texto: con un número, al tipear "100" sobre un 0 quedaba "0100".
+  const [tolCantTxt, setTolCantTxt] = useState('');
+  const tolCant = Math.min(100, Math.max(0, Number(tolCantTxt) || 0));
   const [categoria, setCategoria] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [sel, setSel] = useState<string | null>(null);
@@ -401,8 +403,10 @@ function CumplimientoInner() {
                 max={100}
                 step={1}
                 inputMode="numeric"
-                value={tolCant}
-                onChange={(e) => setTolCant(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                placeholder="0"
+                value={tolCantTxt}
+                onChange={(e) => setTolCantTxt(e.target.value)}
+                onBlur={() => setTolCantTxt(tolCant > 0 ? String(tolCant) : '')}
                 className={`${controlCls} w-24 pr-7`}
               />
               <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-500">±%</span>
