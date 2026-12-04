@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { KioscoLatido } from '@/lib/supabase/fichaje-kioscos';
 import type { JornadaPersona, MarcaFichaje, UltimasDePersona } from '@/lib/supabase/fichaje-marcas';
 import { calcularFaltantes } from '@/lib/fichaje-faltantes';
+import { umbralSinSenalMs } from '@/lib/franjas-consulta';
 
 interface Props {
   marcas: MarcaFichaje[];
@@ -38,8 +39,9 @@ function hace(iso: string): string {
   return `hace ${Math.floor(h / 24)} d`;
 }
 
-function Senal({ latido, limiteMs }: { latido: KioscoLatido; limiteMs: number }) {
-  const caido = Date.now() - new Date(latido.ultimoLatido).getTime() > limiteMs;
+function Senal({ latido }: { latido: KioscoLatido }) {
+  // Se da por caído con 2,5 veces la cadencia que tenía su último latido (cada minuto en las franjas de entrada y salida, cada 3 min fuera).
+  const caido = Date.now() - new Date(latido.ultimoLatido).getTime() > umbralSinSenalMs(new Date(latido.ultimoLatido));
   const problema = !caido && (!latido.camaraActiva || latido.problema);
   const color = caido ? 'text-red-400' : problema ? 'text-amber-300' : 'text-emerald-400';
   return (
@@ -120,7 +122,9 @@ export default function FichajeKioscosAdmin({ marcas: marcasIniciales, jornadas,
         /* se reintenta en la próxima vuelta */
       }
     }
-    const t = setInterval(() => void consultar(), 5000);
+    const t = setInterval(() => {
+      if (!document.hidden) void consultar();
+    }, 5000);
     // Refresca los "hace X min" aunque no llegue nada nuevo.
     const reloj = setInterval(() => setAhora(Date.now()), 1000);
     // Los navegadores bloquean el audio hasta que la página recibe un gesto: se destraba con el primer clic o tecla.
@@ -187,8 +191,6 @@ export default function FichajeKioscosAdmin({ marcas: marcasIniciales, jornadas,
     porKiosco.set(m.kiosco, k);
   }
   const latidoDe = new Map(latidos.map((l) => [l.kiosco, l]));
-  // Un celular sin señal por más de 3 minutos se da por caído (manda una cada 60 s mientras la página está abierta).
-  const SIN_SENAL_MS = 3 * 60_000;
   for (const l of latidos) if (!porKiosco.has(l.kiosco)) porKiosco.set(l.kiosco, { total: 0, hoy: 0, entradas: 0, salidas: 0, ultima: '' });
   const kioscos = [...porKiosco.entries()].sort((a, b) => b[1].ultima.localeCompare(a[1].ultima));
   const nombre = (username: string) => nombresKioscos[username] || username;
@@ -291,7 +293,7 @@ export default function FichajeKioscosAdmin({ marcas: marcasIniciales, jornadas,
                       <span className={`h-2 w-2 rounded-full ${estado.color}`} />
                       {k.ultima ? `${estado.label} · ${hace(k.ultima)}` : 'Sin fichadas todavía'}
                     </p>
-                    {latidoDe.get(username) && <Senal latido={latidoDe.get(username)!} limiteMs={SIN_SENAL_MS} />}
+                    {latidoDe.get(username) && <Senal latido={latidoDe.get(username)!} />}
                   </div>
                 </button>
                 {latidoDe.get(username) && (
@@ -299,7 +301,7 @@ export default function FichajeKioscosAdmin({ marcas: marcasIniciales, jornadas,
                     type="button"
                     disabled={rec === 'pidiendo' || rec === 'pedida'}
                     onClick={() => void recargar(username)}
-                    title="El celular recarga la página en menos de 1 minuto (cuando recibe la próxima señal)"
+                    title="El celular recarga la página con su próxima señal de vida: en menos de 1 minuto en las franjas de entrada y salida (5:45–6:15 y 14:03–14:33) y hasta 3 minutos el resto del día"
                     className="absolute right-3 top-3 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800 disabled:opacity-60"
                   >
                     {rec === 'pidiendo' ? 'Pidiendo…' : rec === 'pedida' ? 'Pedido ✓' : '↻ Recargar'}

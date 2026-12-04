@@ -12,6 +12,7 @@ import {
   type ResultadoFichaje,
 } from './fichaje-shared';
 import { encolar, esFalloDeRed, leerCola, sincronizarCola } from './fichaje-cola';
+import { cadenciaLatidoMs } from '@/lib/franjas-consulta';
 import { recargarConTope } from './fichaje-recuperacion';
 import { useFichajeCamara } from './useFichajeCamara';
 import { usePantallaCompleta } from './usePantallaCompleta';
@@ -28,8 +29,8 @@ const RETENCION_MS = 2000;
 /** Sin tocar la pantalla este tiempo en la vista chica, el quiosco vuelve solo a pantalla completa. */
 const INACTIVIDAD_MS = 10_000;
 const PREF_PANTALLA_COMPLETA = 'fichaje-pantalla-completa-v2';
-/** Cada cuánto el celular avisa que sigue vivo (y de paso detecta si el servidor dejó de contestar bien). */
-const LATIDO_MS = 60_000;
+// El latido (cada cuánto el celular avisa que sigue vivo y detecta si el servidor dejó de contestar bien) va cada minuto en las
+// franjas de entrada y salida y cada 3 min el resto del día: ver cadenciaLatidoMs en lib/franjas-consulta.ts.
 
 function FichajeReconocerInner({ esDev }: { esDev: boolean }) {
   const carasQ = useApiQuery<CaraRegistrada[]>(['fichaje-caras'], '/api/fichaje-caras');
@@ -93,7 +94,7 @@ function FichajeReconocerInner({ esDev }: { esDev: boolean }) {
     return () => window.removeEventListener('vite:preloadError', recuperar);
   }, [recuperar]);
 
-  // Señal de vida: cada minuto. Si contesta bien, se levanta el aviso de "sin conexión"; si contesta HTML, se recupera.
+  // Señal de vida: cada minuto en las franjas de entrada y salida, cada 3 min el resto del día. Si contesta bien, se levanta el aviso de "sin conexión"; si contesta HTML, se recupera.
   const latidoRef = useRef({ camara: false, problema: null as string | null });
   latidoRef.current = {
     camara: camaraActiva,
@@ -119,11 +120,21 @@ function FichajeReconocerInner({ esDev }: { esDev: boolean }) {
         // Sin internet (fetch rechazado): no se recarga, porque recargar sin red deja la pantalla de "sin conexión" del navegador.
       }
     }
-    void latir();
-    const t = setInterval(() => void latir(), LATIDO_MS);
+    // Cadena de timeouts: cada vuelta recalcula la espera según la hora (franja de entrada/salida o resto del día).
+    let t: ReturnType<typeof setTimeout>;
+    function programar() {
+      t = setTimeout(() => {
+        void latir().finally(() => {
+          if (!cancelado) programar();
+        });
+      }, cadenciaLatidoMs(new Date()));
+    }
+    void latir().finally(() => {
+      if (!cancelado) programar();
+    });
     return () => {
       cancelado = true;
-      clearInterval(t);
+      clearTimeout(t);
     };
   }, [recuperar]);
 

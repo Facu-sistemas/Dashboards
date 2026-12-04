@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { cadenciaLatidoMs, enFranjaIntensa } from '@/lib/franjas-consulta';
 import { activarAudio, activarPush, estadoPushInicial, sonidoPreferido, timbre } from './solicitudes-avisos';
 
 /**
@@ -14,27 +15,15 @@ import { activarAudio, activarPush, estadoPushInicial, sonidoPreferido, timbre }
  * pestaña en segundo plano se consulta menos (el aviso sigue llegando, más lento; el push no depende de esto). Cada consulta
  * es una invocación en Vercel (límite de CPU activa del plan), por eso no se consulta a ritmo parejo todo el día.
  */
-const FRANJAS_INTENSAS_MIN: [number, number][] = [
-  [5 * 60 + 45, 6 * 60 + 15],
-  [14 * 60 + 3, 14 * 60 + 33],
-];
 const CADA_INTENSO_MS = 15_000;
 const CADA_NORMAL_MS = 60_000;
-const SEGUNDO_PLANO_INTENSO_MS = 60_000;
-const SEGUNDO_PLANO_NORMAL_MS = 180_000;
-
-const formatoHoraArgentina = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
-function enFranjaIntensa(ahora: Date): boolean {
-  const [h, m] = formatoHoraArgentina.format(ahora).split(':').map(Number) as [number, number];
-  const min = h * 60 + m;
-  return FRANJAS_INTENSAS_MIN.some(([desde, hasta]) => min >= desde && min <= hasta);
-}
 
 function proximaConsultaMs(): number {
-  const intensa = enFranjaIntensa(new Date());
-  if (document.visibilityState === 'visible') return intensa ? CADA_INTENSO_MS : CADA_NORMAL_MS;
-  return intensa ? SEGUNDO_PLANO_INTENSO_MS : SEGUNDO_PLANO_NORMAL_MS;
+  const ahora = new Date();
+  // A la vista: alguien la está mirando, ritmo alto en las franjas y de a un minuto fuera. En segundo plano: el ritmo del latido
+  // de los kioscos (cada minuto en las franjas, cada 3 min de día y cada hora de 18:00 a 5:00).
+  if (document.visibilityState === 'visible') return enFranjaIntensa(ahora) ? CADA_INTENSO_MS : CADA_NORMAL_MS;
+  return cadenciaLatidoMs(ahora);
 }
 const TOAST_MS = 12_000;
 /** Si dijo "Ahora no", no se le vuelve a ofrecer activar las notificaciones durante este tiempo. */
@@ -147,7 +136,14 @@ export default function AvisoSolicitudes({ inicial, ultima }: { inicial: number;
       }, proximaConsultaMs());
     }
     programar();
-    const alVolver = () => document.visibilityState === 'visible' && void consultar();
+    // Al volver a la pestaña se consulta al instante y se reprograma: la espera que quedó armada podía ser de la hora de segundo plano.
+    const alVolver = () => {
+      if (document.visibilityState !== 'visible') return;
+      clearTimeout(t);
+      void consultar().finally(() => {
+        if (!cancelado) programar();
+      });
+    };
     document.addEventListener('visibilitychange', alVolver);
     return () => {
       cancelado = true;
