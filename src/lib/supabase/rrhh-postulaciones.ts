@@ -133,6 +133,21 @@ export async function listarPostulaciones(): Promise<ListadoPostulaciones> {
   };
 }
 
+/** Borra una postulación a pedido de RRHH: primero su CV de Storage y después la fila. No tiene vuelta atrás. */
+export async function borrarPostulacion(id: string): Promise<boolean> {
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase.from(TABLA).select('cv_path').eq('id', id).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return false;
+  if (data.cv_path) {
+    const borrado = await supabase.storage.from(BUCKET).remove([data.cv_path]);
+    if (borrado.error) throw new Error(`No se pudo borrar el CV: ${borrado.error.message}`);
+  }
+  const { error: errFila } = await supabase.from(TABLA).delete().eq('id', id);
+  if (errFila) throw new Error(errFila.message);
+  return true;
+}
+
 export async function actualizarPostulacion(id: string, cambios: { estado?: EstadoPostulacion; nota?: string | null }, usuario: string): Promise<void> {
   const supabase = getSupabaseAdminClient();
   const { error } = await supabase

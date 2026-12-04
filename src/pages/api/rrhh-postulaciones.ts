@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { ESTADOS_POSTULACION } from '@/lib/postulaciones';
-import { actualizarPostulacion, linkCv, listarPostulaciones } from '@/lib/supabase/rrhh-postulaciones';
+import { actualizarPostulacion, borrarPostulacion, linkCv, listarPostulaciones } from '@/lib/supabase/rrhh-postulaciones';
 import { puedeAdministrarRrhh } from '@/lib/rrhh-permisos';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
 
@@ -46,5 +46,28 @@ export const PATCH: APIRoute = async (context) => {
     const { id, ...cambios } = parsed.data;
     await actualizarPostulacion(id, cambios, usuario!.username);
     return { guardado: true };
+  });
+};
+
+const deleteSchema = z.object({ id: z.string().uuid() });
+
+// DELETE /api/rrhh-postulaciones — borra una postulación y su CV, a pedido de RRHH (botón "Borrar" con confirmación).
+// No tiene vuelta atrás. Solo dev y la cuenta rrhh; queda registrado en el log del servidor quién la borró.
+export const DELETE: APIRoute = async (context) => {
+  const usuario = context.locals.usuario;
+  if (!puedeAdministrarRrhh(usuario)) return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
+  return handleApiRoute(async () => {
+    let body: unknown;
+    try {
+      body = await context.request.json();
+    } catch {
+      throw new ApiValidationError('JSON inválido');
+    }
+    const parsed = deleteSchema.safeParse(body);
+    if (!parsed.success) throw new ApiValidationError('id inválido');
+    const borrada = await borrarPostulacion(parsed.data.id);
+    if (!borrada) throw new ApiValidationError('La postulación ya no existe.');
+    console.info('[rrhh-postulaciones] borrada', parsed.data.id, 'por', usuario!.username);
+    return { borrada: true };
   });
 };

@@ -40,6 +40,16 @@ async function guardar(id: string, cambios: { estado?: EstadoPostulacion; nota?:
   if (!res.ok || !json.ok) throw new Error(json.error ?? 'No se pudo guardar.');
 }
 
+async function borrar(id: string): Promise<void> {
+  const res = await fetch('/api/rrhh-postulaciones', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  const json = (await res.json()) as { ok: boolean; error?: string };
+  if (!res.ok || !json.ok) throw new Error(json.error ?? 'No se pudo borrar.');
+}
+
 function PostulacionesInner() {
   const queryClient = useQueryClient();
   const query = useApiQuery<ListadoPostulaciones>(QUERY_KEY, '/api/rrhh-postulaciones');
@@ -48,6 +58,9 @@ function PostulacionesInner() {
   const [estado, setEstado] = useState<'activas' | 'todas' | EstadoPostulacion>('activas');
   const [abierta, setAbierta] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Borrado en dos pasos: el primer clic pide confirmar, el segundo borra (sin ventanas del navegador).
+  const [confirmarBorrado, setConfirmarBorrado] = useState<string | null>(null);
+  const [borrando, setBorrando] = useState<string | null>(null);
 
   const lista = query.data?.postulaciones ?? [];
 
@@ -86,9 +99,25 @@ function PostulacionesInner() {
     }
   }
 
+  async function eliminar(p: Postulacion) {
+    setError(null);
+    setBorrando(p.id);
+    try {
+      await borrar(p.id);
+      queryClient.setQueryData<ListadoPostulaciones>(QUERY_KEY, (d) => (d ? { ...d, postulaciones: d.postulaciones.filter((x) => x.id !== p.id) } : d));
+      setAbierta(null);
+    } catch (err) {
+      setError(`${p.nombre} ${p.apellido}: ${err instanceof Error ? err.message : 'No se pudo borrar.'}`);
+    } finally {
+      setBorrando(null);
+      setConfirmarBorrado(null);
+    }
+  }
+
   function abrir(p: Postulacion) {
     const nueva = abierta === p.id ? null : p.id;
     setAbierta(nueva);
+    setConfirmarBorrado(null);
     if (nueva && p.estado === 'nueva' && query.data?.disponible) void cambiar(p, { estado: 'vista' });
   }
 
@@ -200,6 +229,34 @@ function PostulacionesInner() {
                       />
                     </label>
                     {p.revisadoPor && p.revisadoEn && <p className="text-xs text-slate-500">Último cambio: {p.revisadoPor}, {fecha(p.revisadoEn)}</p>}
+                    <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3">
+                      {confirmarBorrado === p.id ? (
+                        <>
+                          <p className="text-xs text-rose-300">¿Borrar la postulación y su CV? No se puede deshacer.</p>
+                          <button
+                            type="button"
+                            disabled={borrando === p.id}
+                            onClick={() => void eliminar(p)}
+                            className="rounded border border-rose-700 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25 disabled:opacity-60"
+                          >
+                            {borrando === p.id ? 'Borrando…' : 'Sí, borrar'}
+                          </button>
+                          <button type="button" onClick={() => setConfirmarBorrado(null)} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800">
+                            Cancelar
+                          </button>
+                        </>
+                      ) : (
+                        <Tip text="Borra la postulación completa (datos y CV). Pide confirmación y no se puede deshacer. Igual, cada postulación se borra sola a los 12 meses.">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmarBorrado(p.id)}
+                            className="rounded border border-rose-900 px-3 py-1.5 text-xs text-rose-300 hover:bg-rose-500/10"
+                          >
+                            Borrar postulación
+                          </button>
+                        </Tip>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
