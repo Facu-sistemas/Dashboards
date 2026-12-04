@@ -204,7 +204,7 @@ export default function CncPanel({
               <Line type="monotone" dataKey="objetivo" name="Objetivo" stroke="#dc2626" strokeWidth={2.5} strokeDasharray="6 4" dot={false} isAnimationActive={false} connectNulls />
             </LineChart>
           </ResponsiveContainer>
-          <p className="mt-1 text-center text-xs text-slate-500">El objetivo se carga en Odoo (dashboard Reunión de equipo de gestión, Hoja2).</p>
+          <p className="mt-1 text-center text-xs text-slate-500">El objetivo se carga en Odoo (dashboard Reunión de equipo de gestión, hoja Home/Planta/Calidad (CNC)).</p>
         </Caja>
 
         <Caja titulo="CNC ponderado mensual por dueño ($)">

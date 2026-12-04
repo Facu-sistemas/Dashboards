@@ -63,9 +63,16 @@ interface Row {
   total: number;
 }
 
+/** Pestaña de objetivos de Gerencia General: se busca por nombre ("Hoja1" era el nombre anterior). */
+const HOJAS_GERENCIA = ['gerencia general', 'hoja1'];
+
 function readRows(doc: SheetDoc): Row[] {
-  const sheet = doc.sheets[0];
-  if (!sheet?.cells) throw new OdooError(`No se pudo leer "${DASHBOARD_LABEL}" (hoja vacía)`);
+  const sheet = doc.sheets.find((s) => HOJAS_GERENCIA.includes(normalize(s.name)));
+  if (!sheet) {
+    const nombres = doc.sheets.map((s) => `"${s.name ?? ''}"`).join(', ');
+    throw new OdooError(`No se encontró la pestaña "Gerencia General" en "${DASHBOARD_LABEL}" (pestañas: ${nombres || 'ninguna'})`);
+  }
+  if (!sheet.cells) throw new OdooError(`No se pudo leer la pestaña "Gerencia General" de "${DASHBOARD_LABEL}" (hoja vacía)`);
   const cells = sheet.cells;
 
   const byRow = new Map<number, Map<number, string>>();
