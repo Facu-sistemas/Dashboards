@@ -340,101 +340,122 @@ function CumplimientoInner() {
   const det = useOrden(detalleFiltrado, COLS_DET, { key: 'fechaPrometida', dir: 'descending' });
   const resumenSel = sel ? proveedores.find((p) => p.proveedor === sel) : null;
 
-  const controlCls = 'rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none';
+  const controlCls = 'h-9 rounded border border-slate-700 bg-slate-950 px-2.5 text-sm text-slate-100 focus:border-brand-500 focus:outline-none';
+  const campoCls = 'flex flex-col gap-1 text-xs text-slate-400';
+  const grupoTitulo = 'text-xs font-semibold uppercase tracking-wide text-slate-500';
+  const tipCls = 'cursor-help border-b border-dotted border-slate-500';
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
-        <div className="flex flex-wrap items-end gap-5">
-          <fieldset className="flex flex-wrap items-end gap-2">
-            <legend className="mb-1 text-sm text-slate-300">
-              <Tip text="Se evalúan las líneas de OC cuya fecha prometida (&quot;Fecha prevista&quot; en Odoo) cae entre estas dos fechas. Las que vencen después de hoy todavía no se pueden evaluar." className="cursor-help border-b border-dotted border-slate-500">
+      <div className="flex flex-col gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
+        <div className="flex flex-wrap gap-x-8 gap-y-5">
+          <fieldset className="flex flex-col gap-2">
+            <legend className={`${grupoTitulo} mb-2`}>
+              <Tip text="Se evalúan las líneas de OC cuya fecha prometida (&quot;Fecha prevista&quot; en Odoo) cae entre estas dos fechas. Las que vencen después de hoy todavía no se pueden evaluar." className={tipCls}>
                 Fecha prometida
               </Tip>
             </legend>
-            <select
-              aria-label="Período rápido"
-              value={presetActivo}
-              onChange={(e) => {
-                const m = Number(e.target.value);
-                if (m) {
-                  setDesde(desdeMeses(m));
-                  setHasta(hoyLocal());
-                }
-              }}
-              className={controlCls}
-            >
-              {presetActivo === 0 && <option value={0}>Personalizado</option>}
-              {PRESETS.map((p) => (
-                <option key={p.meses} value={p.meses}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-            <label className="flex items-center gap-1.5 text-sm text-slate-400">
-              desde
-              <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} className={controlCls} />
-            </label>
-            <label className="flex items-center gap-1.5 text-sm text-slate-400">
-              hasta
-              <input type="date" value={hasta} min={desde} max={hoyLocal()} onChange={(e) => setHasta(e.target.value)} className={controlCls} />
-            </label>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className={campoCls}>
+                Período
+                <select
+                  value={presetActivo}
+                  onChange={(e) => {
+                    const m = Number(e.target.value);
+                    if (m) {
+                      setDesde(desdeMeses(m));
+                      setHasta(hoyLocal());
+                    }
+                  }}
+                  className={`${controlCls} w-44`}
+                >
+                  {presetActivo === 0 && <option value={0}>Personalizado</option>}
+                  {PRESETS.map((p) => (
+                    <option key={p.meses} value={p.meses}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={campoCls}>
+                Desde
+                <input type="date" value={desde} max={hasta} onChange={(e) => setDesde(e.target.value)} className={controlCls} />
+              </label>
+              <label className={campoCls}>
+                Hasta
+                <input type="date" value={hasta} min={desde} max={hoyLocal()} onChange={(e) => setHasta(e.target.value)} className={controlCls} />
+              </label>
+            </div>
           </fieldset>
-          <label className="flex flex-col gap-1 text-sm text-slate-300">
-            <Tip text="Días de gracia sobre la fecha prometida: un remito que llega hasta N días después sigue contando a tiempo." className="cursor-help border-b border-dotted border-slate-500">
-              Tolerancia de días
-            </Tip>
-            <select value={tol} onChange={(e) => setTol(Number(e.target.value))} className={controlCls}>
-              {[0, 1, 2, 3, 5, 7].map((d) => (
-                <option key={d} value={d}>
-                  {d === 0 ? 'Sin tolerancia' : `${d} día${d > 1 ? 's' : ''}`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-slate-300">
-            <Tip text={'Margen de cantidad aceptable sobre lo pedido en la OC, para arriba y para abajo.\nCon 10%: en una línea de 100 unidades, entre 90 y 110 cuenta como completa (100% de cantidad) y no como faltante ni sobrante.'} className="cursor-help border-b border-dotted border-slate-500">
-              Tolerancia de cantidad
-            </Tip>
-            <span className="relative">
-              <input
-                type="number"
-                min={0}
-                max={100}
-                step={1}
-                inputMode="numeric"
-                placeholder="0"
-                value={tolCantTxt}
-                onChange={(e) => setTolCantTxt(e.target.value)}
-                onBlur={() => setTolCantTxt(tolCant > 0 ? String(tolCant) : '')}
-                className={`${controlCls} w-24 pr-7`}
-              />
-              <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-500">±%</span>
-            </span>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-slate-300">
-            Categoría de producto
-            <select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={`${controlCls} max-w-64`}>
-              <option value="">Todas</option>
-              {categorias.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-slate-300">
-            Proveedor
-            <input
-              type="search"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              placeholder="Buscar…"
-              className={`${controlCls} w-56 placeholder:text-slate-500`}
-            />
-          </label>
+
+          <fieldset className="flex flex-col gap-2 lg:border-l lg:border-slate-800 lg:pl-8">
+            <legend className={`${grupoTitulo} mb-2`}>Tolerancias</legend>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className={campoCls}>
+                <Tip text="Días de gracia sobre la fecha prometida: un remito que llega hasta N días después sigue contando a tiempo." className={tipCls}>
+                  En días
+                </Tip>
+                <select value={tol} onChange={(e) => setTol(Number(e.target.value))} className={`${controlCls} w-36`}>
+                  {[0, 1, 2, 3, 5, 7].map((d) => (
+                    <option key={d} value={d}>
+                      {d === 0 ? 'Sin tolerancia' : `${d} día${d > 1 ? 's' : ''}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={campoCls}>
+                <Tip text={'Margen de cantidad aceptable sobre lo pedido en la OC, para arriba y para abajo.\nCon 10%: en una línea de 100 unidades, entre 90 y 110 cuenta como completa (100% de cantidad) y no como faltante ni sobrante.'} className={tipCls}>
+                  En cantidad (± %)
+                </Tip>
+                <span className="relative block w-32">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    inputMode="numeric"
+                    placeholder="0"
+                    value={tolCantTxt}
+                    onChange={(e) => setTolCantTxt(e.target.value)}
+                    onBlur={() => setTolCantTxt(tolCant > 0 ? String(tolCant) : '')}
+                    className={`${controlCls} w-full pr-9`}
+                  />
+                  <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">%</span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-2 lg:border-l lg:border-slate-800 lg:pl-8">
+            <legend className={`${grupoTitulo} mb-2`}>Filtrar por</legend>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className={campoCls}>
+                Categoría de producto
+                <select value={categoria} onChange={(e) => setCategoria(e.target.value)} className={`${controlCls} w-56`}>
+                  <option value="">Todas</option>
+                  {categorias.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={campoCls}>
+                Proveedor
+                <input
+                  type="search"
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  placeholder="Buscar…"
+                  className={`${controlCls} w-52 placeholder:text-slate-500`}
+                />
+              </label>
+            </div>
+          </fieldset>
         </div>
-        <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+        <div className="flex justify-end">
+          <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+        </div>
       </div>
 
       {rangoOk ? (
