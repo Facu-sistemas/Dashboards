@@ -22,6 +22,10 @@ interface LineaEval extends LineaCumplimiento {
   neto: number;
   pct: number;
   cant: EstadoCant;
+  /** Llegó una cantidad distinta de la pedida pero dentro de la tolerancia de cantidad. */
+  dentroTol: boolean;
+  /** % de cantidad que cuenta: 100 si está dentro de la tolerancia, si no el real con tope 100. */
+  pctEf: number;
 }
 
 interface ResumenProveedor {
@@ -61,7 +65,7 @@ function resultado(l: { estado: string; dias: number }): string {
 const TOL_CANT = 0.001;
 const MAX_FILAS = 500;
 
-function evaluar(l: LineaCumplimiento, hoy: string, tol: number): LineaEval {
+function evaluar(l: LineaCumplimiento, hoy: string, tol: number, tolCant: number): LineaEval {
   const primeraRecepcion = l.recepciones[0]?.fecha ?? null;
   const ultimaRecepcion = l.recepciones.at(-1)?.fecha ?? null;
   let estado: EstadoPlazo;
@@ -76,10 +80,13 @@ function evaluar(l: LineaCumplimiento, hoy: string, tol: number): LineaEval {
   const neto = l.recibido - l.devuelto;
   const pct = (neto / l.prometido) * 100;
   const dif = neto - l.prometido;
-  const cant: EstadoCant = Math.abs(dif) <= l.prometido * TOL_CANT ? 'completa' : dif < 0 ? 'faltante' : 'sobrante';
+  const exacta = Math.abs(dif) <= l.prometido * TOL_CANT;
+  const dentroTol = !exacta && Math.abs(dif) <= l.prometido * (tolCant / 100);
+  const cant: EstadoCant = exacta || dentroTol ? 'completa' : dif < 0 ? 'faltante' : 'sobrante';
+  const pctEf = cant === 'completa' ? 100 : Math.min(pct, 100);
   const plazoPrometido = l.fechaPedido ? diasEntre(l.fechaPedido, l.fechaPrometida) : null;
   const plazoReal = l.fechaPedido && primeraRecepcion ? diasEntre(l.fechaPedido, primeraRecepcion) : null;
-  return { ...l, estado, dias, primeraRecepcion, ultimaRecepcion, plazoPrometido, plazoReal, neto, pct, cant };
+  return { ...l, estado, dias, primeraRecepcion, ultimaRecepcion, plazoPrometido, plazoReal, neto, pct, cant, dentroTol, pctEf };
 }
 
 function resumir(proveedor: string, lineas: LineaEval[]): ResumenProveedor {
@@ -99,7 +106,7 @@ function resumir(proveedor: string, lineas: LineaEval[]): ResumenProveedor {
       tarde++;
       demora += l.dias;
     } else sinEntregar++;
-    sumPct += Math.min(l.pct, 100);
+    sumPct += l.pctEf;
     if (l.cant === 'faltante') faltantes++;
     if (l.cant === 'sobrante') sobrantes++;
   }
@@ -232,9 +239,9 @@ const COLS_PROV: Col<ResumenProveedor>[] = [
   { key: 'plazoPrometidoProm', label: 'Dijo que tardaba', num: true, value: (r) => r.plazoPrometidoProm, tip: 'Promedio de días entre que se confirmó la OC y la fecha prometida de entrega.' },
   { key: 'plazoRealProm', label: 'Tardó', num: true, value: (r) => r.plazoRealProm, tip: 'Promedio de días entre que se confirmó la OC y el primer remito recibido (solo líneas que llegaron).' },
   { key: 'demoraProm', label: 'Demora prom.', num: true, value: (r) => r.demoraProm, tip: 'Promedio de días de atraso de las líneas que llegaron tarde (fecha de 1.ª recepción − fecha prometida).' },
-  { key: 'pctCantidad', label: '% cantidad', num: true, value: (r) => r.pctCantidad, tip: 'Cuánto mandó contra lo que prometió: promedio por línea de (cantidad recibida por remitos ÷ cantidad de la OC), con tope 100% para que un sobrante no tape un faltante.\nLo recibido es neto de devoluciones al proveedor.' },
-  { key: 'faltantes', label: 'Con faltante', num: true, value: (r) => r.faltantes, tip: 'Líneas donde lo recibido es menor a lo pedido en la OC.' },
-  { key: 'sobrantes', label: 'Con sobrante', num: true, value: (r) => r.sobrantes, tip: 'Líneas donde lo recibido supera lo pedido en la OC.' },
+  { key: 'pctCantidad', label: '% cantidad', num: true, value: (r) => r.pctCantidad, tip: 'Cuánto mandó contra lo que prometió: promedio por línea de (cantidad recibida por remitos ÷ cantidad de la OC), con tope 100% para que un sobrante no tape un faltante.\nLas líneas dentro de la tolerancia de cantidad cuentan 100%. Lo recibido es neto de devoluciones al proveedor.' },
+  { key: 'faltantes', label: 'Con faltante', num: true, value: (r) => r.faltantes, tip: 'Líneas donde lo recibido es menor a lo pedido en la OC, fuera de la tolerancia de cantidad.' },
+  { key: 'sobrantes', label: 'Con sobrante', num: true, value: (r) => r.sobrantes, tip: 'Líneas donde lo recibido supera lo pedido en la OC, fuera de la tolerancia de cantidad.' },
 ];
 
 const COLS_DET: Col<LineaEval>[] = [
@@ -247,7 +254,7 @@ const COLS_DET: Col<LineaEval>[] = [
   { key: 'dias', label: 'Resultado', num: true, value: (r) => r.dias, tip: 'Llegó − Dijeron que llegaba, en días. Si no llegó nada, días vencidos a hoy.' },
   { key: 'prometido', label: 'Prometido', num: true, value: (r) => r.prometido, tip: 'Cantidad de la línea de la OC, en su unidad de medida.' },
   { key: 'recibido', label: 'Mandó', num: true, value: (r) => r.neto, tip: 'Lo que entró por remitos de entrada para esta línea menos lo devuelto al proveedor, en la unidad de la OC. Es la misma cifra que la columna "Recibido" de la OC en Odoo.' },
-  { key: 'dif', label: 'Diferencia', num: true, value: (r) => r.neto - r.prometido, tip: 'Mandó − Prometido. Negativo = faltante, positivo = sobrante.' },
+  { key: 'dif', label: 'Diferencia', num: true, value: (r) => r.neto - r.prometido, tip: 'Mandó − Prometido. Negativo = faltante, positivo = sobrante. Si queda dentro de la tolerancia de cantidad se marca como "Cantidad aceptada".' },
   { key: 'pct', label: '%', num: true, value: (r) => r.pct, tip: 'Mandó ÷ Prometido.' },
   { key: 'remitos', label: 'Remitos' },
   { key: 'estado', label: 'Estado', value: (r) => r.estado },
@@ -273,6 +280,7 @@ function CumplimientoInner() {
   const [desde, setDesde] = useState(() => desdeMeses(6));
   const [hasta, setHasta] = useState(hoyLocal);
   const [tol, setTol] = useState(0);
+  const [tolCant, setTolCant] = useState(0);
   const [categoria, setCategoria] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [sel, setSel] = useState<string | null>(null);
@@ -299,9 +307,9 @@ function CumplimientoInner() {
     const q = busqueda.trim().toLowerCase();
     return d.lineas
       .filter((l) => (!categoria || l.categoria === categoria) && (!q || l.proveedor.toLowerCase().includes(q)))
-      .map((l) => evaluar(l, d.hoy, tol))
+      .map((l) => evaluar(l, d.hoy, tol, tolCant))
       .filter((l) => l.estado !== 'en-plazo');
-  }, [query.data, tol, categoria, busqueda]);
+  }, [query.data, tol, tolCant, categoria, busqueda]);
 
   const total = useMemo(() => resumir('Total', evaluadas), [evaluadas]);
 
@@ -371,7 +379,9 @@ function CumplimientoInner() {
             </label>
           </fieldset>
           <label className="flex flex-col gap-1 text-sm text-slate-300">
-            Tolerancia
+            <Tip text="Días de gracia sobre la fecha prometida: un remito que llega hasta N días después sigue contando a tiempo." className="cursor-help border-b border-dotted border-slate-500">
+              Tolerancia de días
+            </Tip>
             <select value={tol} onChange={(e) => setTol(Number(e.target.value))} className={controlCls}>
               {[0, 1, 2, 3, 5, 7].map((d) => (
                 <option key={d} value={d}>
@@ -379,6 +389,24 @@ function CumplimientoInner() {
                 </option>
               ))}
             </select>
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-slate-300">
+            <Tip text={'Margen de cantidad aceptable sobre lo pedido en la OC, para arriba y para abajo.\nCon 10%: en una línea de 100 unidades, entre 90 y 110 cuenta como completa (100% de cantidad) y no como faltante ni sobrante.'} className="cursor-help border-b border-dotted border-slate-500">
+              Tolerancia de cantidad
+            </Tip>
+            <span className="relative">
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                inputMode="numeric"
+                value={tolCant}
+                onChange={(e) => setTolCant(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                className={`${controlCls} w-24 pr-7`}
+              />
+              <span aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-500">±%</span>
+            </span>
           </label>
           <label className="flex flex-col gap-1 text-sm text-slate-300">
             Categoría de producto
@@ -410,7 +438,8 @@ function CumplimientoInner() {
           <p className="-mt-3 text-sm text-slate-400">
             Líneas con fecha prometida del <span className="font-medium text-slate-200">{fecha(query.data.desde)}</span> al{' '}
             <span className="font-medium text-slate-200">{fecha(query.data.hasta)}</span>
-            {tol > 0 && ` · tolerancia de ${tol} día${tol > 1 ? 's' : ''}`} · datos de Odoo al {fecha(query.data.hoy)}
+            {tol > 0 && ` · tolerancia de ${tol} día${tol > 1 ? 's' : ''}`}
+            {tolCant > 0 && ` · cantidad aceptada ±${tolCant}%`} · datos de Odoo al {fecha(query.data.hoy)}
           </p>
         )
       ) : (
@@ -438,7 +467,7 @@ function CumplimientoInner() {
             />
             <Kpi
               label="Cantidad entregada"
-              tip="Promedio por línea de (cantidad recibida por remitos, neta de devoluciones ÷ cantidad de la OC), con tope 100% por línea. Las vencidas sin entregar cuentan 0%."
+              tip="Promedio por línea de (cantidad recibida por remitos, neta de devoluciones ÷ cantidad de la OC), con tope 100% por línea. Las líneas dentro de la tolerancia de cantidad cuentan 100%. Las vencidas sin entregar cuentan 0%."
               value={pctFmt(total.lineas ? total.pctCantidad : null)}
               className={pctClass(total.lineas ? total.pctCantidad : null)}
             />
@@ -590,7 +619,7 @@ function CumplimientoInner() {
                           )}
                         </td>
                         <td className={`px-3 py-1.5 text-right tabular-nums ${l.cant === 'faltante' ? 'text-status-red' : l.cant === 'sobrante' ? 'text-status-yellow' : 'text-slate-500'}`}>
-                          {l.cant === 'completa' ? '0' : `${dif > 0 ? '+' : ''}${num.format(dif)}`}
+                          {l.cant === 'completa' && !l.dentroTol ? '0' : `${dif > 0 ? '+' : ''}${num.format(dif)}`}
                         </td>
                         <td className={`px-3 py-1.5 text-right tabular-nums ${pctClass(Math.min(l.pct, 100))}`}>{pctFmt(l.pct)}</td>
                         <td className="px-3 py-1.5 text-xs text-slate-400">
@@ -605,6 +634,7 @@ function CumplimientoInner() {
                         <td className="px-3 py-1.5">
                           <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs ${ESTADO_CLS[l.estado]}`}>{ESTADO_LABEL[l.estado]}</span>
                           {l.cant !== 'completa' && <span className="mt-1 block whitespace-nowrap text-xs text-slate-400">{CANT_LABEL[l.cant]}</span>}
+                          {l.dentroTol && <span className="mt-1 block whitespace-nowrap text-xs text-slate-400">Cantidad aceptada</span>}
                         </td>
                       </tr>
                     );
