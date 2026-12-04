@@ -107,8 +107,8 @@ export const AREAS: AreaConfig[] = [
       { slug: 'horas-extras', name: 'Horas extras', acceso: 'admin-rrhh' },
       { slug: 'planilla', name: 'Planilla' },
       { slug: 'solicitudes', name: 'Solicitudes', acceso: 'solicitudes' },
-      { slug: 'postulaciones', name: 'Postulaciones', acceso: 'admin-rrhh' },
       { slug: 'administracion', name: 'Administración', acceso: 'admin-rrhh' },
+      { slug: 'postulaciones', name: 'Postulaciones', acceso: 'admin-rrhh' },
     ],
   },
   {
