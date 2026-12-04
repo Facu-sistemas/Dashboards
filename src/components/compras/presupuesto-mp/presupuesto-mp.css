@@ -10,7 +10,7 @@
   --s-ss:rgb(var(--accent-rose)); --s-rop:rgb(var(--accent-amber)); --s-ok:rgb(var(--accent-teal)); --s-ex:rgb(var(--accent-indigo));
   --s-ag:rgb(var(--slate-500)); --s-sc:rgb(var(--accent-orange)); --s-no:rgb(var(--slate-700));
   --d1:rgb(var(--brand-400)); --d2:rgb(var(--accent-orange)); --d3:rgb(var(--accent-purple));
-  --f-display:Manrope,ui-sans-serif,system-ui,sans-serif;--f-body:Manrope,ui-sans-serif,system-ui,sans-serif;--f-num:Manrope,ui-sans-serif,system-ui,sans-serif;
+  --f-display:var(--font-sans);--f-body:var(--font-sans);--f-num:var(--font-sans);
   color:var(--ink);font-size:14px;line-height:1.45}
 :root[data-theme="light"] .pmp{--accent:rgb(var(--brand-500))}
 .pmp .wrap{max-width:1180px;margin:0 auto;padding:0;display:grid;gap:22px}

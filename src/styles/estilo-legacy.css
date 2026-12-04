@@ -1,0 +1,164 @@
+/*
+ * Estilo "Legacy" (industrial): opcional, se activa desde el menú de usuario (<html data-estilo="legacy">, guardado
+ * en localStorage 'estilo'). TODO lo de este archivo cuelga de ese atributo: con el interruptor apagado no aplica nada.
+ * Es un eje aparte del claro/oscuro, así que se combina con cualquiera de los dos.
+ *
+ * Concepto (docs/plan-rediseno-industrial-dashboard.md): esquinas rectas, bordes gruesos, sombras duras, títulos en
+ * mayúsculas condensadas, etiquetas y códigos en mono, paleta de hormigón/tinta/hueso. La paleta reemplaza la escala
+ * slate (que toda la web ya usa), por eso se re-viste sin tocar cada componente.
+ */
+
+/* ---- Tokens: oscuro (por defecto) ---- */
+:root[data-estilo='legacy'] {
+  --font-sans: 'Barlow', ui-sans-serif, system-ui, sans-serif;
+  --font-cond: 'Barlow Condensed', 'Barlow', ui-sans-serif, system-ui, sans-serif;
+  --font-mono-l: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+
+  --slate-50: 255 255 255;
+  --slate-100: 240 238 232; /* --t */
+  --slate-200: 240 238 232;
+  --slate-300: 185 182 174; /* --d */
+  --slate-400: 185 182 174;
+  --slate-500: 154 151 143; /* --sec */
+  --slate-600: 122 120 114;
+  --slate-700: 90 90 90; /* --bd */
+  --slate-800: 46 46 46; /* --bd2 / fondos de hover */
+  --slate-900: 22 22 22; /* --card */
+  --slate-950: 12 12 12; /* --bg */
+
+  --status-red: 255 123 107;
+
+  --lg-bd: 90 90 90;
+  --lg-sh: 6px 6px 0 #2e2e2e;
+  --lg-shh: 10px 10px 0 #3a3a3a;
+  --lg-io: 0.22;
+}
+
+/* ---- Tokens: claro ---- */
+:root[data-estilo='legacy'][data-theme='light'] {
+  --slate-50: 18 18 18;
+  --slate-100: 18 18 18; /* --t */
+  --slate-200: 18 18 18;
+  --slate-300: 61 59 55; /* --d */
+  --slate-400: 85 82 76; /* --sec */
+  --slate-500: 85 82 76;
+  --slate-600: 120 116 108;
+  --slate-700: 22 22 22; /* --bd */
+  --slate-800: 214 211 202; /* --bd2 / fondos de hover */
+  --slate-900: 244 243 239; /* --card */
+  --slate-950: 227 225 219; /* --bg */
+
+  --status-red: 180 35 24;
+
+  --lg-bd: 22 22 22;
+  --lg-sh: 6px 6px 0 #161616;
+  --lg-shh: 10px 10px 0 #161616;
+  --lg-io: 0.16;
+}
+
+/* ---- Esquinas rectas ---- */
+:root[data-estilo='legacy'] :is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl, .rounded-t, .rounded-t-lg, .rounded-b-lg) {
+  border-radius: 0;
+}
+/* Los "pills" (botones, chips, etiquetas) también pasan a rectos; los puntos y spinners redondos se quedan. */
+:root[data-estilo='legacy'] :is(a, button, input, select, textarea, label, span[class*='px-']).rounded-full {
+  border-radius: 0;
+}
+
+/* ---- Tipografía ---- */
+:root[data-estilo='legacy'] :is(h1, h2, h3) {
+  font-family: var(--font-cond);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+}
+:root[data-estilo='legacy'] :is(.font-mono, [class*='uppercase']) {
+  font-family: var(--font-mono-l);
+}
+/* Botones con borde (chips, filtros, acciones): mono en mayúsculas. */
+:root[data-estilo='legacy'] button[class*='border'] {
+  font-family: var(--font-mono-l);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+:root[data-estilo='legacy'] button[class*='border']:not([role='switch']) {
+  border-width: 2px;
+}
+
+/* ---- Paneles: borde grueso y sombra dura (sin difuminado) ---- */
+:root[data-estilo='legacy'] [class*='bg-slate-900'][class*='border'] {
+  border-width: 2px;
+  border-color: rgb(var(--lg-bd));
+  box-shadow: var(--lg-sh);
+}
+/* Controles de formulario: borde grueso. */
+:root[data-estilo='legacy'] :is(input, select, textarea)[class*='border'] {
+  border-width: 2px;
+  border-color: rgb(var(--lg-bd));
+}
+/* La botonera flotante de arriba a la derecha y el menú: bordes gruesos, sombra dura, sin blur. */
+:root[data-estilo='legacy'] #menu-usuario-boton {
+  border-width: 2px;
+  border-color: rgb(var(--lg-bd));
+  backdrop-filter: none;
+  background: rgb(var(--slate-900));
+  box-shadow: 3px 3px 0 rgb(var(--lg-bd));
+}
+:root[data-estilo='legacy'] #menu-usuario {
+  border-width: 2px;
+  border-color: rgb(var(--lg-bd));
+  box-shadow: var(--lg-sh);
+}
+
+/* ---- Pestañas del área: condensadas, la activa como bloque sólido ---- */
+:root[data-estilo='legacy'] nav[aria-label^='Secciones'] {
+  border-bottom-width: 3px;
+  border-color: rgb(var(--lg-bd));
+}
+:root[data-estilo='legacy'] .tab-link-enter {
+  font-family: var(--font-cond);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  border-width: 0;
+}
+:root[data-estilo='legacy'] .tab-link-enter[aria-current='page'] {
+  background: rgb(var(--slate-100));
+  color: rgb(var(--slate-900));
+}
+
+/* ---- Encabezados ---- */
+:root[data-estilo='legacy'] .lg-home-header {
+  border-bottom: 3px solid rgb(var(--lg-bd));
+  padding-bottom: 1rem;
+}
+:root[data-estilo='legacy'] .lg-home-title {
+  font-size: 2.1rem;
+  line-height: 1.1;
+}
+:root[data-estilo='legacy'] .lg-home-sub {
+  font-family: var(--font-mono-l);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+:root[data-estilo='legacy'] .lg-home-sub::before {
+  content: '// ';
+}
+:root[data-estilo='legacy'] .lg-area-title {
+  font-size: 2.6rem;
+  line-height: 1.05;
+}
+:root[data-estilo='legacy'] #area-sticky {
+  background: rgb(var(--slate-950) / 0.96);
+  backdrop-filter: none;
+}
+:root[data-estilo='legacy'] nav[aria-label='Ruta'],
+:root[data-estilo='legacy'] nav[aria-label='Breadcrumb'] {
+  font-family: var(--font-mono-l);
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+}

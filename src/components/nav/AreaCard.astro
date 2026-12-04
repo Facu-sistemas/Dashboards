@@ -18,11 +18,19 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
   class={`area-card group relative flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900 p-5 shadow-sm ${accent.text}`}
   style={`--i:${index}`}
 >
+  <!-- Solo se ven con el estilo Legacy (display:none por defecto): código del área, cuadradito de acento, ícono gigante de fondo, "Ingresar" y franja de rayas del hover. -->
+  <span class="lg-card-head" aria-hidden="true">
+    <span class="lg-card-code">Área {String(index + 1).padStart(2, '0')}</span>
+    <span class="lg-card-square"></span>
+  </span>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="square" stroke-linejoin="miter" class="lg-card-bgicon" aria-hidden="true" set:html={area.icon} />
   <span class={`area-card__icon flex h-11 w-11 items-center justify-center rounded-xl ${accent.bg}`}>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="h-6 w-6" set:html={area.icon} />
   </span>
-  <span class="area-card__text text-base font-semibold text-slate-100">{area.name}</span>
+  <span class="area-card__text lg-card-name text-base font-semibold text-slate-100">{area.name}</span>
   <span class="area-card__text pr-6 text-sm text-slate-500">{area.description}</span>
+  <span class="lg-card-enter" aria-hidden="true">Ingresar →</span>
+  <span class="lg-card-stripes" aria-hidden="true"></span>
 
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="area-card__arrow" aria-hidden="true">
     <path d="M5 12h14M13 6l6 6-6 6"></path>
@@ -104,6 +112,125 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
       opacity: 0;
       transform: perspective(900px) translateY(14px) scale(0.97);
     }
+  }
+
+  /* ---- Estilo Legacy (industrial): solo con <html data-estilo="legacy">. Sin él, estos bloques no existen visualmente. ---- */
+  .lg-card-head,
+  .lg-card-bgicon,
+  .lg-card-enter,
+  .lg-card-stripes {
+    display: none;
+  }
+  :global(:root[data-estilo='legacy']) .area-card {
+    min-height: 220px;
+    padding: 1.1rem 1.25rem 1.25rem;
+    overflow: hidden;
+    gap: 0.6rem;
+    transform: none;
+    transform-style: flat;
+    animation: none;
+    transition:
+      transform 0.15s,
+      box-shadow 0.15s;
+  }
+  :global(:root[data-estilo='legacy']) .area-card:hover,
+  :global(:root[data-estilo='legacy']) .area-card:focus-visible {
+    transform: translate(-3px, -3px);
+    box-shadow: var(--lg-shh);
+  }
+  :global(:root[data-estilo='legacy']) .area-card:focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 3px;
+  }
+  :global(:root[data-estilo='legacy']) .area-card::before,
+  :global(:root[data-estilo='legacy']) .area-card__arrow,
+  :global(:root[data-estilo='legacy']) .area-card__icon {
+    display: none;
+  }
+  :global(:root[data-estilo='legacy']) .lg-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 0.6rem;
+    border-bottom: 2px solid rgb(var(--lg-bd));
+    position: relative;
+    z-index: 1;
+  }
+  :global(:root[data-estilo='legacy']) .lg-card-code {
+    font-family: var(--font-mono-l);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgb(var(--slate-500));
+  }
+  :global(:root[data-estilo='legacy']) .lg-card-square {
+    width: 14px;
+    height: 14px;
+    background: currentColor;
+  }
+  :global(:root[data-estilo='legacy']) .lg-card-bgicon {
+    display: block;
+    position: absolute;
+    right: -28px;
+    bottom: -34px;
+    width: 200px;
+    height: 200px;
+    color: rgb(var(--slate-100));
+    opacity: var(--lg-io);
+    transition: opacity 0.2s;
+    -webkit-mask-image: linear-gradient(160deg, transparent 25%, #000 85%);
+    mask-image: linear-gradient(160deg, transparent 25%, #000 85%);
+    pointer-events: none;
+  }
+  :global(:root[data-estilo='legacy']) .area-card:hover .lg-card-bgicon {
+    opacity: calc(var(--lg-io) + 0.1);
+  }
+  :global(:root[data-estilo='legacy']) .lg-card-name {
+    position: relative;
+    z-index: 1;
+    margin-top: 0.6rem;
+    font-family: var(--font-cond);
+    font-size: 1.7rem;
+    font-weight: 800;
+    line-height: 1.05;
+    text-transform: uppercase;
+  }
+  :global(:root[data-estilo='legacy']) .area-card .area-card__text {
+    position: relative;
+    z-index: 1;
+    transform: none !important;
+  }
+  :global(:root[data-estilo='legacy']) .lg-card-enter {
+    display: block;
+    position: relative;
+    z-index: 1;
+    margin-top: auto;
+    font-family: var(--font-mono-l);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgb(var(--slate-100));
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  :global(:root[data-estilo='legacy']) .area-card:hover .lg-card-enter,
+  :global(:root[data-estilo='legacy']) .area-card:focus-visible .lg-card-enter {
+    opacity: 1;
+  }
+  :global(:root[data-estilo='legacy']) .lg-card-stripes {
+    display: block;
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 8px;
+    background: repeating-linear-gradient(-45deg, currentColor 0 10px, transparent 10px 20px);
+    transform: translateY(8px);
+    transition: transform 0.15s;
+  }
+  :global(:root[data-estilo='legacy']) .area-card:hover .lg-card-stripes,
+  :global(:root[data-estilo='legacy']) .area-card:focus-visible .lg-card-stripes {
+    transform: translateY(0);
   }
 
   @media (prefers-reduced-motion: reduce) {

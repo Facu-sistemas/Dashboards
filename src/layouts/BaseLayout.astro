@@ -2,6 +2,17 @@
 // Manrope servida desde el propio sitio (antes Google Fonts: CSS bloqueante + 2 conexiones extra a otros dominios, lo que más pesa en el celular).
 import '@fontsource-variable/manrope';
 import '@/styles/global.css';
+// Estilo opcional "Legacy" (industrial): fuentes propias y hoja de estilo. El CSS solo aplica con <html data-estilo="legacy">;
+// los archivos de fuente se bajan únicamente si algún texto las usa, o sea, solo con el estilo activo.
+import '@fontsource/barlow/400.css';
+import '@fontsource/barlow/500.css';
+import '@fontsource/barlow/600.css';
+import '@fontsource/barlow-condensed/600.css';
+import '@fontsource/barlow-condensed/700.css';
+import '@fontsource/barlow-condensed/800.css';
+import '@fontsource/ibm-plex-mono/500.css';
+import '@fontsource/ibm-plex-mono/600.css';
+import '@/styles/estilo-legacy.css';
 import manropeLatin from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url';
 import ScrollToTop from '@/components/nav/ScrollToTop.astro';
 import Analytics from '@vercel/analytics/astro';
@@ -55,6 +66,8 @@ const manifest = ruta.startsWith('/fichaje')
       try {
         const stored = localStorage.getItem('theme');
         if (stored === 'light') document.documentElement.setAttribute('data-theme', 'light');
+        // Estilo visual opcional (eje aparte del claro/oscuro): 'legacy' = la web como era antes del refresh del 11/11.
+        if (localStorage.getItem('estilo') === 'legacy') document.documentElement.setAttribute('data-estilo', 'legacy');
       } catch {
         // localStorage can throw in locked-down contexts (private mode,
         // disabled storage) — default theme (dark) is still correct.
@@ -121,6 +134,22 @@ const manifest = ruta.startsWith('/fichaje')
                 </svg>
                 <span data-theme-label>Tema</span>
               </button>
+              <button
+                type="button"
+                id="estilo-legacy-toggle"
+                role="switch"
+                aria-checked="false"
+                title="Estilo industrial: esquinas rectas, bordes gruesos, sombras duras y letra condensada. Opcional; solo cambia en este navegador."
+                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-slate-800 hover:text-brand-400"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4 shrink-0">
+                  <path d="M12 8v4l3 2" /><circle cx="12" cy="12" r="9" />
+                </svg>
+                <span class="flex-1">Estilo Legacy</span>
+                <span id="estilo-legacy-pista" class="relative h-4 w-7 shrink-0 rounded-full bg-slate-700 transition-colors">
+                  <span id="estilo-legacy-bolita" class="absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-slate-300 transition-transform"></span>
+                </span>
+              </button>
               <div class="my-1 h-px bg-slate-800"></div>
               <button
                 id="logout-button"
@@ -165,6 +194,35 @@ const manifest = ruta.startsWith('/fichaje')
             menu.style.top = r.bottom + 8 + 'px';
             menu.style.right = Math.max(8, window.innerWidth - r.right) + 'px';
           });
+        }
+
+        // Estilo Legacy: interruptor opcional, se guarda por navegador (localStorage) igual que el tema.
+        const legacyBtn = document.getElementById('estilo-legacy-toggle');
+        if (legacyBtn) {
+          const pista = document.getElementById('estilo-legacy-pista');
+          const bolita = document.getElementById('estilo-legacy-bolita');
+          const pintar = () => {
+            const on = document.documentElement.getAttribute('data-estilo') === 'legacy';
+            legacyBtn.setAttribute('aria-checked', String(on));
+            pista.classList.toggle('bg-brand-500', on);
+            pista.classList.toggle('bg-slate-700', !on);
+            bolita.classList.toggle('translate-x-3', on);
+          };
+          legacyBtn.addEventListener('click', () => {
+            const on = document.documentElement.getAttribute('data-estilo') !== 'legacy';
+            if (on) document.documentElement.setAttribute('data-estilo', 'legacy');
+            else document.documentElement.removeAttribute('data-estilo');
+            try {
+              if (on) localStorage.setItem('estilo', 'legacy');
+              else localStorage.removeItem('estilo');
+            } catch {
+              // best-effort persistence only
+            }
+            pintar();
+            // Los gráficos releen sus colores/fuentes al oír este evento (mismo que el cambio de tema).
+            window.dispatchEvent(new CustomEvent('themechange', { detail: { theme: document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark' } }));
+          });
+          pintar();
         }
 
         const logoutButton = document.getElementById('logout-button');

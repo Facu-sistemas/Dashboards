@@ -46,7 +46,12 @@
   --accent-cyan: 34 211 238;
   --accent-rose: 251 113 133;
   --accent-indigo: 129 140 248;
+
+  /* Tipografía de toda la web (tailwind.config.mjs: fontFamily.sans). El estilo "legacy" la cambia, ver abajo. */
+  --font-sans: 'Manrope Variable', 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
+
+/* El estilo opcional "Legacy" (industrial) vive entero en estilo-legacy.css y solo se activa con <html data-estilo="legacy">. */
 
 /* Solarized Light (https://ethanschoonover.com/solarized/) mapped onto the
  * same role scale: base3/base2 for backgrounds, base01/base00/base0/base1
@@ -94,16 +99,11 @@
 }
 
 /* ---- Refresh visual (prototipo): atmósfera, números tabulares y relieve ---- */
-body {
+:root:not([data-estilo='legacy']) body {
   font-variant-numeric: tabular-nums;
 }
 /* El resplandor vive en <html> (cubre todo el viewport, sin cortes por la altura del body). */
 html {
-  background-image:
-    radial-gradient(70rem 40rem at 8% -15%, rgb(var(--brand-500) / 0.12), transparent 70%),
-    radial-gradient(55rem 34rem at 100% -10%, rgb(var(--accent-teal) / 0.07), transparent 70%);
-  background-repeat: no-repeat;
-  background-attachment: fixed;
   /*
    * La cabecera del área se compacta al scrollear y el contenido sube unos píxeles. Con scroll anchoring el
    * navegador compensa bajando el scroll esa misma cantidad, cae por debajo del umbral de vuelta, la cabecera
@@ -111,24 +111,29 @@ html {
    */
   overflow-anchor: none;
 }
-:root[data-theme='light'] {
+:root:not([data-estilo='legacy']) {
+  background-image:
+    radial-gradient(70rem 40rem at 8% -15%, rgb(var(--brand-500) / 0.12), transparent 70%),
+    radial-gradient(55rem 34rem at 100% -10%, rgb(var(--accent-teal) / 0.07), transparent 70%);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+:root[data-theme='light']:not([data-estilo='legacy']) {
   background-image:
     radial-gradient(70rem 40rem at 8% -15%, rgb(var(--brand-500) / 0.05), transparent 70%),
     radial-gradient(55rem 34rem at 100% -10%, rgb(var(--accent-teal) / 0.035), transparent 70%);
 }
-h1,
-h2,
-h3 {
+:root:not([data-estilo='legacy']) :is(h1, h2, h3) {
   letter-spacing: -0.015em;
 }
 /* Superficies tipo card: filo de luz arriba y sombra suave (distinto por tema). */
-:root:not([data-theme='light']) [class*='bg-slate-900'][class*='border-slate-800'] {
+:root:not([data-theme='light']):not([data-estilo='legacy']) [class*='bg-slate-900'][class*='border-slate-800'] {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.045),
     0 1px 2px rgb(0 0 0 / 0.35),
     0 8px 24px -12px rgb(0 0 0 / 0.5);
 }
-:root[data-theme='light'] [class*='bg-slate-900'][class*='border-slate-800'] {
+:root[data-theme='light']:not([data-estilo='legacy']) [class*='bg-slate-900'][class*='border-slate-800'] {
   box-shadow:
     0 1px 2px rgb(88 110 117 / 0.1),
     0 8px 24px -14px rgb(88 110 117 / 0.25);

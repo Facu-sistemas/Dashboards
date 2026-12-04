@@ -7,7 +7,7 @@
   --org:rgb(var(--accent-orange)); --org-bg:rgb(var(--accent-orange) / .14);
   --yel:rgb(var(--status-yellow)); --yel-bg:rgb(var(--status-yellow) / .14);
   --ok:rgb(var(--status-green)); --ok-bg:rgb(var(--status-green) / .15);
-  --f-body:Manrope,ui-sans-serif,system-ui,sans-serif;
+  --f-body:var(--font-sans);
   color:var(--ink);font-family:var(--f-body);font-size:14px;line-height:1.45}
 :root[data-theme="light"] .avq{--accent:rgb(var(--brand-500))}
 .avq *{box-sizing:border-box}

@@ -15,7 +15,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Manrope Variable', 'Manrope', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        // Sale de una variable para que el estilo "legacy" (global.css) pueda cambiar la letra de toda la web.
+        sans: 'var(--font-sans)',
       },
       colors: {
         // Overrides Tailwind's built-in slate scale. Role stays the same in
