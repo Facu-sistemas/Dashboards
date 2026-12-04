@@ -4,11 +4,38 @@ import { activarAudio, activarPush, estadoPushInicial, sonidoPreferido, timbre }
 
 /**
  * Aviso en vivo de solicitudes de retiro nuevas para RRHH: se monta en la barra de pestañas de RRHH, así funciona en
- * cualquier pestaña del área. Cada 30 s consulta cuántas hay pendientes; si subió, suena un timbre, muestra un cartel y
+ * cualquier pestaña del área. Consulta cuántas hay pendientes (cada 15 s en las franjas de entrada y salida, cada minuto el resto del día); si subió, suena un timbre, muestra un cartel y
  * pone el número en el título de la pestaña del navegador. También actualiza el globito de la pestaña "Solicitudes".
  * No dibuja controles: el timbre y las notificaciones se configuran en la pestaña Solicitudes (AvisosPanel).
  */
-const CADA_MS = 15_000;
+/**
+ * Cada cuánto se consulta, según la hora argentina y si la pestaña se ve. Las solicitudes de retiro se piden sobre todo al
+ * entrar (6:00) y al salir (14:18): en esas franjas de ±15 min se consulta seguido; el resto del día, cada tanto. Con la
+ * pestaña en segundo plano se consulta menos (el aviso sigue llegando, más lento; el push no depende de esto). Cada consulta
+ * es una invocación en Vercel (límite de CPU activa del plan), por eso no se consulta a ritmo parejo todo el día.
+ */
+const FRANJAS_INTENSAS_MIN: [number, number][] = [
+  [5 * 60 + 45, 6 * 60 + 15],
+  [14 * 60 + 3, 14 * 60 + 33],
+];
+const CADA_INTENSO_MS = 15_000;
+const CADA_NORMAL_MS = 60_000;
+const SEGUNDO_PLANO_INTENSO_MS = 60_000;
+const SEGUNDO_PLANO_NORMAL_MS = 180_000;
+
+const formatoHoraArgentina = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+function enFranjaIntensa(ahora: Date): boolean {
+  const [h, m] = formatoHoraArgentina.format(ahora).split(':').map(Number) as [number, number];
+  const min = h * 60 + m;
+  return FRANJAS_INTENSAS_MIN.some(([desde, hasta]) => min >= desde && min <= hasta);
+}
+
+function proximaConsultaMs(): number {
+  const intensa = enFranjaIntensa(new Date());
+  if (document.visibilityState === 'visible') return intensa ? CADA_INTENSO_MS : CADA_NORMAL_MS;
+  return intensa ? SEGUNDO_PLANO_INTENSO_MS : SEGUNDO_PLANO_NORMAL_MS;
+}
 const TOAST_MS = 12_000;
 /** Si dijo "Ahora no", no se le vuelve a ofrecer activar las notificaciones durante este tiempo. */
 const OCULTAR_OFERTA_MS = 7 * 24 * 60 * 60 * 1000;
@@ -110,12 +137,21 @@ export default function AvisoSolicitudes({ inicial, ultima }: { inicial: number;
         // Sin red o servidor caído: se reintenta en el próximo ciclo, sin avisar nada.
       }
     }
-    const t = setInterval(() => void consultar(), CADA_MS);
+    // Cadena de timeouts (no un intervalo fijo): cada vuelta recalcula la espera según la franja horaria y la visibilidad.
+    let t: ReturnType<typeof setTimeout>;
+    function programar() {
+      t = setTimeout(() => {
+        void consultar().finally(() => {
+          if (!cancelado) programar();
+        });
+      }, proximaConsultaMs());
+    }
+    programar();
     const alVolver = () => document.visibilityState === 'visible' && void consultar();
     document.addEventListener('visibilitychange', alVolver);
     return () => {
       cancelado = true;
-      clearInterval(t);
+      clearTimeout(t);
       document.removeEventListener('visibilitychange', alVolver);
     };
   }, []);

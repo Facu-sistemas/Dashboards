@@ -230,7 +230,7 @@ const manifest = ruta.startsWith('/fichaje')
     {
       usuario && !ruta.startsWith('/fichaje') && (
         <script is:inline>
-          // Recarga remota: el dev la pide desde Admin; acá se consulta la marca cada ~45 s (y al volver a la pestaña).
+          // Recarga remota: el dev la pide desde Admin; acá se consulta la marca cada ~3 min con la pestaña a la vista (y al volver a la pestaña).
           (function () {
             var base = null;
             var aviso = null;
@@ -267,7 +267,8 @@ const manifest = ruta.startsWith('/fichaje')
                 .catch(function () {});
             }
             consultar();
-            setInterval(consultar, 45000);
+            // Cada 3 min y solo con la pestaña a la vista (cada consulta es una invocación en Vercel); al volver se consulta al instante.
+            setInterval(function () { if (!document.hidden) consultar(); }, 180000);
             document.addEventListener('visibilitychange', function () { if (!document.hidden) consultar(); });
           })();
         </script>
