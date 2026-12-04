@@ -97,7 +97,7 @@ export const INDICADORES: Indicador[] = [
     frecuencia: "Mensual",
     responsable: "Gerente Comercial",
     fuenteDato: "ERP: facturación por cliente",
-    destino: "/gerencia-general/facturacion",
+    destino: "/gerencia-general/facturacion-pesos",
     resolver: "ticketPromedio",
   },
   {

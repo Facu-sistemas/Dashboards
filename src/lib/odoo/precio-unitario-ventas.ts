@@ -54,6 +54,8 @@ export interface PrecioUnitarioVentasResult {
   mesesConDatos: number;
   sillones: SumasPrecio;
   colchones: SumasPrecio;
+  /** $ de recargo (flete por región) incluidos en los pedidos confirmados de cada mes, de TODAS las categorías: Σ (precio con recargo − precio con descuento) × cantidad. */
+  recargoPesos: number[];
   /** Detalle por cliente y mes de cada categoría, para ver quién compró y con qué recargo. */
   detalle: { sillones: ClienteMes[]; colchones: ClienteMes[] };
 }
@@ -107,6 +109,31 @@ async function sumasPorMes(domain: OdooDomain, start: string, endExclusive: stri
   return { sumas: out, detalle: [...porCliente.values()] };
 }
 
+type LineaRecargo = { order_id: [number, string]; product_uom_qty: number; price_unit: number; price_unit_discount: number; surcharge_price_unit: number };
+
+/** $ de recargo por mes de todas las líneas de pedidos confirmados (sin filtrar categoría). */
+async function recargoMensual(start: string, endExclusive: string, months: string[]): Promise<number[]> {
+  const out = months.map(() => 0);
+  const lines = await searchReadAll<LineaRecargo>({
+    model: 'sale.order.line',
+    domain: [['order_id.state', '=', 'sale'], ['order_id.date_order', '>=', start], ['order_id.date_order', '<', endExclusive]],
+    fields: ['order_id', 'product_uom_qty', 'price_unit', 'price_unit_discount', 'surcharge_price_unit'],
+  });
+  if (lines.length === 0) return out;
+  const orderIds = [...new Set(lines.map((l) => l.order_id[0]))];
+  const orders = await searchReadAll<{ id: number; date_order: string }>({ model: 'sale.order', domain: [['id', 'in', orderIds]], fields: ['date_order'] });
+  const dateByOrder = new Map(orders.map((o) => [o.id, o.date_order]));
+  for (const l of lines) {
+    const fecha = dateByOrder.get(l.order_id[0]);
+    if (!fecha || l.product_uom_qty <= 0 || l.price_unit <= 0) continue;
+    const i = months.indexOf(fecha.slice(0, 7));
+    if (i < 0) continue;
+    const conDesc = l.price_unit_discount > 0 ? l.price_unit_discount : l.price_unit;
+    out[i]! += Math.max(0, (l.surcharge_price_unit > 0 ? l.surcharge_price_unit : conDesc) - conDesc) * l.product_uom_qty;
+  }
+  return out;
+}
+
 /** @param yearParam año a mostrar; por defecto el año en curso. */
 export async function getPrecioUnitarioVentas(yearParam?: number): Promise<PrecioUnitarioVentasResult> {
   const today = getArgentinaTodayIso();
@@ -115,15 +142,17 @@ export async function getPrecioUnitarioVentas(yearParam?: number): Promise<Preci
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const start = `${year}-01-01`;
   const endExclusive = `${year + 1}-01-01`;
-  const [sillones, colchones] = await Promise.all([
+  const [sillones, colchones, recargoPesos] = await Promise.all([
     sumasPorMes([['product_id.categ_id', 'in', SILLONES_CATEG_IDS]], start, endExclusive, months),
     sumasPorMes([['product_id.categ_id', 'child_of', COLCHONES_CATEG_ID]], start, endExclusive, months),
+    recargoMensual(start, endExclusive, months),
   ]);
   return {
     year,
     mesesConDatos: year === currentYear ? Number(today.slice(5, 7)) : 12,
     sillones: sillones.sumas,
     colchones: colchones.sumas,
+    recargoPesos,
     detalle: { sillones: sillones.detalle, colchones: colchones.detalle },
   };
 }

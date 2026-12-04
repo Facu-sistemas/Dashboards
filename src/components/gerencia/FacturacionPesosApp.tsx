@@ -14,11 +14,14 @@ import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPe
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
 import PrecioUnitarioTable from './PrecioUnitarioTable';
+import { EQ_BLO, EQ_COL } from './equivalencias';
 import type { PrecioUnitarioVentasResult } from '@/lib/odoo/precio-unitario-ventas';
 
 interface Props {
   dehydratedState?: DehydratedState;
 }
+
+const fullMoney = (v: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(v);
 
 function sum(arr: number[], idxs: number[]): number {
   return idxs.reduce((a, i) => a + (arr[i] ?? 0), 0);
@@ -88,6 +91,9 @@ function FacturacionPesosInner() {
             { label: 'Reventa $', real: sum(data.real.reventaPesos, idxs), mensual: data.objetivo.reventaPesos, anual: data.objetivoTotalAnual.reventaPesos, serie: data.real.reventaPesos },
           ].map((c) => ({ ...c, obj: prorr(c.mensual) }));
           const fletePesos = sum(data.real.fletePesos, idxs);
+          // Ticket promedio: mismo cálculo que el del Tablero central (COM-03): $ facturados ÷ unidades equivalentes facturadas.
+          const unidadesEq = sum(data.real.sillonesUE, idxs) + sum(data.real.colchonesCant, idxs) / EQ_COL + sum(data.real.block, idxs) / EQ_BLO;
+          const ticketPromedio = unidadesEq > 0 ? totalPesos.real / unidadesEq : 0;
 
           return (
             <>
@@ -101,10 +107,30 @@ function FacturacionPesosInner() {
                   destacado
                   consensuado={consensuadoDelPeriodo(periodo, data.objetivo.totalPesos, data.objetivoTotalAnual.totalPesos)}
                 />
+                <VentasGerenciaKpiCard
+                  label="Ticket promedio $"
+                  tip={`Facturado ÷ unidades equivalentes facturadas, del período elegido: $ facturados sin IVA (neto de notas de crédito) ÷ (sillones en UE + colchones ÷ ${EQ_COL} + block en kg ÷ ${EQ_BLO}). Es el mismo número que el indicador «Ticket promedio» (COM-03) del Tablero central. Abajo, en «Precio unitario promedio de lo vendido», se ve el precio por unidad de cada categoría.`}
+                  real={ticketPromedio}
+                  objetivoProrrateado={0}
+                  format="currency"
+                  sinObjetivo
+                  nota={`${fullMoney(totalPesos.real)} ÷ ${unidadesEq.toLocaleString('es-AR', { maximumFractionDigits: 1 })} u. equivalentes`}
+                />
                 {categorias.map((c) => (
                   <VentasGerenciaKpiCard key={c.label} label={c.label} tip={fuenteDe('facturacion', c.label)} real={c.real} objetivoProrrateado={c.obj} format="currency" sinObjetivo={c.obj <= 0} consensuado={consensuadoDelPeriodo(periodo, c.mensual, c.anual)} />
                 ))}
-                <VentasGerenciaKpiCard label="Flete $" tip={fuenteDe('facturacion', 'Flete $')} real={fletePesos} objetivoProrrateado={0} format="currency" sinObjetivo />
+                <VentasGerenciaKpiCard label="Flete $" tip={fuenteDe('facturacion', 'Flete $')} real={fletePesos} objetivoProrrateado={0} format="currency" sinObjetivo nota="Facturas: solo las líneas «FLETE CLIENTES». Desde noviembre el flete ya no se factura aparte: va como recargo dentro del precio (tarjeta de al lado)." />
+                {precios.data && (
+                  <VentasGerenciaKpiCard
+                    label="Recargo (flete) $"
+                    tip="Recargo de flete por región de los pedidos de venta confirmados del período (todas las categorías): Σ (precio con recargo − precio con descuento) × cantidad. Odoo: sale.order.line, campos price_unit_discount y surcharge_price_unit, por fecha del pedido. Es lo VENDIDO, no lo facturado: va incluido en el precio de cada producto."
+                    real={sum(precios.data.recargoPesos, idxs)}
+                    objetivoProrrateado={0}
+                    format="currency"
+                    sinObjetivo
+                    nota="De pedidos de venta (no de facturas): flete incluido en el precio de lo vendido."
+                  />
+                )}
               </div>
               <p className="-mt-3 text-[10px] text-slate-500">
                 Objetivo por categoría: hoja «Facturacion($)» del tablero de gestión de Odoo (Reventa, de la fila «Consensuado REVENTA en $» de Gerencia General). El flete no tiene objetivo, por eso muestra solo el real.
