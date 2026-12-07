@@ -55,6 +55,12 @@ const SILLONES_CATEG_IDS = [3, 2, 16]; // Lean, Tradicional, Deliveries
 const COLCHONES_CATEG_ID = 5;
 const BLOCK_CATEG_ID = 26;
 const REVENTA_CATEG_ID = 11;
+// Criterio de la pestaña "Facturación ($)", igual al filtro con el que Administración cruza los datos: además suma
+// accesorios y resta bonificaciones, incluidas las N/C por acuerdo comercial (la pestaña Facturación original no las toma).
+const SILLONES_PESOS_EXTRA_IDS = [4, 46]; // Sillon / Accesorio, Sillon/Bonificacion
+const COLCHONES_BONIFICACION_ID = 45; // Colchones/bonificacion
+const SILLONES_PESOS_DOMAIN: OdooDomain = [['product_id.categ_id', 'in', [...SILLONES_CATEG_IDS, ...SILLONES_PESOS_EXTRA_IDS]]];
+const COLCHONES_PESOS_DOMAIN: OdooDomain = ['|', ['product_id.categ_id', 'child_of', COLCHONES_CATEG_ID], ['product_id.categ_id', '=', COLCHONES_BONIFICACION_ID]];
 const FLETE_PRODUCT_VARIANT_IDS = [18380, 18324]; // FLETE CLIENTES, NOTA DE CREDITO FLETE
 
 const POSTED_CUSTOMER_INVOICE_OR_REFUND: OdooDomain = [
@@ -81,6 +87,16 @@ export interface FacturacionGerenciaResult {
     reventaPesos: number[];
     fletePesos: number[];
     totalPesos: number[];
+    /**
+     * Los mismos $ por categoría pero SIN el recargo de flete que Odoo mete dentro del precio de cada producto
+     * (campos del pedido `surcharge_price_unit` − `price_unit_discount`, × cantidad facturada). Los usa la pestaña "Facturación ($)".
+     */
+    sillonesPesosSinRecargo: number[];
+    colchonesPesosSinRecargo: number[];
+    blockPesosSinRecargo: number[];
+    reventaPesosSinRecargo: number[];
+    /** Recargo de flete incluido en lo facturado (suma de las cuatro categorías), por mes. */
+    recargoFacturadoPesos: number[];
   };
   objetivo: {
     sillones: number[];
@@ -123,6 +139,47 @@ async function monthlyByCategory(
     if (sign === 0) continue;
     const month = line.invoice_date.slice(0, 7);
     byMonth.set(month, (byMonth.get(month) ?? 0) + sign * valueOf(line));
+  }
+  return byMonth;
+}
+
+type RecargoLine = { invoice_date: string; quantity: number; move_type: string; move_id: [number, string]; sale_line_ids: number[] };
+type SaleLinePrecios = { id: number; price_unit: number; price_unit_discount: number; surcharge_price_unit: number };
+
+/**
+ * Recargo de flete (en $) que va dentro de lo facturado, por mes y categoría: por cada línea de factura vinculada a UNA
+ * línea de pedido, (precio con recargo − precio con descuento) × cantidad facturada. Si el cliente no tiene recargo,
+ * Odoo deja `surcharge_price_unit` en 0 y no hay recargo. Las notas de crédito restan igual que en el resto del archivo.
+ * Comprobado en vivo (octubre 2026, sillones): 762 de 762 líneas con pedido; facturado $704.487.811 − recargo $62.892.971 = $641.594.840.
+ */
+async function monthlyRecargoByCategory(domain: OdooDomain, start: string, endExclusive: string, ignoredMoveIds: Set<number>): Promise<Map<string, number>> {
+  const lines = await searchReadAll<RecargoLine>({
+    model: 'account.move.line',
+    domain: [...POSTED_CUSTOMER_INVOICE_OR_REFUND, ...domain, ['invoice_date', '>=', start], ['invoice_date', '<', endExclusive], ['sale_line_ids', '!=', false]],
+    fields: ['invoice_date', 'quantity', 'move_type', 'move_id', 'sale_line_ids'],
+  });
+  const ids = [...new Set(lines.filter((l) => l.sale_line_ids.length === 1).map((l) => l.sale_line_ids[0]!))];
+  const precios = new Map<number, SaleLinePrecios>();
+  const CHUNK = 1000;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const rows = await searchReadAll<SaleLinePrecios>({
+      model: 'sale.order.line',
+      domain: [['id', 'in', ids.slice(i, i + CHUNK)]],
+      fields: ['price_unit', 'price_unit_discount', 'surcharge_price_unit'],
+    });
+    for (const r of rows) precios.set(r.id, r);
+  }
+  const byMonth = new Map<string, number>();
+  for (const line of lines) {
+    if (line.sale_line_ids.length !== 1) continue;
+    const sign = signOf(line as unknown as InvoiceLine, ignoredMoveIds);
+    if (sign === 0) continue;
+    const sl = precios.get(line.sale_line_ids[0]!);
+    if (!sl) continue;
+    const conDescuento = sl.price_unit_discount > 0 ? sl.price_unit_discount : sl.price_unit;
+    const recargo = sl.surcharge_price_unit > 0 ? Math.max(0, sl.surcharge_price_unit - conDescuento) * line.quantity : 0;
+    const month = line.invoice_date.slice(0, 7);
+    byMonth.set(month, (byMonth.get(month) ?? 0) + sign * recargo);
   }
   return byMonth;
 }
@@ -198,6 +255,7 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
   );
   const ignoredMoveIds = new Set(ignoredMoveIdsList);
 
+  const sinIgnorar = new Set<number>(); // Facturación ($): todas las N/C restan
   const [
     sillones,
     colchones,
@@ -208,6 +266,14 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
     reventaPesosByMonth,
     fletePesosByMonth,
     totalPesosByMonth,
+    recSillones,
+    recColchones,
+    recBlock,
+    recReventa,
+    sillonesAdmByMonth,
+    colchonesAdmByMonth,
+    blockAdmByMonth,
+    reventaAdmByMonth,
     objetivos,
     diasHabiles,
   ] = await Promise.all([
@@ -220,6 +286,14 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
     monthlyByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
     monthlyByCategory([['product_id', 'in', FLETE_PRODUCT_VARIANT_IDS]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
     monthlyByCategory([], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
+    monthlyRecargoByCategory(SILLONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar),
+    monthlyRecargoByCategory(COLCHONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar),
+    monthlyRecargoByCategory([['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, sinIgnorar),
+    monthlyRecargoByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, sinIgnorar),
+    monthlyByCategory(SILLONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
+    monthlyByCategory(COLCHONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
+    monthlyByCategory([['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
+    monthlyByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
     getObjetivosGerencia(year),
     getDiasHabiles(year),
   ]);
@@ -242,6 +316,11 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
       reventaPesos: toMonthlyArray(reventaPesosByMonth, months),
       fletePesos: toMonthlyArray(fletePesosByMonth, months),
       totalPesos: toMonthlyArray(totalPesosByMonth, months),
+      sillonesPesosSinRecargo: months.map((m) => (sillonesAdmByMonth.get(m) ?? 0) - (recSillones.get(m) ?? 0)),
+      colchonesPesosSinRecargo: months.map((m) => (colchonesAdmByMonth.get(m) ?? 0) - (recColchones.get(m) ?? 0)),
+      blockPesosSinRecargo: months.map((m) => (blockAdmByMonth.get(m) ?? 0) - (recBlock.get(m) ?? 0)),
+      reventaPesosSinRecargo: months.map((m) => (reventaAdmByMonth.get(m) ?? 0) - (recReventa.get(m) ?? 0)),
+      recargoFacturadoPesos: months.map((m) => (recSillones.get(m) ?? 0) + (recColchones.get(m) ?? 0) + (recBlock.get(m) ?? 0) + (recReventa.get(m) ?? 0)),
     },
     objetivo: {
       sillones: objetivos.facturacionUnidades.sillones,

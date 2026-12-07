@@ -38,6 +38,12 @@ function objetivoProrrateado(objetivoMensual: number[], diasTranscurridos: numbe
   return total;
 }
 
+const NOTA_SIN_RECARGO =
+  'En esta pestaña cada categoría va SIN el recargo de flete: Odoo lo incluye dentro del precio de cada producto, así que se resta (precio con recargo − precio con descuento del pedido, × cantidad facturada) y se muestra aparte en «Flete (recargo)». Sillones suma además accesorios y resta bonificaciones, y Colchones resta bonificaciones (el criterio de Administración). Si el objetivo consensuado se armó con el recargo incluido, el % de cumplimiento queda un poco más bajo.';
+const tipSinRecargo = (label: string) => `${fuenteDe('facturacion', label) ?? ''}
+
+${NOTA_SIN_RECARGO}`;
+
 function pctOf(real: number, objetivoProrr: number): number | null {
   return objetivoProrr > 0 ? (real / objetivoProrr) * 100 : null;
 }
@@ -85,12 +91,11 @@ function FacturacionPesosInner() {
           const prorr = (m: number[]) => objetivoProrrateado(m, data.diasTranscurridos, data.diasTotal, idxs);
           const totalPesos = { real: sum(data.real.totalPesos, idxs), obj: prorr(data.objetivo.totalPesos) };
           const categorias = [
-            { label: 'Sillones $', real: sum(data.real.sillonesPesos, idxs), mensual: data.objetivo.sillonesPesos, anual: data.objetivoTotalAnual.sillonesPesos, serie: data.real.sillonesPesos },
-            { label: 'Colchones $', real: sum(data.real.colchonesPesos, idxs), mensual: data.objetivo.colchonesPesos, anual: data.objetivoTotalAnual.colchonesPesos, serie: data.real.colchonesPesos },
-            { label: 'Block $', real: sum(data.real.blockPesos, idxs), mensual: data.objetivo.blockPesos, anual: data.objetivoTotalAnual.blockPesos, serie: data.real.blockPesos },
-            { label: 'Reventa $', real: sum(data.real.reventaPesos, idxs), mensual: data.objetivo.reventaPesos, anual: data.objetivoTotalAnual.reventaPesos, serie: data.real.reventaPesos },
+            { label: 'Sillones $', real: sum(data.real.sillonesPesosSinRecargo, idxs), mensual: data.objetivo.sillonesPesos, anual: data.objetivoTotalAnual.sillonesPesos, serie: data.real.sillonesPesosSinRecargo },
+            { label: 'Colchones $', real: sum(data.real.colchonesPesosSinRecargo, idxs), mensual: data.objetivo.colchonesPesos, anual: data.objetivoTotalAnual.colchonesPesos, serie: data.real.colchonesPesosSinRecargo },
+            { label: 'Block $', real: sum(data.real.blockPesosSinRecargo, idxs), mensual: data.objetivo.blockPesos, anual: data.objetivoTotalAnual.blockPesos, serie: data.real.blockPesosSinRecargo },
+            { label: 'Reventa $', real: sum(data.real.reventaPesosSinRecargo, idxs), mensual: data.objetivo.reventaPesos, anual: data.objetivoTotalAnual.reventaPesos, serie: data.real.reventaPesosSinRecargo },
           ].map((c) => ({ ...c, obj: prorr(c.mensual) }));
-          const fletePesos = sum(data.real.fletePesos, idxs);
           // Ticket promedio: mismo cálculo que el del Tablero central (COM-03): $ facturados ÷ unidades equivalentes facturadas.
           const unidadesEq = sum(data.real.sillonesUE, idxs) + sum(data.real.colchonesCant, idxs) / EQ_COL + sum(data.real.block, idxs) / EQ_BLO;
           const ticketPromedio = unidadesEq > 0 ? totalPesos.real / unidadesEq : 0;
@@ -101,6 +106,7 @@ function FacturacionPesosInner() {
                 <VentasGerenciaKpiCard
                   label="Total facturado $"
                   tip={fuenteDe('facturacion', 'Total facturado $')}
+                  nota="Incluye el recargo de flete (Sillones + Colchones + Block + Reventa + Flete + otros)."
                   real={totalPesos.real}
                   objetivoProrrateado={totalPesos.obj}
                   format="currency"
@@ -117,28 +123,25 @@ function FacturacionPesosInner() {
                   nota={`${fullMoney(totalPesos.real)} ÷ ${unidadesEq.toLocaleString('es-AR', { maximumFractionDigits: 1 })} u. equivalentes`}
                 />
                 {categorias.map((c) => (
-                  <VentasGerenciaKpiCard key={c.label} label={c.label} tip={fuenteDe('facturacion', c.label)} real={c.real} objetivoProrrateado={c.obj} format="currency" sinObjetivo={c.obj <= 0} consensuado={consensuadoDelPeriodo(periodo, c.mensual, c.anual)} />
+                  <VentasGerenciaKpiCard key={c.label} label={c.label} tip={tipSinRecargo(c.label)} real={c.real} objetivoProrrateado={c.obj} format="currency" sinObjetivo={c.obj <= 0} consensuado={consensuadoDelPeriodo(periodo, c.mensual, c.anual)} />
                 ))}
-                <VentasGerenciaKpiCard label="Flete $" tip={fuenteDe('facturacion', 'Flete $')} real={fletePesos} objetivoProrrateado={0} format="currency" sinObjetivo nota="Facturas: solo las líneas «FLETE CLIENTES». Desde noviembre el flete ya no se factura aparte: va como recargo dentro del precio (tarjeta de al lado)." />
-                {precios.data && (
-                  <VentasGerenciaKpiCard
-                    label="Recargo (flete) $"
-                    tip="Recargo de flete por región de los pedidos de venta confirmados del período (todas las categorías): Σ (precio con recargo − precio con descuento) × cantidad. Odoo: sale.order.line, campos price_unit_discount y surcharge_price_unit, por fecha del pedido. Es lo VENDIDO, no lo facturado: va incluido en el precio de cada producto."
-                    real={sum(precios.data.recargoPesos, idxs)}
-                    objetivoProrrateado={0}
-                    format="currency"
-                    sinObjetivo
-                    nota="De pedidos de venta (no de facturas): flete incluido en el precio de lo vendido."
-                  />
-                )}
+                <VentasGerenciaKpiCard
+                  label="Flete (recargo) $"
+                  tip="Flete = recargo por región del cliente, que Odoo incluye dentro del precio de cada producto. Es la suma, por línea de factura vinculada a su pedido, de (precio con recargo − precio con descuento) × cantidad facturada, en Sillones, Colchones, Block y Reventa; las notas de crédito restan. Odoo: account.move.line con sale.order.line (surcharge_price_unit y price_unit_discount). Es lo que se resta de las categorías. Antes se facturaba aparte como «FLETE CLIENTES» (último movimiento en octubre)."
+                  real={sum(data.real.recargoFacturadoPesos, idxs)}
+                  objetivoProrrateado={0}
+                  format="currency"
+                  sinObjetivo
+                  nota="Facturado: es el recargo que va dentro del precio y se resta de cada categoría."
+                />
               </div>
               <p className="-mt-3 text-[10px] text-slate-500">
-                Objetivo por categoría: hoja «Facturacion($)» del tablero de gestión de Odoo (Reventa, de la fila «Consensuado REVENTA en $» de Gerencia General). El flete no tiene objetivo, por eso muestra solo el real.
+                Objetivo por categoría: hoja «Facturacion($)» del tablero de gestión de Odoo (Reventa, de la fila «Consensuado REVENTA en $» de Gerencia General). Sillones, Colchones, Block y Reventa van sin el recargo de flete, que se ve aparte en «Flete (recargo)». Ese no tiene objetivo, por eso muestra solo el real.
               </p>
 
               <CumplimientoBars
                 rows={[
-                  ...categorias.map((c) => ({ label: c.label, tip: fuenteDe('facturacion', c.label), pct: pctOf(c.real, c.obj), real: c.real, objetivo: c.obj, format: 'currency' as const, sinObjetivo: c.obj <= 0 })),
+                  ...categorias.map((c) => ({ label: c.label, tip: tipSinRecargo(c.label), pct: pctOf(c.real, c.obj), real: c.real, objetivo: c.obj, format: 'currency' as const, sinObjetivo: c.obj <= 0 })),
                   { label: 'Total $', tip: fuenteDe('facturacion', 'Total facturado $'), pct: pctOf(totalPesos.real, totalPesos.obj), real: totalPesos.real, objetivo: totalPesos.obj, format: 'currency' as const, destacado: true },
                 ]}
                 nota="Facturación en $ (sin IVA, neta de notas de crédito) · Barra hasta 180% · línea = 100%."
@@ -156,11 +159,11 @@ function FacturacionPesosInner() {
                 <EvolutivoSemaforo title="Total facturado ($)" tip={fuenteDe('facturacion', 'Total facturado ($)')} year={data.year} real={data.real.totalPesos} objetivo={data.objetivo.totalPesos} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <FacturacionMixChart nMeses={nMeses} sillones={data.real.sillonesPesos} colchones={data.real.colchonesPesos} block={data.real.blockPesos} reventa={data.real.reventaPesos} />
-                  <FacturacionMontoChart title="Flete ($)" real={data.real.fletePesos} nMeses={nMeses} />
+                  <FacturacionMontoChart title="Flete / recargo ($)" real={data.real.recargoFacturadoPesos} nMeses={nMeses} />
                 </div>
                 {categorias.map((c) =>
                   c.mensual.some((v) => v > 0) ? (
-                    <EvolutivoSemaforo key={c.label} title={c.label.replace(' $', ' ($)')} tip={fuenteDe('facturacion', c.label)} year={data.year} real={c.serie} objetivo={c.mensual} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
+                    <EvolutivoSemaforo key={c.label} title={c.label.replace(' $', ' ($)')} tip={tipSinRecargo(c.label)} year={data.year} real={c.serie} objetivo={c.mensual} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
                   ) : (
                     <FacturacionMontoChart key={c.label} title={c.label.replace(' $', ' ($)')} real={c.serie} nMeses={nMeses} />
                   )
