@@ -244,6 +244,148 @@ export function objetivoMonthlySeries(
   return points;
 }
 
+/* ================= matriz de movimientos de clientes activos ================= */
+
+export type TipoMov = 'altas' | 'react' | 'bdorm' | 'bperd';
+
+export interface MovimientoMes {
+  key: string; // YYYY-MM
+  label: string; // "Julio", "Diciembre (al 7/12)"
+  openDs: string; // cierre del mes anterior = inicio de este
+  closeDs: string; // fin de mes, o la fecha de corte si es el mes en curso
+  parcial: boolean;
+  inicio: number;
+  cierre: number;
+  neto: number;
+  ids: Record<TipoMov, number[]>;
+  snapOpen: Snapshot;
+  snapClose: Snapshot;
+}
+
+const MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+function endOfMonthIso(year: number, monthIdx: number): string {
+  return dstr(new Date(Date.UTC(year, monthIdx + 1, 0)));
+}
+
+/**
+ * Movimientos de clientes activos mes a mes (hasta 12 meses terminando en el mes de `cutoffStr`).
+ * "Activo" = `activosRentables` (mismo criterio que el resto del tablero) medido al cierre de cada mes;
+ * el mes en curso cierra en la fecha de corte. Así `inicio + altas + reactivados − bajas = cierre` se cumple siempre:
+ * entran los que están activos al cierre y no al inicio; salen los que estaban activos al inicio y ya no.
+ *  - Alta: entró y su primera compra de toda la historia cae dentro del mes.
+ *  - Reactivado: entró pero ya tenía compras de antes (estaba dormido/perdido, o no llegaba al monto mínimo).
+ *  - Baja → dormido: salió de activos (pasó el período activo sin comprar o quedó bajo el monto mínimo).
+ *  - Pasan a perdido: al cierre están "Perdido" y al inicio no lo estaban (sale de la cartera dormida; no resta activos).
+ * Se omiten los meses cuyo inicio cae antes del período de calentamiento (`umbralDormido` días desde la 1ª compra del dataset).
+ */
+export function movimientosMensuales(
+  byClient: Map<number, CarteraRecord[]>,
+  minDate: string,
+  controles: Controles
+): MovimientoMes[] {
+  const warmupEnd = dstr(addDays(parseD(minDate), controles.umbralDormido));
+  const cutoffY = Number(controles.cutoffStr.slice(0, 4));
+  const cutoffM = Number(controles.cutoffStr.slice(5, 7)) - 1;
+
+  const ends: { key: string; y: number; m: number; ds: string; parcial: boolean }[] = [];
+  for (let i = 12; i >= 0; i--) {
+    const total = cutoffY * 12 + cutoffM - i;
+    const y = Math.floor(total / 12);
+    const m = total % 12;
+    const eom = endOfMonthIso(y, m);
+    const parcial = eom > controles.cutoffStr;
+    ends.push({ key: `${y}-${String(m + 1).padStart(2, '0')}`, y, m, ds: parcial ? controles.cutoffStr : eom, parcial });
+  }
+
+  const snapAt = new Map<string, Snapshot>();
+  const snapOf = (ds: string) => {
+    let s = snapAt.get(ds);
+    if (!s) {
+      s = computeSnapshot(byClient, minDate, ds, controles.periodoActivo, controles.montoMinimo, controles.umbralDormido, controles.paretoMode);
+      snapAt.set(ds, s);
+    }
+    return s;
+  };
+
+  const out: MovimientoMes[] = [];
+  for (let k = 1; k < ends.length; k++) {
+    const prev = ends[k - 1]!;
+    const cur = ends[k]!;
+    if (prev.ds < minDate || prev.ds < warmupEnd) continue;
+    const snapOpen = snapOf(prev.ds);
+    const snapClose = snapOf(cur.ds);
+    const openSet = new Set(activosRentables(snapOpen).map((c) => c.ci));
+    const closeStats = activosRentables(snapClose);
+    const closeSet = new Set(closeStats.map((c) => c.ci));
+
+    const altas: number[] = [];
+    const react: number[] = [];
+    for (const c of closeStats) {
+      if (openSet.has(c.ci)) continue;
+      (c.firstDate > prev.ds ? altas : react).push(c.ci);
+    }
+    const bdorm = [...openSet].filter((ci) => !closeSet.has(ci));
+    const bperd = snapClose.clientStats
+      .filter((c) => c.estado === 'Perdido' && snapOpen.byCi.get(c.ci)?.estado !== 'Perdido')
+      .map((c) => c.ci);
+
+    out.push({
+      key: cur.key,
+      label: cur.parcial ? `${MESES_ES[cur.m]} (al ${Number(cur.ds.slice(8, 10))}/${Number(cur.ds.slice(5, 7))})` : MESES_ES[cur.m]!,
+      openDs: prev.ds,
+      closeDs: cur.ds,
+      parcial: cur.parcial,
+      inicio: openSet.size,
+      cierre: closeSet.size,
+      neto: closeSet.size - openSet.size,
+      ids: { altas, react, bdorm, bperd },
+      snapOpen,
+      snapClose,
+    });
+  }
+  return out;
+}
+
+export interface DetalleMovimientoRow {
+  ci: number;
+  fecha: string;
+  extra: string;
+  monto: number;
+  vendor: number;
+}
+
+/** Filas del detalle al tocar un número de la matriz — sale directo del historial de compras de cada cliente. */
+export function detalleMovimiento(m: MovimientoMes, tipo: TipoMov, byClient: Map<number, CarteraRecord[]>): DetalleMovimientoRow[] {
+  const rows: DetalleMovimientoRow[] = [];
+  for (const ci of m.ids[tipo]) {
+    const st = m.snapClose.byCi.get(ci);
+    const recs = byClient.get(ci) ?? [];
+    if (!st) continue;
+    let extra = '';
+    let monto = 0;
+    let fecha = st.lastDate;
+    if (tipo === 'altas') {
+      fecha = st.firstDate;
+      const ordenes = recs.filter((r) => r[1] > m.openDs && r[1] <= m.closeDs).reduce((s, r) => s + r[4], 0);
+      extra = String(ordenes);
+      monto = recs.filter((r) => r[1] === st.firstDate).reduce((s, r) => s + r[2], 0);
+    } else if (tipo === 'react') {
+      const prevRec = [...recs].reverse().find((r) => r[1] < st.lastDate);
+      extra = prevRec ? `${daysBetween(parseD(prevRec[1]), parseD(st.lastDate))} días` : '—';
+      monto = st.activoWindowTotal;
+    } else if (tipo === 'bdorm') {
+      extra = `${st.daysSince} días`;
+      monto = m.snapOpen.byCi.get(ci)?.activoWindowTotal ?? 0;
+    } else {
+      extra = `${st.daysSince} días`;
+      monto = recs.filter((r) => r[1] <= m.closeDs).reduce((s, r) => s + r[2], 0);
+    }
+    rows.push({ ci, fecha, extra, monto, vendor: st.vendor });
+  }
+  return rows.sort((a, b) => b.monto - a.monto);
+}
+
 /* ================= misc helpers ================= */
 
 export function minMaxDate(records: CarteraRecord[]): { minDate: string; maxDate: string } {

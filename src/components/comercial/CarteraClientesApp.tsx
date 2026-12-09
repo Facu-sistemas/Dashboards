@@ -7,6 +7,7 @@ import CarteraControls from './CarteraControls';
 import CarteraObjetivos from './CarteraObjetivos';
 import CarteraKpiGrid from './CarteraKpiGrid';
 import CarteraMatrix from './CarteraMatrix';
+import CarteraMovimientos from './CarteraMovimientos';
 import CarteraCharts from './CarteraCharts';
 import CarteraClientTable from './CarteraClientTable';
 import {
@@ -16,7 +17,7 @@ import {
   filterRecordsByCompanies,
   groupByClient,
   minMaxDate,
-  objetivoMonthlySeries,
+  movimientosMensuales,
   todayIso,
   trailingSnapshots,
   type Controles,
@@ -60,9 +61,9 @@ function CarteraClientesInner() {
     [byClient, minDate, compareCutoffStr, controles.periodoActivo, controles.montoMinimo, controles.umbralDormido, controles.paretoMode]
   );
   const trail = useMemo(() => trailingSnapshots(byClient, minDate, controles), [byClient, minDate, controles.cutoffStr, controles.periodoActivo, controles.montoMinimo, controles.umbralDormido, controles.paretoMode]);
-  const objetivoSerie = useMemo(
-    () => objetivoMonthlySeries(byClient, minDate, maxDate, controles),
-    [byClient, minDate, maxDate, controles.periodoActivo, controles.montoMinimo, controles.umbralDormido, controles.paretoMode]
+  const movs = useMemo(
+    () => movimientosMensuales(byClient, minDate, controles),
+    [byClient, minDate, controles.cutoffStr, controles.periodoActivo, controles.montoMinimo, controles.umbralDormido, controles.paretoMode]
   );
 
   const defaults: Controles = { ...CONTROLES_DEFAULT, cutoffStr: todayIso() };
@@ -102,11 +103,21 @@ function CarteraClientesInner() {
           <CarteraObjetivos
             snap={snap}
             cutoffStr={controles.cutoffStr}
-            trailIsc={trail}
-            objetivoSerie={objetivoSerie}
+            movs={movs}
             periodoActivo={controles.periodoActivo}
             montoMinimo={controles.montoMinimo}
           />
+
+          <section>
+            <CarteraMovimientos
+              movs={movs}
+              byClient={byClient}
+              clients={data.clients}
+              vendors={data.vendors}
+              periodoActivo={controles.periodoActivo}
+              umbralDormido={controles.umbralDormido}
+            />
+          </section>
 
           <section>
             <h3 className="mb-3 text-sm font-medium text-slate-200">Indicadores principales</h3>
