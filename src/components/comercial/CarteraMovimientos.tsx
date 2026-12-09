@@ -12,7 +12,8 @@ interface Props {
   umbralDormido: number;
 }
 
-const MESES_VISIBLES = 6;
+// La matriz muestra los últimos 12 meses; el cálculo (altas, reactivados, bajas) usa todo el historial de Odoo.
+const MESES_VISIBLES = 12;
 
 const fmtFecha = (ds: string) => `${ds.slice(8, 10)}/${ds.slice(5, 7)}/${ds.slice(0, 4)}`;
 
