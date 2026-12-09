@@ -39,7 +39,7 @@ function objetivoProrrateado(objetivoMensual: number[], diasTranscurridos: numbe
 }
 
 const NOTA_SIN_RECARGO =
-  'En esta pestaña cada categoría va SIN el recargo de flete: Odoo lo incluye dentro del precio de cada producto, así que se resta (precio con recargo − precio con descuento del pedido, × cantidad facturada) y se muestra aparte en «Flete (recargo)». Sillones suma además accesorios y resta bonificaciones, y Colchones resta bonificaciones (el criterio de Administración). Si el objetivo consensuado se armó con el recargo incluido, el % de cumplimiento queda un poco más bajo.';
+  'Criterio de Administración (Estado de Resultado): cada categoría va SIN el recargo de flete. Neto = facturado ÷ (1 + % de la región del cliente); el recargo se muestra aparte en «Flete (recargo)». Sillones suma accesorios y resta bonificaciones (incluidas las N/C por acuerdo comercial), Colchones resta bonificaciones, y Block no lleva recargo. Si el objetivo consensuado se armó con el recargo incluido, el % de cumplimiento queda un poco más bajo.';
 const tipSinRecargo = (label: string) => `${fuenteDe('facturacion', label) ?? ''}
 
 ${NOTA_SIN_RECARGO}`;
@@ -89,7 +89,7 @@ function FacturacionPesosInner() {
       ) : (
         (() => {
           const prorr = (m: number[]) => objetivoProrrateado(m, data.diasTranscurridos, data.diasTotal, idxs);
-          const totalPesos = { real: sum(data.real.totalPesos, idxs), obj: prorr(data.objetivo.totalPesos) };
+          const totalPesos = { real: sum(data.real.totalPesosAdm, idxs), obj: prorr(data.objetivo.totalPesos) };
           const categorias = [
             { label: 'Sillones $', real: sum(data.real.sillonesPesosSinRecargo, idxs), mensual: data.objetivo.sillonesPesos, anual: data.objetivoTotalAnual.sillonesPesos, serie: data.real.sillonesPesosSinRecargo },
             { label: 'Colchones $', real: sum(data.real.colchonesPesosSinRecargo, idxs), mensual: data.objetivo.colchonesPesos, anual: data.objetivoTotalAnual.colchonesPesos, serie: data.real.colchonesPesosSinRecargo },
@@ -156,7 +156,7 @@ function FacturacionPesosInner() {
               )}
 
               <div className="flex flex-col gap-4">
-                <EvolutivoSemaforo title="Total facturado ($)" tip={fuenteDe('facturacion', 'Total facturado ($)')} year={data.year} real={data.real.totalPesos} objetivo={data.objetivo.totalPesos} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
+                <EvolutivoSemaforo title="Total facturado ($)" tip={fuenteDe('facturacion', 'Total facturado ($)')} year={data.year} real={data.real.totalPesosAdm} objetivo={data.objetivo.totalPesos} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <FacturacionMixChart nMeses={nMeses} sillones={data.real.sillonesPesos} colchones={data.real.colchonesPesos} block={data.real.blockPesos} reventa={data.real.reventaPesos} />
                   <FacturacionMontoChart title="Flete / recargo ($)" real={data.real.recargoFacturadoPesos} nMeses={nMeses} />
