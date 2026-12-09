@@ -30,6 +30,7 @@ const TIPS_INSUMOS = {
   insumo: 'Producto comprable (product.product con "Se puede comprar") que consumen órdenes de fabricación sin planificar.',
   stock: 'Stock a mano en Odoo hoy (qty_available, todas las ubicaciones internas).',
   entrante: 'Lo que está por entrar: compras y fabricaciones pendientes (incoming_qty).',
+  saliente: 'Todo lo que Odoo descuenta como salida (outgoing_qty): lo que tiene fecha real más el consumo sin planificar. Pronóstico = Stock + Entrante − Saliente.',
   sinPlan:
     'Consumo de órdenes de fabricación sin planificar: movimientos de componentes abiertos con fecha 01/01/2100.\nEsa fecha la ponen la fecha planificada "sin planificar" y la automatización que la copia al inicio de la orden.',
   pronostico: 'El "Pronosticado" de Odoo (virtual_available): stock + entrante − todo lo que sale, incluido lo sin planificar.',
@@ -66,8 +67,9 @@ function Insumos({ filas }: { filas: InsumoEscondido[] }) {
             <Th label="Estado" tip={TIPS_INSUMOS.estado} />
             <Th label="Stock hoy" tip={TIPS_INSUMOS.stock} right />
             <Th label="Entrante" tip={TIPS_INSUMOS.entrante} right />
-            <Th label="Sin planificar" tip={TIPS_INSUMOS.sinPlan} right />
+            <Th label="Saliente" tip={TIPS_INSUMOS.saliente} right />
             <Th label="Pronóstico" tip={TIPS_INSUMOS.pronostico} right />
+            <Th label="Sin planificar" tip={TIPS_INSUMOS.sinPlan} right />
             <Th label="Ve el reabast." tip={TIPS_INSUMOS.visible} right />
             <Th label="Mínimo" tip={TIPS_INSUMOS.minimo} right />
             <Th label="Sugiere comprar" tip={TIPS_INSUMOS.aComprar} right />
@@ -95,15 +97,16 @@ function Insumos({ filas }: { filas: InsumoEscondido[] }) {
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(f.stock)} {f.uom}</td>
                 <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(f.entrante)}</td>
-                <td className="px-3 py-2 text-right font-semibold tabular-nums text-status-yellow">{num.format(f.sinPlanificar)}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(f.saliente)}</td>
                 <td className={`px-3 py-2 text-right tabular-nums ${f.pronostico < 0 ? 'text-status-red' : 'text-slate-300'}`}>{num.format(f.pronostico)}</td>
+                <td className="px-3 py-2 text-right font-semibold tabular-nums text-status-yellow" title="Parte del saliente que corresponde a órdenes sin planificar (fecha 2100)">{num.format(f.sinPlanificar)}</td>
                 <td className="px-3 py-2 text-right tabular-nums text-slate-400">{num.format(f.pronosticoVisible)}</td>
                 <td className="px-3 py-2 text-right tabular-nums text-slate-400" title={f.reglas.map((r) => `${r.nombre}: mín ${num.format(r.minimo)} / máx ${num.format(r.maximo)}, múltiplo ${num.format(r.multiplo)}, disparo ${r.disparo}`).join('\n') || 'Sin regla de reabastecimiento'}>{num.format(f.minimo)}</td>
                 <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-200">{num.format(f.aComprar)}</td>
               </tr>
               {abierto === f.productId && (
                 <tr className="bg-slate-950/40">
-                  <td colSpan={9} className="px-6 py-3">
+                  <td colSpan={10} className="px-6 py-3">
                     <div className="mb-3 rounded border border-slate-800 p-3 text-xs text-slate-300">
                       <p className="mb-1 font-semibold text-slate-200">Cómo nace el pronóstico de {f.nombre}</p>
                       <p className="tabular-nums">
