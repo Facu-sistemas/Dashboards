@@ -4,6 +4,7 @@ import QueryProvider from '@/components/QueryProvider';
 import { exigirJson } from '@/lib/respuesta-no-json';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import Tip from '@/components/shared/Tip';
+import { AREAS } from '@/lib/areas.config';
 import { AREAS_TABLERO, INDICADORES, type AreaTablero, type Indicador } from '@/lib/tablero-central/catalogo';
 import { ETIQUETA, desvio, estadoDe, formatearValor, type Estado } from '@/lib/tablero-central/semaforo';
 
@@ -13,6 +14,7 @@ interface Meta {
   enVivo: boolean;
   fotosDisponible: boolean;
   esDev: boolean;
+  areasPermitidas: string[];
   proximaFoto: string;
   meses: string[];
   /** Último cálculo guardado de cada indicador y de su línea ('valor:<id>:<mes>' / 'serie:<id>:<mes>'). */
@@ -128,7 +130,15 @@ function Anillo({ cuenta, size, fuente }: { cuenta: Cuenta; size: number; fuente
   );
 }
 
-function hoverDe(ind: Indicador, valor: number | null, objetivo: number, detalle?: string): string {
+/** "Gerencia General > Ventas" a partir de la ruta del destino. */
+function nombreDestino(destino: string): string {
+  const [, area, tab] = destino.split('/');
+  const a = AREAS.find((x) => x.slug === area);
+  const t = a?.tabs.find((x) => x.slug === tab);
+  return a && t ? `${a.name} > ${t.name}` : destino;
+}
+
+function hoverDe(ind: Indicador, valor: number | null, objetivo: number, tieneAcceso: boolean, detalle?: string): string {
   const l = [
     `${ind.nombre}${ind.descripcion ? ` — ${ind.descripcion}` : ''}`,
     `Cómo se calcula: ${ind.formula}`,
@@ -138,7 +148,9 @@ function hoverDe(ind: Indicador, valor: number | null, objetivo: number, detalle
   ];
   if (detalle) l.push(`Cruce de este mes: ${detalle}`);
   if (valor == null && !detalle) l.push(ind.resolver ? 'Este mes no hay dato para calcularlo.' : 'Todavía no está conectado a una fuente: se muestra "Sin dato".');
-  if (ind.destino) l.push('Click para abrir el tablero con el detalle.');
+  if (ind.destino) {
+    l.push(tieneAcceso ? `Click para abrir el detalle: ${nombreDestino(ind.destino)}.` : `El detalle vive en ${nombreDestino(ind.destino)}, un área a la que tu cuenta no tiene acceso.`);
+  }
   return l.join('\n');
 }
 
@@ -180,7 +192,7 @@ interface Fila {
 /** Clave de sessionStorage que lee AreaLayout para mostrar "Volver al Tablero central" en la pestaña de detalle. */
 const CLAVE_VOLVER = 'fl-volver-tablero';
 
-function Tile({ f, serie, volverA }: { f: Fila; serie: (number | null)[] | undefined; volverA: string }) {
+function Tile({ f, serie, volverA, areasPermitidas }: { f: Fila; serie: (number | null)[] | undefined; volverA: string; areasPermitidas: string[] }) {
   const { ind, estado, valor } = f;
   const chip = CHIP[ind.tipo];
   const color = COL[estado];
@@ -233,8 +245,8 @@ function Tile({ f, serie, volverA }: { f: Fila; serie: (number | null)[] | undef
     </div>
   );
   return (
-    <Tip text={hoverDe(ind, valor, f.objetivo, f.detalle)} className="block h-full">
-      {ind.destino ? (
+    <Tip text={hoverDe(ind, valor, f.objetivo, !!ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? ''), f.detalle)} className="block h-full">
+      {ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? '') ? (
         <a
           href={ind.destino}
           className="block h-full"
@@ -679,7 +691,7 @@ function Contenido() {
               </div>
               <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
                 {filasSector.map((f) => (
-                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} volverA={`/tablero-central/indicadores?mes=${data.mes}&area=${areaSel}`} />
+                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} volverA={`/tablero-central/indicadores?mes=${data.mes}&area=${areaSel}`} areasPermitidas={data.areasPermitidas} />
                 ))}
               </div>
             </section>

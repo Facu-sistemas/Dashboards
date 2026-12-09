@@ -84,6 +84,8 @@ export const GET: APIRoute = async (context) => {
       enVivo: mes === actual || !cierres.some((c) => c.mes === mes),
       fotosDisponible: disponible,
       esDev: context.locals.usuario?.rol === 'dev',
+      // Áreas a las que puede entrar quien mira: una tarjeta solo es un link si el detalle vive en un área permitida (si no, daría 404).
+      areasPermitidas: context.locals.usuario?.areasPermitidas ?? [],
       proximaFoto: proximoCierre(actual, cierres.map((c) => c.mes)),
       meses: [...new Set([actual, ...cierres.map((c) => c.mes)])].sort().reverse(),
       // Últimos valores y líneas calculados de este mes: la pantalla los pinta al instante y los refresca por detrás.
