@@ -49,7 +49,7 @@ function ventas(l: string): Fuente | null {
     };
   if (l.startsWith('reventa'))
     return {
-      real: 'Real: $ facturado (facturas de cliente posteadas, sin IVA) de la categoría Reventa, por fecha de factura. A diferencia del resto de Ventas no sale del pedido, porque la reventa se factura bastante después.',
+      real: 'Real: $ vendido sin IVA (pedidos confirmados) de la categoría Reventa y todos sus subrubros (Almohadas, Masajeador, Mesas, Poltronas, Sillones), por fecha del pedido. Igual que el resto de Ventas: un pedido confirmado hoy suma hoy, aunque se facture después.',
       objetivo: obj('VENTAS CONSENSUADO', 'Consensuado REVENTA en $'),
     };
   if (l.startsWith('total eq'))
