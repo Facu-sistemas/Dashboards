@@ -11,13 +11,15 @@ const DESDE = '2026-10';
 /**
  * Costo de la no calidad (% de la facturación), el mismo número de Planta > Calidad (CNC): pérdida de cada nota de crédito que
  * cuenta (% del importe + flete del cliente si la nota lleva flete + horas × valor hora), con los parámetros por nota que se
- * guardan en esa pestaña, ÷ facturación neta del mes. Objetivo del mes: hoja "Hoja2" del tablero de gestión de Odoo.
+ * guardan en esa pestaña, ÷ facturación neta del mes. Objetivo del mes: hoja "CNC" del tablero de gestión de Odoo, que está en pesos
+ * (fila Empresa): se pasa a % de la facturación neta del mes para compararlo con este valor.
  * El recupero se carga a mano en esa pestaña y no se guarda, así que acá no se descuenta.
  */
 export const costoNoCalidad: Resolver = async ({ mes }) => {
   if (mes < DESDE) return { valor: null, detalle: 'Antes de octubre 2026 las notas de crédito no tienen motivo/nota cargados en Odoo' };
   const [data, guardados] = await Promise.all([getCncData(mes), getCncParametros()]);
-  const objetivo = data.objetivos[Number(mes.slice(5, 7))];
+  const objetivoPesos = data.objetivos.empresa[Number(mes.slice(5, 7))];
+  const objetivo = objetivoPesos !== undefined && data.facturacionNeta > 0 ? (objetivoPesos / data.facturacionNeta) * 100 : undefined;
   const r = cncDelMes(data, guardados.params, PARAMETROS, IMPORTE_MINIMO);
   if (!(data.facturacionNeta > 0)) return { valor: null, detalle: 'El mes no tiene facturación neta todavía', objetivo };
   return {

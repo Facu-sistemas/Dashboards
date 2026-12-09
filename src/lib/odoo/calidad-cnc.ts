@@ -1,5 +1,5 @@
 import { searchReadAll, searchCount } from './client';
-import { getCncObjetivos } from './cnc-objetivos';
+import { getCncObjetivos, type ObjetivosCnc } from './cnc-objetivos';
 import { getRegiones, parseRecargoPct, PRODUCTO_HORA_ID } from './costo-devoluciones';
 import { monthBounds } from '../date';
 import type { OdooDomain } from './types';
@@ -15,7 +15,7 @@ import type { OdooDomain } from './types';
  *  - Facturación neta: `amount_untaxed_signed` de facturas y notas de crédito
  *    posteadas del mes (las NC restan).
  *  - Pedidos entregados: despachos de salida (`stock.picking` outgoing) hechos en el mes.
- *  - Objetivo mensual: hoja "Hoja2" del dashboard "Reunión de equipo de gestión" (cnc-objetivos.ts).
+ *  - Objetivos mensuales en pesos (empresa y por dueño): hoja "CNC" del dashboard "Reunión de equipo de gestión" (cnc-objetivos.ts).
  *  - Valor hora: `lst_price` del producto "SERVICIO DE REPARACION" (product.product 24085).
  *
  * Las reglas de cálculo (qué nota cuenta, horas, flete) no viven acá: son
@@ -44,8 +44,8 @@ export interface CncData {
   pedidosEntregados: number;
   /** Precio de venta (lst_price) del producto "SERVICIO DE REPARACION" en Odoo: costo de una hora de reparación. */
   valorHora: number;
-  /** Objetivo de CNC % facturación por mes del año (1–12), en puntos porcentuales (0,6 = 0,6%). */
-  objetivos: Record<number, number>;
+  /** Objetivo de CNC en pesos por mes del año (1–12): el de la empresa y el de cada dueño que tenga fila en la hoja. */
+  objetivos: ObjetivosCnc;
 }
 
 interface NotaRow extends Record<string, unknown> {

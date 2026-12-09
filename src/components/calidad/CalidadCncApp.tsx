@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '../QueryProvider';
 import { useApiQuery } from '../dashboard/useApiQuery';
 import LastUpdated from '../shared/LastUpdated';
@@ -44,6 +44,65 @@ function duenosGuardados(): Dueno[] {
   } catch {
     return [];
   }
+}
+
+/** Objetivos del período elegido en $ (suma de los meses): empresa y cada dueño. null = sin cargar en la hoja CNC de Odoo. */
+interface ObjetivosPeriodo {
+  empresa: number | null;
+  duenos: Record<string, number | null>;
+}
+
+/** Vuelve a leer de Odoo sin esperar la caché del servidor: notas, facturación, pedidos y la hoja de objetivos. Lo puede usar cualquiera con acceso a la pestaña. */
+function CncSyncButton({ mes }: { mes: string }) {
+  const queryClient = useQueryClient();
+  const [sincronizando, setSincronizando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function sincronizar() {
+    setSincronizando(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/calidad-cnc?month=${mes}&forzar=1`, { headers: { Accept: 'application/json' } });
+      if (!res.ok) throw new Error('No se pudo sincronizar con Odoo.');
+      await queryClient.invalidateQueries({ queryKey: ['calidad-cnc'] });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo sincronizar con Odoo.');
+    } finally {
+      setSincronizando(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {error && <p className="text-xs text-red-400">{error}</p>}
+      <button
+        type="button"
+        onClick={sincronizar}
+        disabled={sincronizando}
+        title="Vuelve a leer de Odoo las notas de crédito, la facturación, los pedidos y los objetivos de la hoja CNC, sin esperar la actualización automática. Usalo después de cambiar la hoja de objetivos."
+        className="flex min-w-[10.5rem] items-center justify-center gap-1.5 whitespace-nowrap rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 transition-colors hover:border-brand-500 hover:text-brand-400 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={`h-3.5 w-3.5 ${sincronizando ? 'animate-spin' : ''}`}
+          >
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+            <path d="M16 16h5v5" />
+          </svg>
+        </span>
+        {sincronizando ? 'Sincronizando…' : 'Forzar sincronización'}
+      </button>
+    </div>
+  );
 }
 
 /** Sección plegable: el título es el botón que muestra u oculta el contenido. */
@@ -155,7 +214,7 @@ const inputCls =
 
 function Body({
   data,
-  objetivoPeriodo,
+  objetivos,
   selector,
   meses,
   params,
@@ -163,7 +222,7 @@ function Body({
   estadoGuardado,
 }: {
   data: CncData;
-  objetivoPeriodo: number | null;
+  objetivos: ObjetivosPeriodo;
   selector: ReactNode;
   meses: CncData[];
   params: Record<string, ParamEdit>;
@@ -256,9 +315,11 @@ function Body({
     const porMes = new Map(meses.map((m) => [m.mes, m]));
     return mesesEje().map((mes) => {
       const m = porMes.get(mes);
-      // El objetivo de Odoo es el de la empresa: con un filtro por dueño no corresponde compararlo.
-      const objetivo = duenos.length === 0 ? (data.objetivos[Number(mes.slice(5))] ?? null) : null;
-      if (!m) return { mes, pct: null, objetivo, porDueno: null };
+      if (!m) return { mes, pct: null, objetivo: null, porDueno: null };
+      // El objetivo de la hoja está en $: se pasa a % de la facturación de ese mes para compararlo con la línea. Con filtro, suma el de los dueños elegidos.
+      const n = Number(mes.slice(5));
+      const objPesos = duenos.length === 0 ? m.objetivos.empresa[n] : duenos.every((d) => m.objetivos.duenos[d]?.[n] !== undefined) ? duenos.reduce((s, d) => s + m.objetivos.duenos[d]![n]!, 0) : undefined;
+      const objetivo = objPesos !== undefined && m.facturacionNeta > 0 ? (objPesos / m.facturacionNeta) * 100 : null;
       const porSerie: Record<string, number> = Object.fromEntries(serieApilado.map((k) => [k, 0]));
       for (const n of m.notas) {
         const meta = info.get(claveNota(n.nota));
@@ -271,7 +332,7 @@ function Body({
       const total = Object.values(porSerie).reduce((s, x) => s + x, 0);
       return { mes, pct: m.facturacionNeta > 0 ? total / m.facturacionNeta : null, objetivo, porDueno: porSerie };
     });
-  }, [meses, params, recuperos, fletePct, valorHora, data.objetivos, duenos, serieApilado]);
+  }, [meses, params, recuperos, fletePct, valorHora, duenos, serieApilado]);
 
   const q = busqueda.trim().toLowerCase();
   const detalle = calc.filas.filter(
@@ -305,18 +366,18 @@ function Body({
   const rankClientes = agrupar(cuentan, (f) => f.cliente, (f) => f.r!.total).slice(0, 8);
   const duenoDeNota = new Map(PARAMETROS.map((p) => [p.nota, p.dueno]));
 
-  // Semáforo: la empresa se compara con el objetivo de Odoo; los dueños no tienen objetivo propio cargado.
+  // Semáforo: cada dueño y la empresa se comparan, en $, con su fila de la hoja CNC de Odoo (sin fila, sin luz).
   const totalEmpresa = calc.porDueno.reduce((s, d) => s + d.total, 0);
   const cantEmpresa = calc.porDueno.reduce((s, d) => s + d.cant, 0);
   const realPct = (total: number) => (data.facturacionNeta > 0 ? (total / data.facturacionNeta) * 100 : null);
   const itemsSemaforo: ItemSemaforo[] = [
-    { nombre: 'Empresa', total: totalEmpresa, cant: cantEmpresa, realPct: realPct(totalEmpresa), objetivoPct: objetivoPeriodo, seleccionado: duenos.length === 0 },
+    { nombre: 'Empresa', total: totalEmpresa, cant: cantEmpresa, realPct: realPct(totalEmpresa), objetivo: objetivos.empresa, seleccionado: duenos.length === 0 },
     ...calc.porDueno.map((d) => ({
       nombre: d.dueno,
       total: d.total,
       cant: d.cant,
       realPct: realPct(d.total),
-      objetivoPct: null,
+      objetivo: objetivos.duenos[d.dueno] ?? null,
       seleccionado: duenos.includes(d.dueno as Dueno),
     })),
   ];
@@ -439,7 +500,8 @@ El color indica el dueño de cada nota."
         totalCnc={calc.porDueno.reduce((s, d) => s + d.total, 0)}
         facturacionNeta={data.facturacionNeta}
         historial={historial}
-        objetivoMes={duenos.length === 0 ? objetivoPeriodo : null}
+        objetivoEmpresa={objetivos.empresa}
+        objetivosDueno={objetivos.duenos}
         duenosOrden={serieApilado}
         tituloApilado={duenos.length === 1 ? `CNC ponderado mensual por problema · ${duenos[0]} ($)` : 'CNC ponderado mensual por dueño ($)'}
       />
@@ -724,7 +786,15 @@ function CalidadCncInner() {
     if (!listos) return null;
     const ms = delPeriodo.map((q) => q.data!);
     const ultimo = ms.reduce((a, m) => (m.mes > a.mes ? m : a));
-    const objs = ms.map((m) => ultimo.objetivos[Number(m.mes.slice(5))]).filter((o): o is number => o !== undefined);
+    // Objetivos en $ del período: suma de los meses elegidos; null si ninguno está cargado.
+    const sumaMeses = (porMes: Record<number, number> | undefined) => {
+      const vs = ms.map((m) => porMes?.[Number(m.mes.slice(5))]).filter((o): o is number => o !== undefined);
+      return vs.length ? vs.reduce((s, o) => s + o, 0) : null;
+    };
+    const objetivos: ObjetivosPeriodo = {
+      empresa: sumaMeses(ultimo.objetivos.empresa),
+      duenos: Object.fromEntries(DUENOS.map((d) => [d, sumaMeses(ultimo.objetivos.duenos[d])])),
+    };
     return {
       data: {
         ...ultimo,
@@ -732,7 +802,7 @@ function CalidadCncInner() {
         facturacionNeta: ms.reduce((s, m) => s + m.facturacionNeta, 0),
         pedidosEntregados: ms.reduce((s, m) => s + m.pedidosEntregados, 0),
       } as CncData,
-      objetivo: objs.length ? objs.reduce((s, o) => s + o, 0) / objs.length : null,
+      objetivos,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listos, periodo, todos.map((q) => q.dataUpdatedAt).join()]);
@@ -750,8 +820,11 @@ function CalidadCncInner() {
   }
   return (
     <div className="space-y-4">
-      <LastUpdated dataUpdatedAt={Math.max(...delPeriodo.map((q) => q.dataUpdatedAt))} />
-      <Body key={periodo} data={data.data} objetivoPeriodo={data.objetivo} selector={selector} meses={cargados} params={params} setParam={setParam} estadoGuardado={estadoGuardado} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <LastUpdated dataUpdatedAt={Math.max(...delPeriodo.map((q) => q.dataUpdatedAt))} />
+        <CncSyncButton mes={mesesSel[mesesSel.length - 1]!} />
+      </div>
+      <Body key={periodo} data={data.data} objetivos={data.objetivos} selector={selector} meses={cargados} params={params} setParam={setParam} estadoGuardado={estadoGuardado} />
     </div>
   );
 }

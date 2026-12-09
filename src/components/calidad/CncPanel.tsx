@@ -55,7 +55,8 @@ export default function CncPanel({
   facturacionNeta,
   historial,
   duenosOrden,
-  objetivoMes,
+  objetivoEmpresa,
+  objetivosDueno,
   tituloApilado = 'CNC ponderado mensual por dueño ($)',
 }: {
   notas: FilaNota[];
@@ -64,7 +65,9 @@ export default function CncPanel({
   facturacionNeta: number;
   historial: PuntoMes[];
   duenosOrden: readonly string[];
-  objetivoMes: number | null;
+  /** Objetivo del período en $ (suma de los meses): de la empresa y de cada dueño. null = sin cargar en Odoo. */
+  objetivoEmpresa: number | null;
+  objetivosDueno: Record<string, number | null>;
   tituloApilado?: string;
 }) {
   const t = useChartTheme();
@@ -136,7 +139,7 @@ export default function CncPanel({
                   <th className="px-3 py-2.5 text-right">Cant. NC</th>
                   <th className="px-3 py-2.5 text-right">Pérdida pond. ($)</th>
                   <th className="px-3 py-2.5 text-right">% fact.</th>
-                  <th className="px-3 py-2.5 text-left">Objetivo % fact.</th>
+                  <th className="px-3 py-2.5 text-right">Objetivo ($)</th>
                 </tr>
               </thead>
               <tbody>
@@ -146,7 +149,7 @@ export default function CncPanel({
                     <td className="px-3 py-1.5 text-right tabular-nums">{d.cant}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{money(d.total)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{facturacionNeta > 0 ? pct(d.total / facturacionNeta, 2) : '—'}</td>
-                    <td className="px-3 py-1.5 text-slate-500">—</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{objetivosDueno[d.dueno] == null ? <span className="text-slate-500">—</span> : money(objetivosDueno[d.dueno]!)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -156,7 +159,7 @@ export default function CncPanel({
                   <td className="px-3 py-2 text-right tabular-nums">{totalDuenoCant}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{money(totalCnc)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{facturacionNeta > 0 ? pct(totalCnc / facturacionNeta, 2) : '—'}</td>
-                  <td className="px-3 py-2">{objetivoMes === null ? '—' : `${objetivoMes.toLocaleString('es-AR', { maximumFractionDigits: 2 })}%`}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{objetivoEmpresa === null ? '—' : money(objetivoEmpresa)}</td>
                 </tr>
               </tfoot>
             </table>

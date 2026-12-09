@@ -37,14 +37,14 @@ export function agrupar<T>(items: T[], key: (t: T) => string, val: (t: T) => num
   return [...m.values()].sort((a, b) => b.total - a.total);
 }
 
-/** Verde si se cumple el objetivo; amarillo hasta un 10% por encima de la pérdida objetivo; rojo más allá. */
+/** Verde si la pérdida no pasa el objetivo; amarillo si lo pasa hasta un 10%; rojo más allá. */
 const UMBRAL_VERDE = 100;
 const UMBRAL_AMARILLO = 90;
 
-/** Cumplimiento = objetivo ÷ real × 100 (la pérdida es "menos es mejor"). null si no hay objetivo. */
-function cumplimiento(realPct: number, objetivoPct: number | null): number | null {
-  if (objetivoPct === null || objetivoPct <= 0) return null;
-  return realPct <= 0 ? Infinity : (objetivoPct / realPct) * 100;
+/** Cumplimiento = objetivo ÷ pérdida real × 100, ambos en $ (la pérdida es "menos es mejor"). null si no hay objetivo. */
+function cumplimiento(real: number, objetivo: number | null): number | null {
+  if (objetivo === null || objetivo <= 0) return null;
+  return real <= 0 ? Infinity : (objetivo / real) * 100;
 }
 
 function Luz({ cump }: { cump: number }) {
@@ -60,8 +60,8 @@ export interface ItemSemaforo {
   cant: number;
   /** CNC ÷ facturación neta, en puntos porcentuales (0,6 = 0,6%). */
   realPct: number | null;
-  /** Objetivo en puntos porcentuales, o null si no está cargado en Odoo. */
-  objetivoPct: number | null;
+  /** Objetivo del período en $ (suma de los meses), o null si no está cargado en la hoja CNC de Odoo. */
+  objetivo: number | null;
   seleccionado: boolean;
 }
 
@@ -71,15 +71,15 @@ export function Semaforo({ items, onSelect }: { items: ItemSemaforo[]; onSelect:
       <h3 className="mb-1 text-sm font-semibold text-slate-200">
         <Tip
           className="cursor-help border-b border-dotted border-slate-500"
-          text={`Pérdida ponderada ÷ facturación neta del período, por dueño.\nLuz de la empresa: objetivo del mes cargado en Odoo (dashboard Reunión de equipo de gestión) ÷ CNC real. Verde ≥ ${UMBRAL_VERDE}%, amarillo ≥ ${UMBRAL_AMARILLO}%, rojo debajo.\nEn Odoo hoy solo está el objetivo de la empresa: los dueños no tienen luz hasta que se cargue el suyo.\nClick en una tarjeta para filtrar.`}
+          text={`Pérdida ponderada del período contra el objetivo en $ cargado en Odoo (dashboard Reunión de equipo de gestión, hoja CNC: una fila por dueño y una de la empresa). Con varios meses se suman los objetivos de cada mes.\nCumple = objetivo ÷ pérdida real. Verde ≥ ${UMBRAL_VERDE}%, amarillo ≥ ${UMBRAL_AMARILLO}%, rojo debajo.\nEl mes en curso se compara contra el objetivo del mes completo.\nUn dueño sin fila en la hoja (hoy Finanzas) no tiene luz.\nClick en una tarjeta para filtrar.`}
         >
           Semáforo contra objetivo
         </Tip>
       </h3>
-      <p className="mb-3 text-xs text-slate-500">Click en una tarjeta para filtrar por ese dueño. El objetivo viene de Odoo y hoy solo existe el de la empresa.</p>
+      <p className="mb-3 text-xs text-slate-500">Click en una tarjeta para filtrar por ese dueño. Los objetivos en $ vienen de la hoja CNC de Odoo.</p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {items.map((it) => {
-          const cump = it.realPct === null ? null : cumplimiento(it.realPct, it.objetivoPct);
+          const cump = cumplimiento(it.total, it.objetivo);
           return (
             <button
               key={it.nombre}
@@ -99,9 +99,9 @@ export function Semaforo({ items, onSelect }: { items: ItemSemaforo[]; onSelect:
                 {money(it.total)} · {it.cant} NC
               </div>
               <div className="mt-1 text-xs text-slate-400">
-                {it.objetivoPct === null
+                {it.objetivo === null
                   ? 'Sin objetivo en Odoo'
-                  : `Objetivo ${pctNum(it.objetivoPct)}${cump === null || cump === Infinity ? '' : ` · cumple ${Math.round(cump).toLocaleString('es-AR')}%`}`}
+                  : `Objetivo ${money(it.objetivo)}${cump === null || cump === Infinity ? '' : ` · cumple ${Math.round(cump).toLocaleString('es-AR')}%`}`}
               </div>
             </button>
           );
