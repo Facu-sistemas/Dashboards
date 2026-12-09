@@ -1,5 +1,6 @@
 import { searchReadAll } from './client';
 import { getArgentinaTodayIso } from './oee';
+import { withTtlCache } from '@/lib/cache';
 import { getRegiones, parseRecargoPct } from './costo-devoluciones';
 import type { OdooDomain } from './types';
 
@@ -135,7 +136,17 @@ async function recargoMensual(start: string, endExclusive: string, months: strin
 }
 
 /** @param yearParam año a mostrar; por defecto el año en curso. */
+/** Prefijo de la caché de este cálculo (el botón "Forzar sincronización" la descarta). */
+export const CACHE_PREFIX_PRECIO_UNITARIO = 'precio-unitario-ventas:';
+
+/** Se guarda 10 minutos en memoria por año (y por día): leer pedidos y facturas del año tarda varios segundos. */
 export async function getPrecioUnitarioVentas(yearParam?: number): Promise<PrecioUnitarioVentasResult> {
+  const hoy = getArgentinaTodayIso();
+  const year = yearParam ?? Number(hoy.slice(0, 4));
+  return withTtlCache(`${CACHE_PREFIX_PRECIO_UNITARIO}v1:${year}:${hoy}`, 10 * 60 * 1000, () => calcularPrecioUnitarioVentas(year));
+}
+
+async function calcularPrecioUnitarioVentas(yearParam: number): Promise<PrecioUnitarioVentasResult> {
   const today = getArgentinaTodayIso();
   const currentYear = Number(today.slice(0, 4));
   const year = yearParam ?? currentYear;

@@ -1,8 +1,9 @@
 import { searchReadAll } from './client';
+import { withTtlCache } from '@/lib/cache';
 import { getObjetivosGerencia } from './gerencia-objetivos';
 import { getDiasHabiles } from './business-calendar';
 import { getArgentinaTodayIso } from './oee';
-import { getEquivalenteByTemplate, getTemplateIdByVariant } from './producto-equivalente';
+import { getEquivalenteByTemplate } from './producto-equivalente';
 import { getRegiones, parseRecargoPct } from './costo-devoluciones';
 import { getClientesActivosCompanies, getIgnoredCreditNoteMoveIds } from './clientes-activos';
 import type { OdooDomain } from './types';
@@ -60,18 +61,7 @@ const REVENTA_CATEG_ID = 11;
 // accesorios y resta bonificaciones, incluidas las N/C por acuerdo comercial (la pestaña Facturación original no las toma).
 const SILLONES_PESOS_EXTRA_IDS = [4, 46]; // Sillon / Accesorio, Sillon/Bonificacion
 const COLCHONES_BONIFICACION_ID = 45; // Colchones/bonificacion
-const SILLONES_PESOS_DOMAIN: OdooDomain = [['product_id.categ_id', 'in', [...SILLONES_CATEG_IDS, ...SILLONES_PESOS_EXTRA_IDS]]];
-const COLCHONES_PESOS_DOMAIN: OdooDomain = ['|', ['product_id.categ_id', 'child_of', COLCHONES_CATEG_ID], ['product_id.categ_id', '=', COLCHONES_BONIFICACION_ID]];
-const TOTAL_PESOS_ADM_DOMAIN: OdooDomain = [
-  '&',
-  '|',
-  ['product_id.categ_id.parent_id.name', 'in', ['Colchones', 'Sillon', 'Reventa', 'Materia Prima']],
-  ['product_id.categ_id', 'in', [45, 46, BLOCK_CATEG_ID, 13, 24]], // bonificaciones, Block, Scrap, Servicio
-  ['product_id.name', 'not in', ['CHEQUES RECHAZADOS', 'INTERESES A CLIENTES']],
-];
 // Las bonificaciones (N/C) van sin recargo: se restan por su monto, como en el desglose de Administración.
-const SILLONES_RECARGO_DOMAIN: OdooDomain = [['product_id.categ_id', 'in', [...SILLONES_CATEG_IDS, 4]]];
-const COLCHONES_RECARGO_DOMAIN: OdooDomain = [['product_id.categ_id', 'child_of', COLCHONES_CATEG_ID]];
 const FLETE_PRODUCT_VARIANT_IDS = [18380, 18324]; // FLETE CLIENTES, NOTA DE CREDITO FLETE
 
 const POSTED_CUSTOMER_INVOICE_OR_REFUND: OdooDomain = [
@@ -158,107 +148,159 @@ async function monthlyByCategory(
   return byMonth;
 }
 
-type RecargoLine = { invoice_date: string; price_subtotal: number; move_type: string; move_id: [number, string]; partner_id: [number, string] | false };
-
-/**
- * Recargo de flete (en $) que va dentro de lo facturado, por mes: criterio de Administración (Estado de Resultado):
- * neto = facturado ÷ (1 + % de la región del cliente) y recargo = facturado − neto. El % sale del nombre de la región
- * del cliente ("COSTA BS AS - 12,5%"); sin región o sin % no hay recargo. Las notas de crédito restan.
- * Comprobado contra su desglose de octubre 2026: coincide al peso en 11 de 15 subcategorías (el resto, por el redondeo del % de región).
- */
-async function monthlyRecargoByCategory(domain: OdooDomain, start: string, endExclusive: string, ignoredMoveIds: Set<number>): Promise<Map<string, number>> {
-  const lines = await searchReadAll<RecargoLine>({
-    model: 'account.move.line',
-    domain: [...POSTED_CUSTOMER_INVOICE_OR_REFUND, ...domain, ['invoice_date', '>=', start], ['invoice_date', '<', endExclusive]],
-    fields: ['invoice_date', 'price_subtotal', 'move_type', 'move_id', 'partner_id'],
-  });
-  const regiones = await getRegiones(lines.flatMap((l) => (l.partner_id ? [l.partner_id[0]] : [])));
-  const byMonth = new Map<string, number>();
-  for (const line of lines) {
-    const sign = signOf(line as unknown as InvoiceLine, ignoredMoveIds);
-    if (sign === 0 || !line.partner_id) continue;
-    const pct = parseRecargoPct(regiones.get(line.partner_id[0])) ?? 0;
-    if (pct <= 0) continue;
-    const recargo = line.price_subtotal - line.price_subtotal / (1 + pct / 100);
-    const month = line.invoice_date.slice(0, 7);
-    byMonth.set(month, (byMonth.get(month) ?? 0) + sign * recargo);
-  }
-  return byMonth;
-}
-
 function toMonthlyArray(byMonth: Map<string, number>, months: string[]): number[] {
   return months.map((m) => byMonth.get(m) ?? 0);
 }
 
-type SillonInvoiceLine = { invoice_date: string; product_id: [number, string]; quantity: number; move_type: string; move_id: [number, string] };
+type LineaAnio = {
+  invoice_date: string;
+  quantity: number;
+  price_subtotal: number;
+  move_type: string;
+  move_id: [number, string];
+  partner_id: [number, string] | false;
+  product_id: [number, string] | false;
+};
+type MesMapa = Map<string, number>;
+const suma = (m: MesMapa, mes: string, v: number) => m.set(mes, (m.get(mes) ?? 0) + v);
 
-/** Cantidad y Unidad Equivalente facturadas por mes, en una sola pasada — mismo criterio que monthlyCantidadYUE en ventas-gerencia.ts, neteando notas de crédito reales. */
-async function monthlyCantidadYUEFacturado(
-  domain: OdooDomain,
-  start: string,
-  endExclusive: string,
-  ignoredMoveIds: Set<number>
-): Promise<{ cant: Map<string, number>; ue: Map<string, number> }> {
-  const lines = await searchReadAll<SillonInvoiceLine>({
+/**
+ * Lee UNA vez las líneas de factura del año (más el producto/categoría de cada una y la región de cada cliente) y arma en
+ * memoria todos los acumulados mensuales que usan las pestañas Facturación y Facturación ($). Cada acumulado aplica el
+ * mismo filtro de categorías que antes tenía su propia consulta a Odoo (`child_of`, listas de ids, nombre de la categoría
+ * padre), con el mismo signo de las notas de crédito.
+ */
+async function agregarLineasDelAnio(start: string, endExclusive: string, ignoredMoveIds: Set<number>) {
+  const lineas = await searchReadAll<LineaAnio>({
     model: 'account.move.line',
-    domain: [...POSTED_CUSTOMER_INVOICE_OR_REFUND, ...domain, ['invoice_date', '>=', start], ['invoice_date', '<', endExclusive]],
-    fields: ['invoice_date', 'product_id', 'quantity', 'move_type', 'move_id'],
+    // Solo líneas con producto: las de impuestos y cuentas por cobrar (casi la mitad de las filas) no suman a ningún acumulado.
+    domain: [...POSTED_CUSTOMER_INVOICE_OR_REFUND, ['product_id', '!=', false], ['invoice_date', '>=', start], ['invoice_date', '<', endExclusive]],
+    fields: ['invoice_date', 'quantity', 'price_subtotal', 'move_type', 'move_id', 'partner_id', 'product_id'],
   });
-  if (lines.length === 0) return { cant: new Map(), ue: new Map() };
 
-  const variantIds = [...new Set(lines.map((l) => l.product_id[0]))];
-  const templateIdByVariant = await getTemplateIdByVariant(variantIds);
-  const templateIds = [...new Set([...templateIdByVariant.values()])];
-  const ueByTemplate = await getEquivalenteByTemplate(templateIds);
+  const productIds = [...new Set(lineas.flatMap((l) => (l.product_id ? [l.product_id[0]] : [])))];
+  const partnerIds = lineas.flatMap((l) => (l.partner_id ? [l.partner_id[0]] : []));
+  type Prod = { id: number; name: string; categ_id: [number, string] | false; product_tmpl_id: [number, string] };
+  const productos = new Map<number, Prod>();
+  const CHUNK = 1000;
+  const [categorias, regiones] = await Promise.all([
+    searchReadAll<{ id: number; name: string; parent_id: [number, string] | false }>({ model: 'product.category', domain: [], fields: ['name', 'parent_id'] }),
+    getRegiones(partnerIds),
+    (async () => {
+      for (let i = 0; i < productIds.length; i += CHUNK) {
+        const rows = await searchReadAll<Prod>({ model: 'product.product', domain: [['id', 'in', productIds.slice(i, i + CHUNK)]], fields: ['name', 'categ_id', 'product_tmpl_id'], context: { active_test: false } });
+        for (const r of rows) productos.set(r.id, r);
+      }
+    })(),
+  ]);
+  const catPorId = new Map(categorias.map((c) => [c.id, c]));
+  /** `child_of`: la propia categoría o cualquiera de sus descendientes. */
+  const bajo = (catId: number, raiz: number): boolean => {
+    for (let id: number | undefined = catId, n = 0; id !== undefined && n < 20; n++) {
+      if (id === raiz) return true;
+      const padre: [number, string] | false | undefined = catPorId.get(id)?.parent_id;
+      id = padre ? padre[0] : undefined;
+    }
+    return false;
+  };
+  const nombrePadre = (catId: number) => {
+    const padre = catPorId.get(catId)?.parent_id;
+    return padre ? catPorId.get(padre[0])?.name : undefined;
+  };
 
-  const cant = new Map<string, number>();
-  const ue = new Map<string, number>();
-  for (const line of lines) {
-    const sign = signOf(line as unknown as InvoiceLine, ignoredMoveIds);
-    if (sign === 0) continue;
-    const templateId = templateIdByVariant.get(line.product_id[0]);
-    const factor = templateId !== undefined ? (ueByTemplate.get(templateId) ?? 0) : 0;
-    const month = line.invoice_date.slice(0, 7);
-    cant.set(month, (cant.get(month) ?? 0) + sign * line.quantity);
-    ue.set(month, (ue.get(month) ?? 0) + sign * line.quantity * factor);
+  const sillonIds = new Set(SILLONES_CATEG_IDS);
+  const ueByTemplate = await getEquivalenteByTemplate(
+    [...new Set([...productos.values()].filter((p) => p.categ_id && (sillonIds.has(p.categ_id[0]) || SILLONES_PESOS_EXTRA_IDS.includes(p.categ_id[0]) || bajo(p.categ_id[0], COLCHONES_CATEG_ID))).map((p) => p.product_tmpl_id[0]))]
+  );
+
+  const sillones = { cant: new Map() as MesMapa, ue: new Map() as MesMapa };
+  const colchones = { cant: new Map() as MesMapa, ue: new Map() as MesMapa };
+  const blockByMonth: MesMapa = new Map();
+  const sillonesPesosByMonth: MesMapa = new Map();
+  const colchonesPesosByMonth: MesMapa = new Map();
+  const blockPesosByMonth: MesMapa = new Map();
+  const reventaPesosByMonth: MesMapa = new Map();
+  const fletePesosByMonth: MesMapa = new Map();
+  const totalPesosByMonth: MesMapa = new Map();
+  const recSillones: MesMapa = new Map();
+  const recColchones: MesMapa = new Map();
+  const recBlock: MesMapa = new Map(); // Block: Administración no le descuenta recargo
+  const recReventa: MesMapa = new Map();
+  const sillonesAdmByMonth: MesMapa = new Map();
+  const colchonesAdmByMonth: MesMapa = new Map();
+  const blockAdmByMonth: MesMapa = new Map();
+  const reventaAdmByMonth: MesMapa = new Map();
+  const totalAdmByMonth: MesMapa = new Map();
+  const fleteOtrosByMonth: MesMapa = new Map();
+  const sillonesUnidadesAdm = { cant: new Map() as MesMapa, ue: new Map() as MesMapa };
+  const colchonesUnidadesAdm: MesMapa = new Map();
+  const blockUnidadesAdm: MesMapa = new Map();
+  const reventaUnidadesAdm: MesMapa = new Map();
+
+  for (const l of lineas) {
+    const mes = l.invoice_date.slice(0, 7);
+    const signo = signOf(l, ignoredMoveIds); // criterio original: las N/C «no reales» no netean
+    const signoAdm = l.move_type === 'out_refund' ? -1 : 1; // criterio Administración: todas las N/C restan
+    if (signo !== 0) suma(totalPesosByMonth, mes, signo * l.price_subtotal);
+    const prod = l.product_id ? productos.get(l.product_id[0]) : undefined;
+    if (!prod) continue;
+    const cat = prod.categ_id ? prod.categ_id[0] : -1;
+    const factor = ueByTemplate.get(prod.product_tmpl_id[0]) ?? 0;
+    const esColchon = bajo(cat, COLCHONES_CATEG_ID);
+    const esBlock = bajo(cat, BLOCK_CATEG_ID);
+    const esReventa = bajo(cat, REVENTA_CATEG_ID);
+    const esFlete = FLETE_PRODUCT_VARIANT_IDS.includes(prod.id);
+
+    // — criterio original (Facturación): N/C «no reales» no netean —
+    if (signo !== 0) {
+      if (sillonIds.has(cat)) {
+        suma(sillones.cant, mes, signo * l.quantity);
+        suma(sillones.ue, mes, signo * l.quantity * factor);
+        suma(sillonesPesosByMonth, mes, signo * l.price_subtotal);
+      }
+      if (esColchon) {
+        suma(colchones.cant, mes, signo * l.quantity);
+        suma(colchones.ue, mes, signo * l.quantity * factor);
+        suma(colchonesPesosByMonth, mes, signo * l.price_subtotal);
+      }
+      if (esBlock) {
+        suma(blockByMonth, mes, signo * l.quantity);
+        suma(blockPesosByMonth, mes, signo * l.price_subtotal);
+      }
+      if (esReventa) suma(reventaPesosByMonth, mes, signo * l.price_subtotal);
+      if (esFlete) suma(fletePesosByMonth, mes, signo * l.price_subtotal);
+    }
+
+    // — criterio Administración (Facturación $) —
+    const pct = l.partner_id ? (parseRecargoPct(regiones.get(l.partner_id[0])) ?? 0) : 0;
+    const recargo = pct > 0 ? l.price_subtotal - l.price_subtotal / (1 + pct / 100) : 0;
+    if (sillonIds.has(cat) || cat === 4) suma(recSillones, mes, signoAdm * recargo); // Accesorio lleva recargo; las bonificaciones no
+    if (esColchon) suma(recColchones, mes, signoAdm * recargo);
+    if (esReventa) suma(recReventa, mes, signoAdm * recargo);
+    if (sillonIds.has(cat) || SILLONES_PESOS_EXTRA_IDS.includes(cat)) {
+      suma(sillonesAdmByMonth, mes, signoAdm * l.price_subtotal);
+      suma(sillonesUnidadesAdm.cant, mes, signoAdm * l.quantity);
+      suma(sillonesUnidadesAdm.ue, mes, signoAdm * l.quantity * factor);
+    }
+    if (esColchon || cat === COLCHONES_BONIFICACION_ID) {
+      suma(colchonesAdmByMonth, mes, signoAdm * l.price_subtotal);
+      suma(colchonesUnidadesAdm, mes, signoAdm * l.quantity);
+    }
+    if (esBlock) {
+      suma(blockAdmByMonth, mes, signoAdm * l.price_subtotal);
+      suma(blockUnidadesAdm, mes, signoAdm * l.quantity);
+    }
+    if (esReventa) {
+      suma(reventaAdmByMonth, mes, signoAdm * l.price_subtotal);
+      suma(reventaUnidadesAdm, mes, signoAdm * l.quantity);
+    }
+    const padre = nombrePadre(cat);
+    const enTotalAdm = (padre !== undefined && ['Colchones', 'Sillon', 'Reventa', 'Materia Prima'].includes(padre)) || [45, 46, BLOCK_CATEG_ID, 13, 24].includes(cat);
+    if (enTotalAdm && !['CHEQUES RECHAZADOS', 'INTERESES A CLIENTES'].includes(prod.name)) suma(totalAdmByMonth, mes, signoAdm * l.price_subtotal);
+    if (esFlete) suma(fleteOtrosByMonth, mes, signoAdm * l.price_subtotal);
   }
-  return { cant, ue };
-}
 
-/** Facturación total ($, sin IVA, neta de notas de crédito reales) por mes de un año — mismo criterio que `real.totalPesos` de Gerencia. */
-export async function getFacturacionTotalPesosMensual(year: number): Promise<number[]> {
-  const start = `${year}-01-01`;
-  const companies = await getClientesActivosCompanies();
-  const ignoredMoveIds = new Set(
-    await getIgnoredCreditNoteMoveIds(
-      companies.map((c) => c.id),
-      start
-    )
-  );
-  const byMonth = await monthlyByCategory([], start, `${year + 1}-01-01`, ignoredMoveIds, (l) => l.price_subtotal);
-  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
-  return toMonthlyArray(byMonth, months);
-}
-
-/** @param yearParam año a mostrar; por defecto el año en curso. Años pasados o futuros se muestran con los 12 meses. */
-export async function getFacturacionGerencia(yearParam?: number): Promise<FacturacionGerenciaResult> {
-  const today = getArgentinaTodayIso();
-  const currentYear = Number(today.slice(0, 4));
-  const year = yearParam ?? currentYear;
-  const mesesConDatos = year === currentYear ? Number(today.slice(5, 7)) : 12;
-  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
-  const start = `${year}-01-01`;
-  const endExclusive = `${year + 1}-01-01`;
-
-  const companies = await getClientesActivosCompanies();
-  const ignoredMoveIdsList = await getIgnoredCreditNoteMoveIds(
-    companies.map((c) => c.id),
-    start
-  );
-  const ignoredMoveIds = new Set(ignoredMoveIdsList);
-
-  const sinIgnorar = new Set<number>(); // Facturación ($): todas las N/C restan
-  const [
+  return {
     sillones,
     colchones,
     blockByMonth,
@@ -282,35 +324,81 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
     colchonesUnidadesAdm,
     blockUnidadesAdm,
     reventaUnidadesAdm,
-    objetivos,
-    diasHabiles,
-  ] = await Promise.all([
-    monthlyCantidadYUEFacturado([['product_id.categ_id', 'in', SILLONES_CATEG_IDS]], start, endExclusive, ignoredMoveIds),
-    monthlyCantidadYUEFacturado([['product_id.categ_id', 'child_of', COLCHONES_CATEG_ID]], start, endExclusive, ignoredMoveIds),
-    monthlyByCategory([['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, ignoredMoveIds, (l) => l.quantity),
-    monthlyByCategory([['product_id.categ_id', 'in', SILLONES_CATEG_IDS]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
-    monthlyByCategory([['product_id.categ_id', 'child_of', COLCHONES_CATEG_ID]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
-    monthlyByCategory([['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
-    monthlyByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
-    monthlyByCategory([['product_id', 'in', FLETE_PRODUCT_VARIANT_IDS]], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
-    monthlyByCategory([], start, endExclusive, ignoredMoveIds, (l) => l.price_subtotal),
-    monthlyRecargoByCategory(SILLONES_RECARGO_DOMAIN, start, endExclusive, sinIgnorar),
-    monthlyRecargoByCategory(COLCHONES_RECARGO_DOMAIN, start, endExclusive, sinIgnorar),
-    Promise.resolve(new Map<string, number>()), // Block: Administración no le descuenta recargo
-    monthlyRecargoByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, sinIgnorar),
-    monthlyByCategory(SILLONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
-    monthlyByCategory(COLCHONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
-    monthlyByCategory([['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
-    monthlyByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
-    monthlyByCategory(TOTAL_PESOS_ADM_DOMAIN, start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
-    monthlyByCategory([['product_id', 'in', FLETE_PRODUCT_VARIANT_IDS]], start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
-    monthlyCantidadYUEFacturado(SILLONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar),
-    monthlyByCategory(COLCHONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar, (l) => l.quantity),
-    monthlyByCategory([['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.quantity),
-    monthlyByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.quantity),
-    getObjetivosGerencia(year),
-    getDiasHabiles(year),
-  ]);
+  };
+}
+
+/** Facturación total ($, sin IVA, neta de notas de crédito reales) por mes de un año — mismo criterio que `real.totalPesos` de Gerencia. */
+export async function getFacturacionTotalPesosMensual(year: number): Promise<number[]> {
+  const start = `${year}-01-01`;
+  const companies = await getClientesActivosCompanies();
+  const ignoredMoveIds = new Set(
+    await getIgnoredCreditNoteMoveIds(
+      companies.map((c) => c.id),
+      start
+    )
+  );
+  const byMonth = await monthlyByCategory([], start, `${year + 1}-01-01`, ignoredMoveIds, (l) => l.price_subtotal);
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  return toMonthlyArray(byMonth, months);
+}
+
+/** Prefijo de la caché de este cálculo (el botón "Forzar sincronización" la descarta con `invalidateByPrefix`). */
+export const CACHE_PREFIX_FACTURACION_GERENCIA = 'facturacion-gerencia:';
+const CACHE_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * @param yearParam año a mostrar; por defecto el año en curso. Años pasados o futuros se muestran con los 12 meses.
+ * Se guarda 10 minutos en memoria por año (y por día): leer el año completo de facturas de Odoo tarda ~15 s.
+ */
+export async function getFacturacionGerencia(yearParam?: number): Promise<FacturacionGerenciaResult> {
+  const hoy = getArgentinaTodayIso();
+  const year = yearParam ?? Number(hoy.slice(0, 4));
+  return withTtlCache(`${CACHE_PREFIX_FACTURACION_GERENCIA}v1:${year}:${hoy}`, CACHE_TTL_MS, () => calcularFacturacionGerencia(year));
+}
+
+async function calcularFacturacionGerencia(yearParam: number): Promise<FacturacionGerenciaResult> {
+  const today = getArgentinaTodayIso();
+  const currentYear = Number(today.slice(0, 4));
+  const year = yearParam ?? currentYear;
+  const mesesConDatos = year === currentYear ? Number(today.slice(5, 7)) : 12;
+  const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const start = `${year}-01-01`;
+  const endExclusive = `${year + 1}-01-01`;
+
+  const companies = await getClientesActivosCompanies();
+  const ignoredMoveIdsList = await getIgnoredCreditNoteMoveIds(
+    companies.map((c) => c.id),
+    start
+  );
+  const ignoredMoveIds = new Set(ignoredMoveIdsList);
+
+  // Una sola lectura de las líneas del año y todo lo demás se clasifica en memoria (antes eran ~25 consultas casi iguales: 25–35 s).
+  const [agg, objetivos, diasHabiles] = await Promise.all([agregarLineasDelAnio(start, endExclusive, ignoredMoveIds), getObjetivosGerencia(year), getDiasHabiles(year)]);
+  const {
+    sillones,
+    colchones,
+    blockByMonth,
+    sillonesPesosByMonth,
+    colchonesPesosByMonth,
+    blockPesosByMonth,
+    reventaPesosByMonth,
+    fletePesosByMonth,
+    totalPesosByMonth,
+    recSillones,
+    recColchones,
+    recBlock,
+    recReventa,
+    sillonesAdmByMonth,
+    colchonesAdmByMonth,
+    blockAdmByMonth,
+    reventaAdmByMonth,
+    totalAdmByMonth,
+    fleteOtrosByMonth,
+    sillonesUnidadesAdm,
+    colchonesUnidadesAdm,
+    blockUnidadesAdm,
+    reventaUnidadesAdm,
+  } = agg;
 
   return {
     year,
