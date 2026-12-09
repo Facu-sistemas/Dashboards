@@ -460,6 +460,13 @@ function Inner() {
         <a href="/api/rotacion-gasto-export?tipo=desembolsos" className="rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800">
           Descargar desembolsos (condiciones de pago, facturas, pagos, impuestos, gastos de importación y tipo de cambio)
         </a>
+        <a
+          href={`/api/rotacion-gasto-export?tipo=oc-historico${empresasParam(seleccion)}`}
+          title="Órdenes de compra confirmadas (purchase/done) de todos los proveedores desde el 01/12/2025, una fila por OC, con condición de pago, total sin impuestos e impuestos. Segunda hoja: una fila por línea de OC con los impuestos de la línea. Solo lectura."
+          className="rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800"
+        >
+          Descargar histórico de OC (todos los proveedores, desde 01/12/2025)
+        </a>
         <a href="/api/rotacion-gasto-export?tipo=base-insumos" className="rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800">
           Descargar base de insumos (Materia Prima, con archivados con stock)
         </a>

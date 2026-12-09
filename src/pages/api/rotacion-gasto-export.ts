@@ -7,6 +7,7 @@ import { ApiValidationError, jsonResponse } from '@/lib/api-helpers';
 import { OdooError } from '@/lib/odoo/types';
 import { LOGO_GRIS_PNG_BASE64 } from '@/lib/logos';
 import { getBaseInsumos } from '@/lib/odoo/base-insumos';
+import { getOcHistorico } from '@/lib/odoo/oc-historico';
 
 export const prerender = false;
 
@@ -204,8 +205,18 @@ async function baseInsumosWorkbook(): Promise<ExcelJS.Workbook> {
   return wb;
 }
 
+async function ocHistoricoWorkbook(empresas?: number[]): Promise<ExcelJS.Workbook> {
+  const { ordenes, lineas } = await getOcHistorico(empresas);
+  const wb = new ExcelJS.Workbook();
+  addTableSheet(wb, 'OC histórico', ['Compañía', 'Orden', 'Proveedor', 'Fecha de orden', 'Condición de pago', 'Detalle de la condición', 'Total sin impuestos', 'Impuestos', 'Moneda'], [26, 12, 36, 14, 28, 30, 18, 14, 10],
+    ordenes.map((o) => [o.compania, o.orden, o.proveedor, o.fecha, o.condicionPago, o.detalleCondicion, o.totalSinImpuestos, o.impuestos, o.moneda]), [7, 8]);
+  addTableSheet(wb, 'Líneas de OC', ['Compañía', 'Orden', 'Proveedor', 'Fecha de orden', 'Producto', 'Impuestos de la línea', 'Cantidad', 'Precio unitario', 'Subtotal sin impuestos', 'Impuestos', 'Moneda'], [26, 12, 36, 14, 44, 28, 12, 14, 18, 14, 10],
+    lineas.map((l) => [l.compania, l.orden, l.proveedor, l.fecha, l.producto, l.impuestosLinea, l.cantidad, l.precioUnitario, l.subtotal, l.impuestos, l.moneda]), [7, 8, 9, 10]);
+  return wb;
+}
+
 const querySchema = z.object({
-  tipo: z.enum(['gasto', 'stock', 'oc', 'sin-facturar', 'desembolsos', 'base-insumos']),
+  tipo: z.enum(['gasto', 'stock', 'oc', 'sin-facturar', 'desembolsos', 'base-insumos', 'oc-historico']),
   empresas: z
     .string()
     .optional()
@@ -227,13 +238,14 @@ export const GET: APIRoute = async ({ url, locals }) => {
       : tipo === 'sin-facturar' ? await sinFacturarWorkbook(empresas)
       : tipo === 'desembolsos' ? await desembolsosWorkbook()
       : tipo === 'base-insumos' ? await baseInsumosWorkbook()
+      : tipo === 'oc-historico' ? await ocHistoricoWorkbook(empresas)
       : await stockWorkbook(empresas);
     const buffer = await wb.xlsx.writeBuffer();
     return new Response(buffer, {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="${{ gasto: 'gasto_real_mp', stock: 'stock_fin_de_mes', oc: 'oc_pendientes_mp', 'sin-facturar': 'recepciones_sin_facturar_mp', desembolsos: 'desembolsos_mp', 'base-insumos': 'IN_Base' }[tipo]}.xlsx"`,
+        'Content-Disposition': `attachment; filename="${{ gasto: 'gasto_real_mp', stock: 'stock_fin_de_mes', oc: 'oc_pendientes_mp', 'sin-facturar': 'recepciones_sin_facturar_mp', desembolsos: 'desembolsos_mp', 'base-insumos': 'IN_Base', 'oc-historico': 'oc_historico_12m' }[tipo]}.xlsx"`,
         'Cache-Control': 'no-store',
       },
     });
