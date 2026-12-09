@@ -43,6 +43,8 @@ export interface OcHistoricoLineaRow {
 export interface OcHistoricoResult {
   ordenes: OcHistoricoRow[];
   lineas: OcHistoricoLineaRow[];
+  /** Notas de crédito de proveedor publicadas, aparte para no mezclarlas con las compras (importes positivos, como en Odoo). */
+  notasCredito: OcHistoricoRow[];
 }
 
 type Rel = [number, string] | false;
@@ -106,7 +108,7 @@ const fecha = (o: Pick<Orden, 'date_approve' | 'date_order'>) => (o.date_approve
 export async function getOcHistorico(empresaIds?: number[]): Promise<OcHistoricoResult> {
   const { empresas, seleccion } = await resolverEmpresas(empresaIds);
   const presupuestoIds = empresas.filter((e) => seleccion.includes(e.id) && e.name.trim().toLowerCase() === 'presupuesto').map((e) => e.id);
-  return withTtlCache(`oc-historico:v2:${seleccion.join(',')}:${OC_HISTORICO_DESDE}`, CACHE_TTL_MS, async () => {
+  return withTtlCache(`oc-historico:v3:${seleccion.join(',')}:${OC_HISTORICO_DESDE}`, CACHE_TTL_MS, async () => {
     const ordenes = await searchReadAll<Orden>({
       model: 'purchase.order',
       domain: [
@@ -161,6 +163,12 @@ export async function getOcHistorico(empresaIds?: number[]): Promise<OcHistorico
           order: 'invoice_date asc, id asc',
         })
       : [];
+    const notas = await searchReadAll<Factura & Record<string, unknown>>({
+      model: 'account.move',
+      domain: [['move_type', '=', 'in_refund'], ['state', '=', 'posted'], ['invoice_date', '>=', OC_HISTORICO_DESDE], ['company_id', 'in', seleccion]],
+      fields: ['company_id', 'name', 'partner_id', 'invoice_date', 'invoice_payment_term_id', 'amount_untaxed', 'amount_tax', 'currency_id'],
+      order: 'invoice_date asc, id asc',
+    });
     const facturaIds = facturas.map((f) => f.id);
     const lotesF: number[][] = [];
     for (let i = 0; i < facturaIds.length; i += 200) lotesF.push(facturaIds.slice(i, i + 200));
@@ -174,7 +182,7 @@ export async function getOcHistorico(empresaIds?: number[]): Promise<OcHistorico
         })
       )
     ).flat();
-    const terminosFactura = [...new Set(facturas.flatMap((f) => (f.invoice_payment_term_id ? [f.invoice_payment_term_id[0]] : [])))].filter((id) => !detalle.has(id));
+    const terminosFactura = [...new Set([...facturas, ...notas].flatMap((f) => (f.invoice_payment_term_id ? [f.invoice_payment_term_id[0]] : [])))].filter((id) => !detalle.has(id));
     if (terminosFactura.length) {
       const extra = await searchReadAll<TerminoLinea & Record<string, unknown>>({ model: 'account.payment.term.line', domain: [['payment_id', 'in', terminosFactura]], fields: ['payment_id', 'value', 'value_amount', 'nb_days'], order: 'id asc' });
       for (const t of extra) detalle.set(t.payment_id[0], [...(detalle.get(t.payment_id[0]) ?? []), t]);
@@ -188,7 +196,20 @@ export async function getOcHistorico(empresaIds?: number[]): Promise<OcHistorico
 
     const porId = new Map(ordenes.map((o) => [o.id, o]));
     const porNombre = new Map(ordenes.map((o) => [o.name, o]));
+    const aFila = (f: Factura, origen: string): OcHistoricoRow => ({
+      compania: f.company_id ? f.company_id[1] : '',
+      orden: f.name,
+      proveedor: f.partner_id ? f.partner_id[1] : '',
+      fecha: f.invoice_date || '',
+      condicionPago: f.invoice_payment_term_id ? f.invoice_payment_term_id[1] : '',
+      detalleCondicion: f.invoice_payment_term_id ? detalleTermino(detalle.get(f.invoice_payment_term_id[0]) ?? []) : '',
+      totalSinImpuestos: f.amount_untaxed,
+      impuestos: f.amount_tax,
+      moneda: f.currency_id ? f.currency_id[1] : '',
+      origen,
+    });
     return {
+      notasCredito: notas.map((f) => aFila(f, 'Nota de crédito')),
       ordenes: ordenes.map((o) => ({
         compania: o.company_id ? o.company_id[1] : '',
         orden: o.name,
