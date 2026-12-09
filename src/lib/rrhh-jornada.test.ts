@@ -3,11 +3,22 @@ import { evaluarDia, llegadaTardeCrudaHs, presentismoMadera, presentismoSoiva, s
 
 const min = (m: number) => m / 60;
 
-describe('llegadas tarde (desde las 6:00, al segundo, sin tolerancia)', () => {
+describe('llegadas tarde (desde las 6:00, sin tolerancia, segundos truncados)', () => {
   it('cuenta desde las 6:00 aunque sea 1 minuto', () => {
     expect(llegadaTardeCrudaHs('06:01')).toBeCloseTo(min(1));
     expect(llegadaTardeCrudaHs('06:00')).toBe(0);
     expect(llegadaTardeCrudaHs('05:40')).toBe(0);
+  });
+
+  it('trunca los segundos día por día: 06:00:59 = 0 min, 06:14:59 = 14 min', () => {
+    expect(llegadaTardeCrudaHs('2026-11-18 09:00:59')).toBe(0);
+    expect(llegadaTardeCrudaHs('2026-11-18 09:14:59')).toBeCloseTo(min(14));
+    expect(llegadaTardeCrudaHs('2026-11-18 09:01:00')).toBeCloseTo(min(1));
+  });
+
+  it('la quincena suma minutos enteros: tres días de 4 min 59 s = 12 min', () => {
+    const total = [0, 1, 2].reduce((s) => s + llegadaTardeCrudaHs('2026-11-18 09:04:59'), 0);
+    expect(Math.round(total * 60)).toBe(12);
   });
 
   it('acepta el datetime UTC de Odoo (6:50 argentinas = 09:50 UTC)', () => {

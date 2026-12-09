@@ -7,7 +7,7 @@
 export const JORNADA_FICHADA_HS = 8.3;
 /** Cierre del turno (hora argentina): las horas extra se cuentan desde acá. Venir antes de las 6:00 no suma. */
 export const CIERRE_TURNO = '14:18';
-/** Entrada del turno (hora argentina): las llegadas tarde se cuentan desde acá, al segundo y sin tolerancia (criterio de RRHH, 30/11). */
+/** Entrada del turno (hora argentina): las llegadas tarde se cuentan desde acá, sin tolerancia y con los segundos truncados día por día (RRHH, 30/11 y 07/12). */
 export const ENTRADA_TURNO = '06:00';
 /**
  * Las horas de más se marcan desde 30 min (a las 14:48 ya hay 30 min), ya redondeadas al cuarto de hora: quien sobra 29 min

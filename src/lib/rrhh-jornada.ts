@@ -32,11 +32,15 @@ export interface DiaEvaluado {
   salidaTempranoHs: number;
 }
 
-/** Horas que llegó tarde respecto de las 6:00 (al segundo, sin tolerancia). `entrada`: "HH:MM" o datetime UTC de Odoo. */
+/**
+ * Horas que llegó tarde respecto de las 6:00, sin tolerancia, con los segundos truncados día por día (RRHH, 07/12: 06:00:59 = 0 min,
+ * 06:14:59 = 14 min). La quincena suma esos minutos enteros. `entrada`: "HH:MM" o datetime UTC de Odoo.
+ */
 export function llegadaTardeCrudaHs(entrada: string | null | false): number {
   if (!entrada) return 0;
   const h = horaDelDiaHs(entrada) - horaDelDiaHs(ENTRADA_TURNO);
-  return Number.isFinite(h) && h > 0 ? h : 0;
+  if (!Number.isFinite(h) || h <= 0) return 0;
+  return Math.floor(Math.round(h * 3600) / 60) / 60;
 }
 
 /** Horas que se fue antes del cierre del turno (14:18). Sin salida cerrada: 0 (eso es la novedad "sin salida"). */
