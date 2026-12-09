@@ -8,6 +8,7 @@ import { monthsBetween } from '../../lib/date';
 import type { CncData } from '../../lib/odoo/calidad-cnc';
 import PeriodPicker, { idxsForPeriodo, periodoActual } from '../gerencia/PeriodPicker';
 import CncPanel, { type PuntoMes } from './CncPanel';
+import { Ranking, Reparto, Semaforo, agrupar, colorDe, type ItemSemaforo } from './CncAreas';
 import { IMPORTE_MINIMO, PARAMETROS, type ParametroNota } from './calidad-demo-data';
 
 /** Primer mes con el criterio nuevo de motivo/nota en Odoo. */
@@ -34,9 +35,20 @@ interface ParamEdit {
 const DUENOS = ['Producción', 'Comercial', 'Logística', 'Finanzas'] as const;
 type Dueno = (typeof DUENOS)[number];
 
+/** Dueños marcados en el filtro (vacío = todos). Se recuerda en el navegador entre visitas. */
+const LS_DUENOS = 'cncDuenos';
+function duenosGuardados(): Dueno[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_DUENOS) ?? '[]') as unknown;
+    return Array.isArray(v) ? DUENOS.filter((d) => v.includes(d)) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Sección plegable: el título es el botón que muestra u oculta el contenido. */
-function Acordeon({ titulo, resumen, children }: { titulo: string; resumen?: string; children: ReactNode }) {
-  const [abierto, setAbierto] = useState(false);
+function Acordeon({ titulo, resumen, abiertoInicial = false, children }: { titulo: string; resumen?: string; abiertoInicial?: boolean; children: ReactNode }) {
+  const [abierto, setAbierto] = useState(abiertoInicial);
   return (
     <section className="rounded-lg border border-slate-700">
       <button
@@ -160,7 +172,19 @@ function Body({
 }) {
   // Valor hora: arranca con el precio de venta de "SERVICIO DE REPARACION" en Odoo; se puede pisar para simular. % flete: el de la región de cada cliente; este es el de respaldo.
   const [valorHora, setValorHora] = useState(data.valorHora);
-  const [dueno, setDueno] = useState<'Todos' | Dueno>('Todos');
+  const [duenos, setDuenos] = useState<Dueno[]>(duenosGuardados);
+  const [busqueda, setBusqueda] = useState('');
+  const elegirDuenos = (next: Dueno[]) => {
+    // Con los cuatro marcados es lo mismo que "Todos".
+    const v = next.length === DUENOS.length ? [] : DUENOS.filter((d) => next.includes(d));
+    setDuenos(v);
+    try {
+      localStorage.setItem(LS_DUENOS, JSON.stringify(v));
+    } catch {
+      /* sin almacenamiento: el filtro vale solo para esta visita */
+    }
+  };
+  const alternarDueno = (d: Dueno) => elegirDuenos(duenos.includes(d) ? duenos.filter((x) => x !== d) : [...duenos, d]);
   // Nota elegida en la tabla de parámetros: filtra el detalle de abajo (misma nota, a nivel de cada NC).
   const [notaSel, setNotaSel] = useState<string | null>(null);
   const [fletePct, setFletePct] = useState(5);
@@ -177,7 +201,7 @@ function Body({
       return { ...n, meta, cuenta, recupero, r };
     });
     const sinClasificar = filas.filter((x) => !x.meta).length;
-    const delDueno = (m?: ParametroNota) => dueno === 'Todos' || m?.dueno === dueno;
+    const delDueno = (m?: ParametroNota) => duenos.length === 0 || (!!m && duenos.includes(m.dueno as Dueno));
     const porNotaTodas = PARAMETROS.map((meta) => {
       const f = filas.filter((x) => x.meta === meta);
       const cuentan = f.filter((x) => x.cuenta);
@@ -195,7 +219,7 @@ function Body({
     });
     // El filtro por dueño recorta KPIs, parámetros y detalle; las barras "Por dueño" siguen mostrando a todos.
     const porNota = porNotaTodas.filter((x) => delDueno(x.meta));
-    const filasVis = filas.filter((x) => (dueno === 'Todos' ? true : !!x.meta && delDueno(x.meta)));
+    const filasVis = filas.filter((x) => (duenos.length === 0 ? true : delDueno(x.meta)));
     const total = porNota.reduce((s, x) => s + x.total, 0);
     const porDueno = DUENOS.map((d) => {
       const filasD = porNotaTodas.filter((x) => x.meta.dueno === d && params[x.meta.nota]?.cuenta);
@@ -204,7 +228,7 @@ function Body({
     const incidencias = porNota.reduce((s, x) => s + x.cuentan, 0);
     return {
       filas: filasVis,
-      sinClasificar: dueno === 'Todos' ? sinClasificar : 0,
+      sinClasificar: duenos.length === 0 ? sinClasificar : 0,
       porNota,
       porDueno,
       total,
@@ -213,32 +237,89 @@ function Body({
       brutoCnc: filasVis.filter((x) => x.cuenta).reduce((s, x) => s + x.importe, 0),
       recupero: filasVis.filter((x) => x.cuenta).reduce((s, x) => s + x.recupero, 0),
     };
-  }, [data, params, recuperos, fletePct, valorHora, dueno]);
+  }, [data, params, recuperos, fletePct, valorHora, duenos]);
 
-  // Un punto por mes con datos: total por dueño y % de la facturación, con los mismos parámetros editados.
+  // Series del apilado mensual: un dueño elegido → sus notas; si no, los dueños (los elegidos o todos).
+  const serieApilado = useMemo<string[]>(
+    () =>
+      duenos.length === 1
+        ? PARAMETROS.filter((p) => p.dueno === duenos[0] && params[p.nota]?.cuenta).map((p) => p.nota)
+        : duenos.length
+          ? [...duenos]
+          : [...DUENOS],
+    [duenos, params],
+  );
+
+  // Un punto por mes con datos: pérdida por serie y % de la facturación, con los mismos parámetros editados.
   const historial = useMemo<PuntoMes[]>(() => {
     const info = new Map(PARAMETROS.map((p) => [claveNota(p.nota), p]));
     const porMes = new Map(meses.map((m) => [m.mes, m]));
     return mesesEje().map((mes) => {
       const m = porMes.get(mes);
-      const objetivo = data.objetivos[Number(mes.slice(5))] ?? null;
+      // El objetivo de Odoo es el de la empresa: con un filtro por dueño no corresponde compararlo.
+      const objetivo = duenos.length === 0 ? (data.objetivos[Number(mes.slice(5))] ?? null) : null;
       if (!m) return { mes, pct: null, objetivo, porDueno: null };
-      const porDueno: Record<string, number> = Object.fromEntries(DUENOS.map((d) => [d, 0]));
+      const porSerie: Record<string, number> = Object.fromEntries(serieApilado.map((k) => [k, 0]));
       for (const n of m.notas) {
         const meta = info.get(claveNota(n.nota));
         const p = meta ? params[meta.nota] : undefined;
         if (!meta || !p?.cuenta || n.importe < IMPORTE_MINIMO) continue;
-        porDueno[meta.dueno] = (porDueno[meta.dueno] ?? 0) + perdida(n.importe, recuperos[n.id] ?? 0, p, (n.fletePct ?? fletePct) / 100, valorHora).total;
+        if (duenos.length > 0 && !duenos.includes(meta.dueno as Dueno)) continue;
+        const clave = duenos.length === 1 ? meta.nota : meta.dueno;
+        porSerie[clave] = (porSerie[clave] ?? 0) + perdida(n.importe, recuperos[n.id] ?? 0, p, (n.fletePct ?? fletePct) / 100, valorHora).total;
       }
-      const total = Object.values(porDueno).reduce((s, x) => s + x, 0);
-      return { mes, pct: m.facturacionNeta > 0 ? total / m.facturacionNeta : null, objetivo, porDueno };
+      const total = Object.values(porSerie).reduce((s, x) => s + x, 0);
+      return { mes, pct: m.facturacionNeta > 0 ? total / m.facturacionNeta : null, objetivo, porDueno: porSerie };
     });
-  }, [meses, params, recuperos, fletePct, valorHora, data.objetivos]);
+  }, [meses, params, recuperos, fletePct, valorHora, data.objetivos, duenos, serieApilado]);
 
-  const detalle = calc.filas.filter((f) => f.cuenta && f.r && (!notaSel || f.meta?.nota === notaSel));
+  const q = busqueda.trim().toLowerCase();
+  const detalle = calc.filas.filter(
+    (f) =>
+      f.cuenta &&
+      f.r &&
+      (!notaSel || f.meta?.nota === notaSel) &&
+      (!q || `${f.nc} ${f.cliente} ${f.meta?.nota ?? f.nota}`.toLowerCase().includes(q)),
+  );
   const totalDetalle = detalle.reduce((s, f) => s + f.r!.total, 0);
 
-  const maxDueno = Math.max(1, ...calc.porDueno.map((d) => d.total));
+  // Torta y rankings: solo NC que cuentan, ya recortadas por el filtro de dueños.
+  const cuentan = calc.filas.filter((f) => f.cuenta && f.r);
+  const reparto = useMemo(() => {
+    const porNota = agrupar(cuentan, (f) => f.meta!.nota, (f) => f.r!.total);
+    const [dim, titulo] =
+      duenos.length !== 1
+        ? (['dueno', duenos.length ? `Reparto entre ${duenos.join(' y ')}` : 'Reparto de la pérdida por dueño'] as const)
+        : porNota.length > 1
+          ? (['nota', `Reparto por tipo de problema · ${duenos[0]}`] as const)
+          : (['cliente', `${duenos[0]} tiene un solo tipo de problema: reparto por cliente`] as const);
+    let grupos = agrupar(cuentan, (f) => (dim === 'dueno' ? f.meta!.dueno : dim === 'nota' ? f.meta!.nota : f.cliente), (f) => f.r!.total);
+    if (grupos.length > 6) {
+      const resto = grupos.slice(5);
+      grupos = [...grupos.slice(0, 5), { name: `Otros ${resto.length}`, total: resto.reduce((s, g) => s + g.total, 0), n: resto.reduce((s, g) => s + g.n, 0) }];
+    }
+    return { titulo, grupos };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calc, duenos]);
+  const rankProblemas = agrupar(cuentan, (f) => f.meta!.nota, (f) => f.r!.total).slice(0, 8);
+  const rankClientes = agrupar(cuentan, (f) => f.cliente, (f) => f.r!.total).slice(0, 8);
+  const duenoDeNota = new Map(PARAMETROS.map((p) => [p.nota, p.dueno]));
+
+  // Semáforo: la empresa se compara con el objetivo de Odoo; los dueños no tienen objetivo propio cargado.
+  const totalEmpresa = calc.porDueno.reduce((s, d) => s + d.total, 0);
+  const cantEmpresa = calc.porDueno.reduce((s, d) => s + d.cant, 0);
+  const realPct = (total: number) => (data.facturacionNeta > 0 ? (total / data.facturacionNeta) * 100 : null);
+  const itemsSemaforo: ItemSemaforo[] = [
+    { nombre: 'Empresa', total: totalEmpresa, cant: cantEmpresa, realPct: realPct(totalEmpresa), objetivoPct: objetivoPeriodo, seleccionado: duenos.length === 0 },
+    ...calc.porDueno.map((d) => ({
+      nombre: d.dueno,
+      total: d.total,
+      cant: d.cant,
+      realPct: realPct(d.total),
+      objetivoPct: null,
+      seleccionado: duenos.includes(d.dueno as Dueno),
+    })),
+  ];
 
   return (
     <div className="space-y-8">
@@ -278,18 +359,31 @@ function Body({
 
       <section className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
         <span>Dueño:</span>
-        {(['Todos', ...DUENOS] as const).map((d) => (
+        <button
+          type="button"
+          aria-pressed={duenos.length === 0}
+          onClick={() => elegirDuenos([])}
+          className={`rounded-full border px-3 py-1 text-sm ${
+            duenos.length === 0 ? 'border-purple-500 bg-purple-500/20 text-slate-100' : 'border-slate-600 text-slate-300 hover:border-slate-400'
+          }`}
+        >
+          Todos
+        </button>
+        {DUENOS.map((d) => (
           <button
             key={d}
             type="button"
-            onClick={() => setDueno(d)}
-            className={`rounded-full border px-3 py-1 text-sm ${
-              dueno === d ? 'border-purple-500 bg-purple-500/20 text-slate-100' : 'border-slate-600 text-slate-300 hover:border-slate-400'
+            aria-pressed={duenos.includes(d)}
+            onClick={() => alternarDueno(d)}
+            className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${
+              duenos.includes(d) ? 'border-purple-500 bg-purple-500/20 text-slate-100' : 'border-slate-600 text-slate-300 hover:border-slate-400'
             }`}
           >
+            <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorDe(d, 0) }} />
             {d}
           </button>
         ))}
+        <span className="text-slate-500">Podés marcar más de uno (ej. Comercial + Logística).</span>
       </section>
 
       {calc.sinClasificar > 0 && (
@@ -311,20 +405,24 @@ function Body({
         <Kpi label="Recupero" tip={T.rec} value={money(calc.recupero)} />
       </section>
 
-      <section>
-        <h3 className="mb-3 text-sm font-semibold text-slate-200">Por dueño</h3>
-        <div className="space-y-2">
-          {calc.porDueno.map((d) => (
-            <div key={d.dueno} className="flex items-center gap-3 text-sm">
-              <div className="w-24 text-slate-300">{d.dueno}</div>
-              <div className="h-4 flex-1 overflow-hidden rounded bg-slate-800">
-                <div className="h-full rounded bg-purple-500" style={{ width: `${(d.total / maxDueno) * 100}%` }} />
-              </div>
-              <div className="w-32 text-right tabular-nums text-slate-100">{money(d.total)}</div>
-              <div className="w-16 text-right text-xs text-slate-500">{d.cant} NC</div>
-            </div>
-          ))}
-        </div>
+      <Semaforo items={itemsSemaforo} onSelect={(n) => elegirDuenos(n === 'Empresa' ? [] : [n as Dueno])} />
+
+      <Reparto titulo={reparto.titulo} grupos={reparto.grupos} />
+
+      <section className="grid gap-8 lg:grid-cols-2">
+        <Ranking
+          titulo="Ranking de problemas"
+          tip="Pérdida ponderada por nota de N/C (Odoo: account.move.x_studio_nota) de las NC que cuentan en CNC, con el filtro de dueños aplicado.
+El color indica el dueño de cada nota."
+          grupos={rankProblemas}
+          color={(g, i) => colorDe(duenoDeNota.get(g.name) ?? '', i)}
+        />
+        <Ranking
+          titulo="Clientes con más pérdida"
+          tip="Pérdida ponderada por cliente (Odoo: account.move.partner_id) de las NC que cuentan en CNC, con el filtro de dueños aplicado."
+          grupos={rankClientes}
+          color={() => colorDe('Comercial', 1)}
+        />
       </section>
 
       <CncPanel
@@ -341,9 +439,87 @@ function Body({
         totalCnc={calc.porDueno.reduce((s, d) => s + d.total, 0)}
         facturacionNeta={data.facturacionNeta}
         historial={historial}
-        objetivoMes={objetivoPeriodo}
-        duenosOrden={DUENOS}
+        objetivoMes={duenos.length === 0 ? objetivoPeriodo : null}
+        duenosOrden={serieApilado}
+        tituloApilado={duenos.length === 1 ? `CNC ponderado mensual por problema · ${duenos[0]} ($)` : 'CNC ponderado mensual por dueño ($)'}
       />
+
+      <Acordeon titulo="Detalle de notas que cuentan en CNC" abiertoInicial resumen={`${detalle.length} NC · ${money(totalDetalle)}`}>
+        {notaSel && (
+          <p className="mb-3 text-xs text-slate-400">
+            Filtrado por nota: <span className="text-slate-100">{notaSel}</span>{' '}
+            <button type="button" className="underline" onClick={() => setNotaSel(null)}>
+              quitar filtro
+            </button>
+          </p>
+        )}
+        <input
+          type="search"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          placeholder="Buscar cliente, Nº de NC o nota"
+          aria-label="Buscar en el detalle"
+          className="mb-3 w-full max-w-sm rounded border border-slate-600 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+        />
+        <div className="overflow-x-auto rounded-lg border border-slate-700">
+          <table className="w-full min-w-[900px] text-sm">
+            <thead className="bg-slate-800 text-xs uppercase text-slate-400">
+              <tr>
+                <Th tip={T.fecha} className="text-left">Fecha</Th>
+                <Th tip={T.nnc} className="text-left">Nº NC</Th>
+                <Th tip={T.cliente} className="text-left">Cliente</Th>
+                <Th tip={T.nota} className="text-left">Nota</Th>
+                <Th tip={T.dueno} className="text-left">Dueño</Th>
+                <Th tip={T.importe} className="text-right">Importe</Th>
+                <Th tip={T.fleteCol} className="text-right">Flete</Th>
+                <Th tip={T.horasCol} className="text-right">Horas $</Th>
+                <Th tip={T.recupero} className="text-right">Recupero</Th>
+                <Th tip={T.perdida} className="text-right">Pérdida</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {detalle.map((f) => (
+                  <tr key={f.id} className="border-t border-slate-800">
+                    <td className="whitespace-nowrap px-3 py-1.5 tabular-nums text-slate-400">{fechaAr(f.fecha)}</td>
+                    <td className="px-3 py-1.5 text-slate-300">{f.nc}</td>
+                    <td className="px-3 py-1.5 text-slate-300">{f.cliente}</td>
+                    <td className="px-3 py-1.5 text-slate-100">{f.meta?.nota ?? f.nota}</td>
+                    <td className="px-3 py-1.5 text-slate-300">
+                      <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: colorDe(f.meta?.dueno ?? '', 0) }} />
+                      {f.meta?.dueno ?? '—'}
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-300">{money(f.importe)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-400">{money(f.r!.flete)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-400">{money(f.r!.horas)}</td>
+                    <td className="px-3 py-1.5 text-right">
+                      <input
+                        type="number"
+                        min={0}
+                        className="w-24 rounded bg-yellow-300 px-1 text-right text-black"
+                        value={f.recupero || ''}
+                        placeholder="0"
+                        onChange={(e) => setRecuperos((prev) => ({ ...prev, [f.id]: Number(e.target.value) || 0 }))}
+                      />
+                    </td>
+                    <td className="px-3 py-1.5 text-right font-medium tabular-nums text-slate-100">{money(f.r!.total)}</td>
+                  </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-slate-600 bg-slate-800/60 font-semibold text-slate-100">
+                <td className="px-3 py-2" colSpan={5}>
+                  Totales
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(detalle.reduce((s, f) => s + f.importe, 0))}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(detalle.reduce((s, f) => s + f.r!.flete, 0))}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(detalle.reduce((s, f) => s + f.r!.horas, 0))}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(detalle.reduce((s, f) => s + f.recupero, 0))}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{money(totalDetalle)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </Acordeon>
 
       <Acordeon titulo="Parámetros y pérdida por nota de N/C" resumen={`${calc.porNota.length} notas · ${money(calc.total)}`}>
         <p className="mb-3 text-xs text-slate-500">
@@ -450,70 +626,6 @@ function Body({
                   La última columna es el total CNC ponderado (pérdida real: % del importe + flete + horas − recupero, solo notas que cuentan).
                   NC bruta, flete y horas son los totales de cada columna.
                 </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Acordeon>
-
-      <Acordeon titulo="Detalle de notas que cuentan en CNC" resumen={`${detalle.length} NC · ${money(totalDetalle)}`}>
-        {notaSel && (
-          <p className="mb-3 text-xs text-slate-400">
-            Filtrado por nota: <span className="text-slate-100">{notaSel}</span>{' '}
-            <button type="button" className="underline" onClick={() => setNotaSel(null)}>
-              quitar filtro
-            </button>
-          </p>
-        )}
-        <div className="overflow-x-auto rounded-lg border border-slate-700">
-          <table className="w-full min-w-[820px] text-sm">
-            <thead className="bg-slate-800 text-xs uppercase text-slate-400">
-              <tr>
-                <Th tip={T.fecha} className="text-left">Fecha</Th>
-                <Th tip={T.nnc} className="text-left">Nº NC</Th>
-                <Th tip={T.cliente} className="text-left">Cliente</Th>
-                <Th tip={T.nota} className="text-left">Nota</Th>
-                <Th tip={T.importe} className="text-right">Importe</Th>
-                <Th tip={T.fleteCol} className="text-right">Flete</Th>
-                <Th tip={T.horasCol} className="text-right">Horas $</Th>
-                <Th tip={T.recupero} className="text-right">Recupero</Th>
-                <Th tip={T.perdida} className="text-right">Pérdida</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {detalle.map((f) => (
-                  <tr key={f.id} className="border-t border-slate-800">
-                    <td className="whitespace-nowrap px-3 py-1.5 tabular-nums text-slate-400">{fechaAr(f.fecha)}</td>
-                    <td className="px-3 py-1.5 text-slate-300">{f.nc}</td>
-                    <td className="px-3 py-1.5 text-slate-300">{f.cliente}</td>
-                    <td className="px-3 py-1.5 text-slate-100">{f.meta?.nota ?? f.nota}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-300">{money(f.importe)}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-400">{money(f.r!.flete)}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-slate-400">{money(f.r!.horas)}</td>
-                    <td className="px-3 py-1.5 text-right">
-                      <input
-                        type="number"
-                        min={0}
-                        className="w-24 rounded bg-yellow-300 px-1 text-right text-black"
-                        value={f.recupero || ''}
-                        placeholder="0"
-                        onChange={(e) => setRecuperos((prev) => ({ ...prev, [f.id]: Number(e.target.value) || 0 }))}
-                      />
-                    </td>
-                    <td className="px-3 py-1.5 text-right font-medium tabular-nums text-slate-100">{money(f.r!.total)}</td>
-                  </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-slate-600 bg-slate-800/60 font-semibold text-slate-100">
-                <td className="px-3 py-2" colSpan={4}>
-                  Totales
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums">{money(detalle.reduce((s, f) => s + f.importe, 0))}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{money(detalle.reduce((s, f) => s + f.r!.flete, 0))}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{money(detalle.reduce((s, f) => s + f.r!.horas, 0))}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{money(detalle.reduce((s, f) => s + f.recupero, 0))}</td>
-                <td className="px-3 py-2 text-right tabular-nums">{money(totalDetalle)}</td>
               </tr>
             </tfoot>
           </table>

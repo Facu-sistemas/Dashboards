@@ -1,5 +1,6 @@
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, Cell, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useChartTheme } from '@/components/shared/useChartTheme';
+import { colorDe } from './CncAreas';
 
 /** Tablero del indicador CNC: dos tablas resumen (estilo planilla) y cuatro gráficos. */
 
@@ -23,6 +24,7 @@ export interface PuntoMes {
   pct: number | null;
   /** Objetivo del mes, en % (0,6 = 0,6%), o null si no está cargado. */
   objetivo: number | null;
+  /** Pérdida del mes por serie del apilado (dueños, o notas si hay un solo dueño elegido). */
   porDueno: Record<string, number> | null;
 }
 
@@ -35,13 +37,6 @@ const MESES_CORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'se
 const mesCorto = (k: string) => {
   const [y, m] = k.split('-').map(Number);
   return `${MESES_CORTO[m! - 1]}-${String(y).slice(2)}`;
-};
-
-const COLOR_DUENO: Record<string, string> = {
-  Producción: '#1e3a8a',
-  Comercial: '#2563eb',
-  Logística: '#93c5fd',
-  Finanzas: '#fdba74',
 };
 
 function Caja({ titulo, children }: { titulo: string; children: React.ReactNode }) {
@@ -61,6 +56,7 @@ export default function CncPanel({
   historial,
   duenosOrden,
   objetivoMes,
+  tituloApilado = 'CNC ponderado mensual por dueño ($)',
 }: {
   notas: FilaNota[];
   duenos: FilaDueno[];
@@ -69,6 +65,7 @@ export default function CncPanel({
   historial: PuntoMes[];
   duenosOrden: readonly string[];
   objetivoMes: number | null;
+  tituloApilado?: string;
 }) {
   const t = useChartTheme();
   const tooltip = {
@@ -175,7 +172,11 @@ export default function CncPanel({
               <XAxis type="number" stroke={t.axis} fontSize={11} tickFormatter={moneyCorto} />
               <YAxis type="category" dataKey="nota" stroke={t.axis} fontSize={10} width={150} interval={0} />
               <Tooltip {...tooltip} formatter={(v) => [money(Number(v)), 'Pérdida']} />
-              <Bar dataKey="total" fill="#1e3a8a" isAnimationActive={false} />
+              <Bar dataKey="total" isAnimationActive={false}>
+                {notas.map((n) => (
+                  <Cell key={n.nota} fill={colorDe(n.dueno, 0)} />
+                ))}
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </Caja>
@@ -187,7 +188,11 @@ export default function CncPanel({
               <XAxis type="number" stroke={t.axis} fontSize={11} tickFormatter={moneyCorto} />
               <YAxis type="category" dataKey="dueno" stroke={t.axis} fontSize={11} width={90} />
               <Tooltip {...tooltip} formatter={(v) => [money(Number(v)), 'Pérdida']} />
-              <Bar dataKey="total" fill="#2563eb" isAnimationActive={false} />
+              <Bar dataKey="total" isAnimationActive={false}>
+                {duenos.map((d, i) => (
+                  <Cell key={d.dueno} fill={colorDe(d.dueno, i)} />
+                ))}
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </Caja>
@@ -200,14 +205,14 @@ export default function CncPanel({
               <YAxis stroke={t.axis} fontSize={11} width={48} tickFormatter={(v) => `${Number(v).toLocaleString('es-AR')}%`} />
               <Tooltip {...tooltip} formatter={(v) => [`${Number(v).toLocaleString('es-AR', { maximumFractionDigits: 3 })}%`, 'CNC % facturación']} />
               <Legend />
-              <Line type="monotone" dataKey="pct" name="CNC % facturación" stroke="#1e3a8a" strokeWidth={2.5} dot isAnimationActive={false} connectNulls={false} />
-              <Line type="monotone" dataKey="objetivo" name="Objetivo" stroke="#dc2626" strokeWidth={2.5} strokeDasharray="6 4" dot={false} isAnimationActive={false} connectNulls />
+              <Line type="monotone" dataKey="pct" name="CNC % facturación" stroke={colorDe('Producción', 0)} strokeWidth={2.5} dot isAnimationActive={false} connectNulls={false} />
+              <Line type="monotone" dataKey="objetivo" name="Objetivo" stroke={t.axisSecondary} strokeWidth={2.5} strokeDasharray="6 4" dot={false} isAnimationActive={false} connectNulls />
             </LineChart>
           </ResponsiveContainer>
           <p className="mt-1 text-center text-xs text-slate-500">El objetivo se carga en Odoo (dashboard Reunión de equipo de gestión, hoja Home/Planta/Calidad (CNC)).</p>
         </Caja>
 
-        <Caja titulo="CNC ponderado mensual por dueño ($)">
+        <Caja titulo={tituloApilado}>
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={barrasMes} margin={{ left: 0, right: 16, top: 8 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
@@ -215,8 +220,8 @@ export default function CncPanel({
               <YAxis stroke={t.axis} fontSize={11} width={56} tickFormatter={moneyCorto} />
               <Tooltip {...tooltip} formatter={(v, name) => [money(Number(v)), String(name)]} />
               <Legend />
-              {duenosOrden.map((d) => (
-                <Bar key={d} dataKey={d} stackId="cnc" fill={COLOR_DUENO[d]} isAnimationActive={false} />
+              {duenosOrden.map((d, i) => (
+                <Bar key={d} dataKey={d} stackId="cnc" fill={colorDe(d, i)} isAnimationActive={false} />
               ))}
             </BarChart>
           </ResponsiveContainer>
