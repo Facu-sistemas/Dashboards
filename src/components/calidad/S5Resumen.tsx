@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useChartTheme } from '@/components/shared/useChartTheme';
-import { fmtFecha, fmtPct, UMBRAL_AMARILLO, UMBRAL_VERDE } from './sgc-calc';
-import { calcAuditoria, ITEMS, nombreMes, NOMBRE_S, semaforo, type NumS, type Seguimiento } from './s5-calc';
-import { Chip, Kpi, PctSem, Section, SEM_TEXT } from './sgc-ui';
+import { fmtFecha, UMBRAL_AMARILLO, UMBRAL_VERDE } from './sgc-calc';
+import { calcAuditoria, fmtPct2 as fmtPct, ITEMS, nombreMes, NOMBRE_S, semaforo, type NumS, type Seguimiento } from './s5-calc';
+import { Chip, Kpi, Section, SEM_TEXT } from './sgc-ui';
+import { PctSem } from './s5-ui';
 
 const S_LIST: NumS[] = [1, 2, 3];
 
@@ -13,7 +14,7 @@ function Delta({ actual, previo }: { actual: number | null | undefined; previo: 
   if (Math.abs(d) < 0.5) return <span className="text-slate-500" title="Igual que el mes anterior (±0,5 pts)">＝ igual</span>;
   return (
     <span className={d > 0 ? 'text-status-green' : 'text-status-red'} title={`Antes ${fmtPct(previo)} → ahora ${fmtPct(actual)}`}>
-      {d > 0 ? '▲' : '▼'} {Math.abs(Math.round(d))} pts
+      {d > 0 ? '▲' : '▼'} {Math.abs(d).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} pts
     </span>
   );
 }
@@ -49,7 +50,7 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
     const v = delMes.map((x) => x.p!.porS[s]).filter((x): x is number => x !== null);
     return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
   };
-  const evolucion = meses.map((m) => ({ mes: nombreMes(m), pct: promedios[m] === null ? null : Math.round(promedios[m]! * 10) / 10 }));
+  const evolucion = meses.map((m) => ({ mes: nombreMes(m), pct: promedios[m] === null ? null : Math.round(promedios[m]! * 100) / 100 }));
   const detalle = areaSel ? filas.find((f) => f.area === areaSel)?.meses[mes] : undefined;
   const tt = { background: theme.tooltipBg, border: `1px solid ${theme.tooltipBorder}`, color: theme.tooltipText, fontSize: 12 };
 
@@ -92,11 +93,11 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
         <div className="lg:col-span-2">
           <Section title={`Cumplimiento por área · ${nombreMes(mes, true)}`} subtitle={`Verde desde ${UMBRAL_VERDE}%, amarillo desde ${UMBRAL_AMARILLO}%. Tocá una barra para ver de dónde sale.`}>
             <ResponsiveContainer width="100%" height={delMes.length * 30 + 40}>
-              <BarChart data={delMes.map((x) => ({ area: x.f.area, pct: Math.round(x.p!.pct! * 10) / 10 }))} layout="vertical" margin={{ left: 8, right: 24 }}>
+              <BarChart data={delMes.map((x) => ({ area: x.f.area, pct: Math.round(x.p!.pct! * 100) / 100 }))} layout="vertical" margin={{ left: 8, right: 24 }}>
                 <CartesianGrid stroke={theme.grid} horizontal={false} />
                 <XAxis type="number" domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
                 <YAxis type="category" dataKey="area" width={190} stroke={theme.axisSecondary} fontSize={11} interval={0} />
-                <Tooltip contentStyle={tt} formatter={(v: number) => [`${v}%`, 'Cumplimiento']} cursor={{ fill: theme.grid }} />
+                <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Cumplimiento']} cursor={{ fill: theme.grid }} />
                 <ReferenceLine x={UMBRAL_AMARILLO} stroke={theme.warn} strokeDasharray="4 4" />
                 <ReferenceLine x={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
                 <Bar dataKey="pct" radius={[0, 4, 4, 0]} onClick={(d) => setAreaSel((d as { area: string }).area)} cursor="pointer">
@@ -133,7 +134,7 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
                 <CartesianGrid stroke={theme.grid} />
                 <XAxis dataKey="mes" stroke={theme.axis} fontSize={11} />
                 <YAxis domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
-                <Tooltip contentStyle={tt} formatter={(v: number) => [`${v}%`, 'Promedio']} />
+                <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Promedio']} />
                 <ReferenceLine y={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
                 <Line type="monotone" dataKey="pct" stroke={theme.primary} strokeWidth={2} dot={{ r: 4 }} connectNulls />
               </LineChart>

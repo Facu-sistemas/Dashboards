@@ -208,3 +208,7 @@ export type { Semaforo };
 export function nuevoIdLocal(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `a${Date.now()}${Math.random().toString(16).slice(2)}`;
 }
+
+/** % con 2 decimales y coma, como en la planilla: 53,50%. */
+export const fmtPct2 = (p: number | null | undefined) =>
+  p == null ? '—' : `${p.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;

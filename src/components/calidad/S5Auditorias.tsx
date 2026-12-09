@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { fmtFecha, fmtPct, hoyIso } from './sgc-calc';
+import { fmtFecha, hoyIso } from './sgc-calc';
 import {
-  AREAS_INTERIOR, calcAuditoria, ESCALA, ITEMS, NOMBRE_S, nuevoIdLocal, SECTORES_EXTERIOR, semaforo,
+  AREAS_INTERIOR, calcAuditoria, ESCALA, fmtPct2 as fmtPct, ITEMS, NOMBRE_S, nuevoIdLocal, SECTORES_EXTERIOR, semaforo,
   type Auditoria, type NumS, type TipoAuditoria,
 } from './s5-calc';
-import { btnCls, btnPrimCls, Campo, Chip, inputCls, Modal, PctSem, Section, useSgcEditable } from './sgc-ui';
+import { btnCls, btnPrimCls, Campo, Chip, inputCls, Modal, Section, useSgcEditable } from './sgc-ui';
+import { PctSem } from './s5-ui';
 
 const vacia = (tipo: TipoAuditoria): Auditoria => ({
   id: nuevoIdLocal(),
