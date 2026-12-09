@@ -208,10 +208,10 @@ async function baseInsumosWorkbook(): Promise<ExcelJS.Workbook> {
 async function ocHistoricoWorkbook(empresas?: number[]): Promise<ExcelJS.Workbook> {
   const { ordenes, lineas } = await getOcHistorico(empresas);
   const wb = new ExcelJS.Workbook();
-  addTableSheet(wb, 'OC histórico', ['Compañía', 'Orden', 'Proveedor', 'Fecha de orden', 'Condición de pago', 'Detalle de la condición', 'Total sin impuestos', 'Impuestos', 'Moneda'], [26, 12, 36, 14, 28, 30, 18, 14, 10],
-    ordenes.map((o) => [o.compania, o.orden, o.proveedor, o.fecha, o.condicionPago, o.detalleCondicion, o.totalSinImpuestos, o.impuestos, o.moneda]), [7, 8]);
-  addTableSheet(wb, 'Líneas de OC', ['Compañía', 'Orden', 'Proveedor', 'Fecha de orden', 'Producto', 'Impuestos de la línea', 'Cantidad', 'Precio unitario', 'Subtotal sin impuestos', 'Impuestos', 'Moneda'], [26, 12, 36, 14, 44, 28, 12, 14, 18, 14, 10],
-    lineas.map((l) => [l.compania, l.orden, l.proveedor, l.fecha, l.producto, l.impuestosLinea, l.cantidad, l.precioUnitario, l.subtotal, l.impuestos, l.moneda]), [7, 8, 9, 10]);
+  addTableSheet(wb, 'OC histórico', ['Compañía', 'Orden', 'Proveedor', 'Fecha de orden', 'Condición de pago', 'Detalle de la condición', 'Total sin impuestos', 'Impuestos', 'Moneda', 'Origen'], [26, 14, 36, 14, 28, 30, 18, 14, 10, 20],
+    ordenes.map((o) => [o.compania, o.orden, o.proveedor, o.fecha, o.condicionPago, o.detalleCondicion, o.totalSinImpuestos, o.impuestos, o.moneda, o.origen]), [7, 8]);
+  addTableSheet(wb, 'Líneas de OC', ['Compañía', 'Orden', 'Proveedor', 'Fecha de orden', 'Producto', 'Impuestos de la línea', 'Cantidad', 'Precio unitario', 'Subtotal sin impuestos', 'Impuestos', 'Moneda', 'Origen'], [26, 14, 36, 14, 44, 28, 12, 14, 18, 14, 10, 20],
+    lineas.map((l) => [l.compania, l.orden, l.proveedor, l.fecha, l.producto, l.impuestosLinea, l.cantidad, l.precioUnitario, l.subtotal, l.impuestos, l.moneda, l.origen]), [7, 8, 9, 10]);
   return wb;
 }
 
