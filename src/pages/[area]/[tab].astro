@@ -62,6 +62,7 @@ import EntregasTab from '@/components/logistica/EntregasTab.astro';
 import CostoDevolucionesTab from '@/components/calidad/CostoDevolucionesTab.astro';
 import QuizBandasTab from '@/components/calidad/QuizBandasTab.astro';
 import SgcTab from '@/components/calidad/SgcTab.astro';
+import S5Tab from '@/components/calidad/S5Tab.astro';
 import CreditoChequesTab from '@/components/mejora-continua/CreditoChequesTab.astro';
 import DistribucionChequesTab from '@/components/mejora-continua/DistribucionChequesTab.astro';
 import PresupuestoMpTab from '@/components/compras/presupuesto-mp/PresupuestoMpTab.astro';
@@ -129,6 +130,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'gestion-calidad' && tabSlug === 'costo-devoluciones' && <CostoDevolucionesTab />}
   {area.slug === 'gestion-calidad' && tabSlug === 'quiz-bandas' && <QuizBandasTab />}
   {area.slug === 'gestion-calidad' && tabSlug === 'sgc-iso' && <SgcTab />}
+  {area.slug === 'gestion-calidad' && tabSlug === 'cinco-s' && <S5Tab />}
   {area.slug === 'planta' && tabSlug === 'calidad-cnc' && <CalidadCncTab />}
   {area.slug === 'test' && tabSlug === 'colchon' && <ColchonTab />}
   {area.slug === 'test' && tabSlug === 'utiles' && <UtilesTab />}

@@ -1,0 +1,18 @@
+---
+import S5App from './S5App';
+import { puedeEditarSgc } from '@/lib/calidad-sgc-permisos';
+
+const editable = puedeEditarSgc(Astro.locals.usuario);
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">5S · Orden y limpieza</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Se cargan las auditorías (interiores por área y exteriores por sector) y el seguimiento, los gráficos y el semáforo se
+      calculan solos. Reemplaza las planillas de Google.
+    </p>
+  </header>
+
+  <S5App client:only="react" editable={editable} />
+</div>
