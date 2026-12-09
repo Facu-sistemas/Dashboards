@@ -27,9 +27,10 @@ const TENDENCIA: Record<Tendencia, { label: string; sem: 'verde' | 'rojo' | 'gri
 
 function fmtDelta(d: number | null, unidad = ' pts'): string {
   if (d === null) return '—';
-  const r = Math.round(d * 10) / 10;
-  if (Math.abs(r) < 0.05) return `0${unidad}`;
-  return `${r > 0 ? '+' : '−'}${Math.abs(r).toLocaleString('es-AR', { maximumFractionDigits: 1 })}${unidad}`;
+  const dec = unidad === ' pts' ? 2 : 1;
+  const r = Math.round(d * 10 ** dec) / 10 ** dec;
+  if (Math.abs(r) < 0.05 / 10 ** (dec - 1)) return `0${unidad}`;
+  return `${r > 0 ? '+' : '−'}${Math.abs(r).toLocaleString('es-AR', { minimumFractionDigits: dec === 2 ? 2 : 0, maximumFractionDigits: dec })}${unidad}`;
 }
 function Delta({ d, invertir = false, unidad }: { d: number | null; invertir?: boolean; unidad?: string }) {
   const bueno = d === null || Math.abs(d) < 0.05 ? null : invertir ? d < 0 : d > 0;

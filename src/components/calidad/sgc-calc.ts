@@ -122,7 +122,9 @@ export function fmtFecha(iso: string | null): string {
   const [y, m, d] = iso.split('-');
   return `${d}/${m}/${y!.slice(2)}`;
 }
-export const fmtPct = (p: number | null) => (p === null ? '—' : `${Math.round(p)}%`);
+/** % con 2 decimales y coma: 53,50%. */
+export const fmtPct = (p: number | null) =>
+  p === null ? '—' : `${p.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 
 // ---------- acciones ----------
 

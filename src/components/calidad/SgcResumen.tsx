@@ -169,7 +169,7 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
                   <CartesianGrid stroke={theme.grid} strokeDasharray="3 3" />
                   <XAxis dataKey="mes" tick={{ fill: theme.axis, fontSize: 11 }} />
                   <YAxis domain={[0, 100]} tick={{ fill: theme.axis, fontSize: 11 }} unit="%" />
-                  <Tooltip {...tooltip} formatter={(v: number) => `${v.toFixed(1)}%`} />
+                  <Tooltip {...tooltip} formatter={(v: number) => fmtPct(v)} />
                   <ReferenceLine y={UMBRAL_VERDE} stroke="rgb(var(--status-green))" strokeDasharray="4 4" />
                   <Line type="monotone" dataKey="General" stroke="rgb(var(--brand-500))" strokeWidth={2} dot connectNulls />
                   <Line type="monotone" dataKey="Colchones" stroke="rgb(var(--accent-amber))" strokeWidth={2} dot connectNulls />

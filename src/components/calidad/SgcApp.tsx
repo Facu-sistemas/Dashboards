@@ -124,7 +124,7 @@ function SgcInner() {
     if (s === 'general' || s === 'colchones') {
       const m = valor as SgcDatos['general'];
       const total = resumenMatriz(m).total;
-      if (total !== null) v = { ...m, historial: { ...m.historial, [mesActual()]: Math.round(total * 10) / 10 } } as SgcDatos[K];
+      if (total !== null) v = { ...m, historial: { ...m.historial, [mesActual()]: Math.round(total * 100) / 100 } } as SgcDatos[K];
     }
     setDatos((d) => (d ? { ...d, [s]: v } : d));
     guardar(s, v);
