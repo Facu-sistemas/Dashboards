@@ -13,9 +13,8 @@ import FacturacionMixChart from './FacturacionMixChart';
 import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
-import PrecioUnitarioTable from './PrecioUnitarioTable';
+import FacturacionCategoriasTable from './FacturacionCategoriasTable';
 import { EQ_BLO, EQ_COL } from './equivalencias';
-import type { PrecioUnitarioVentasResult } from '@/lib/odoo/precio-unitario-ventas';
 
 interface Props {
   dehydratedState?: DehydratedState;
@@ -44,44 +43,6 @@ const tipSinRecargo = (label: string) => `${fuenteDe('facturacion', label) ?? ''
 
 ${NOTA_SIN_RECARGO}`;
 
-type FilaUnidades = { label: string; unidades: number; unidad: string; fisicas?: number; neto: number; tip: string };
-
-/** Unidades facturadas por categoría, mismo criterio que Estado de Resultado (Administración): unidades, ticket promedio y ventas netas de recargo. */
-function UnidadesPorCategoria({ filas }: { filas: FilaUnidades[] }) {
-  const nf = (v: number) => v.toLocaleString('es-AR', { maximumFractionDigits: 1 });
-  return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
-      <h3 className="mb-1 text-sm font-semibold text-slate-200">Unidades facturadas por categoría</h3>
-      <p className="mb-2 text-xs text-slate-500">Ticket promedio = ventas netas (sin recargo) ÷ unidades. Sillones va en unidades equivalentes (UE).</p>
-      <div className="overflow-auto rounded border border-slate-800 bg-slate-950/40">
-        <table className="w-full min-w-[520px] text-xs">
-          <thead className="bg-slate-900">
-            <tr className="text-left text-[10px] uppercase tracking-wide text-slate-500">
-              <th className="px-3 py-2 font-medium">Categoría</th>
-              <th className="px-3 py-2 text-right font-medium">Unidades</th>
-              <th className="px-3 py-2 text-right font-medium">Ticket promedio</th>
-              <th className="px-3 py-2 text-right font-medium">Ventas netas (sin recargo)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filas.map((f) => (
-              <tr key={f.label} className="border-t border-slate-800/60" title={f.tip}>
-                <td className="px-3 py-1.5 text-slate-200">{f.label}</td>
-                <td className="px-3 py-1.5 text-right text-slate-300">
-                  {nf(f.unidades)} <span className="text-slate-500">{f.unidad}</span>
-                  {f.fisicas !== undefined && <span className="ml-1 text-[10px] text-slate-500">({nf(f.fisicas)} físicas)</span>}
-                </td>
-                <td className="px-3 py-1.5 text-right text-slate-300">{f.unidades > 0 ? fullMoney(f.neto / f.unidades) : '—'}</td>
-                <td className="px-3 py-1.5 text-right text-slate-300">{fullMoney(f.neto)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
 function pctOf(real: number, objetivoProrr: number): number | null {
   return objetivoProrr > 0 ? (real / objetivoProrr) * 100 : null;
 }
@@ -92,8 +53,6 @@ function FacturacionPesosInner() {
   const { key, path } = queryPorAnio('facturacion-gerencia', anio);
   const query = useApiQuery<FacturacionGerenciaResult>(key, path);
   const data = query.data;
-  const qPrecios = queryPorAnio('precio-unitario-ventas', anio);
-  const precios = useApiQuery<PrecioUnitarioVentasResult>(qPrecios.key, qPrecios.path);
   const nMeses = data?.mesesConDatos ?? 12;
   const [periodo, setPeriodo] = useState(periodoActual);
   const idxs = useMemo(() => idxsForPeriodo(periodo, nMeses), [periodo, nMeses]);
@@ -127,16 +86,35 @@ function FacturacionPesosInner() {
       ) : (
         (() => {
           const prorr = (m: number[]) => objetivoProrrateado(m, data.diasTranscurridos, data.diasTotal, idxs);
-          const totalPesos = { real: sum(data.real.totalPesosAdm, idxs), obj: prorr(data.objetivo.totalPesos) };
+          // Total «sin flete» = total facturado menos el recargo de flete (es lo que se compara con el objetivo); el «con flete» se muestra aparte.
+          const totalSinFleteSerie = data.real.totalPesosAdm.map((v, i) => v - (data.real.recargoFacturadoPesos[i] ?? 0));
+          const totalPesos = { real: sum(totalSinFleteSerie, idxs), obj: prorr(data.objetivo.totalPesos) };
+          const totalConFlete = sum(data.real.totalPesosAdm, idxs);
+          // «Otros» = Scrap, Materia Prima y Servicios: lo que le falta a las cuatro categorías para llegar al total sin flete.
+          const otrosSerie = totalSinFleteSerie.map((v, i) => v - (data.real.sillonesPesosSinRecargo[i] ?? 0) - (data.real.colchonesPesosSinRecargo[i] ?? 0) - (data.real.blockPesosSinRecargo[i] ?? 0) - (data.real.reventaPesosSinRecargo[i] ?? 0));
           const categorias = [
             { label: 'Sillones $', real: sum(data.real.sillonesPesosSinRecargo, idxs), mensual: data.objetivo.sillonesPesos, anual: data.objetivoTotalAnual.sillonesPesos, serie: data.real.sillonesPesosSinRecargo },
             { label: 'Colchones $', real: sum(data.real.colchonesPesosSinRecargo, idxs), mensual: data.objetivo.colchonesPesos, anual: data.objetivoTotalAnual.colchonesPesos, serie: data.real.colchonesPesosSinRecargo },
             { label: 'Block $', real: sum(data.real.blockPesosSinRecargo, idxs), mensual: data.objetivo.blockPesos, anual: data.objetivoTotalAnual.blockPesos, serie: data.real.blockPesosSinRecargo },
             { label: 'Reventa $', real: sum(data.real.reventaPesosSinRecargo, idxs), mensual: data.objetivo.reventaPesos, anual: data.objetivoTotalAnual.reventaPesos, serie: data.real.reventaPesosSinRecargo },
           ].map((c) => ({ ...c, obj: prorr(c.mensual) }));
+          // Ticket promedio por categoría: ventas netas (con descuento, sin flete) ÷ unidades; con el flete incluido va en chiquito.
+          const ticketDeCategoria = (clave: 'sillones' | 'colchones' | 'block' | 'reventa', unidad: string): string => {
+            const c = data.real.categoriasAdm[clave];
+            const u = sum(c.unidades, idxs);
+            if (u <= 0) return '';
+            return `Ticket promedio ${fullMoney(sum(c.neto, idxs) / u)} por ${unidad} (con descuento, sin flete) · con el flete incluido: ${fullMoney(sum(c.facturado, idxs) / u)}`;
+          };
+          const notaTicket: Record<string, string> = {
+            'Sillones $': ticketDeCategoria('sillones', 'UE'),
+            'Colchones $': ticketDeCategoria('colchones', 'u.'),
+            'Block $': ticketDeCategoria('block', 'kg'),
+            'Reventa $': ticketDeCategoria('reventa', 'u.'),
+          };
           // Ticket promedio: mismo cálculo que el del Tablero central (COM-03): $ facturados ÷ unidades equivalentes facturadas.
           const unidadesEq = sum(data.real.sillonesUE, idxs) + sum(data.real.colchonesCant, idxs) / EQ_COL + sum(data.real.block, idxs) / EQ_BLO;
           const ticketPromedio = unidadesEq > 0 ? totalPesos.real / unidadesEq : 0;
+          const ticketConFlete = unidadesEq > 0 ? totalConFlete / unidadesEq : 0;
 
           return (
             <>
@@ -144,7 +122,7 @@ function FacturacionPesosInner() {
                 <VentasGerenciaKpiCard
                   label="Total facturado $"
                   tip={fuenteDe('facturacion', 'Total facturado $')}
-                  nota="Incluye el recargo de flete (Sillones + Colchones + Block + Reventa + Flete + otros)."
+                  nota="Sin el recargo de flete: Sillones + Colchones + Block + Reventa + otros (Scrap, Materia Prima y Servicios). El total con el flete incluido está en la tarjeta de al lado."
                   real={totalPesos.real}
                   objetivoProrrateado={totalPesos.obj}
                   format="currency"
@@ -152,20 +130,29 @@ function FacturacionPesosInner() {
                   consensuado={consensuadoDelPeriodo(periodo, data.objetivo.totalPesos, data.objetivoTotalAnual.totalPesos)}
                 />
                 <VentasGerenciaKpiCard
+                  label="Total con flete incluido $"
+                  tip="Total facturado sin IVA, neto de notas de crédito, con el recargo de flete que va dentro del precio. Es el total sin flete más el Flete (recargo). Es el «Facturación total» del Estado de Resultado de Administración."
+                  real={totalConFlete}
+                  objetivoProrrateado={0}
+                  format="currency"
+                  sinObjetivo
+                  nota={`Total sin flete ${fullMoney(totalPesos.real)} + flete ${fullMoney(sum(data.real.recargoFacturadoPesos, idxs))}`}
+                />
+                <VentasGerenciaKpiCard
                   label="Ticket promedio $"
-                  tip={`Facturado ÷ unidades equivalentes facturadas, del período elegido: $ facturados sin IVA (neto de notas de crédito) ÷ (sillones en UE + colchones ÷ ${EQ_COL} + block en kg ÷ ${EQ_BLO}). Es el mismo número que el indicador «Ticket promedio» (COM-03) del Tablero central. Abajo, en «Precio unitario promedio de lo vendido», se ve el precio por unidad de cada categoría.`}
+                  tip={`Total facturado sin flete ÷ unidades equivalentes facturadas, del período elegido: $ facturados sin IVA (neto de notas de crédito y sin el recargo de flete) ÷ (sillones en UE + colchones ÷ ${EQ_COL} + block en kg ÷ ${EQ_BLO}). Se calcula sin el recargo de flete; con el flete incluido se ve en chiquito. Abajo, en «Unidades y precios por categoría», se ve el precio por unidad de cada categoría.`}
                   real={ticketPromedio}
                   objetivoProrrateado={0}
                   format="currency"
                   sinObjetivo
-                  nota={`${fullMoney(totalPesos.real)} ÷ ${unidadesEq.toLocaleString('es-AR', { maximumFractionDigits: 1 })} u. equivalentes`}
+                  nota={`${fullMoney(totalPesos.real)} ÷ ${unidadesEq.toLocaleString('es-AR', { maximumFractionDigits: 1 })} u. equivalentes · con el flete incluido: ${fullMoney(ticketConFlete)}`}
                 />
                 {categorias.map((c) => (
-                  <VentasGerenciaKpiCard key={c.label} label={c.label} tip={tipSinRecargo(c.label)} real={c.real} objetivoProrrateado={c.obj} format="currency" sinObjetivo={c.obj <= 0} consensuado={consensuadoDelPeriodo(periodo, c.mensual, c.anual)} />
+                  <VentasGerenciaKpiCard key={c.label} label={c.label} tip={tipSinRecargo(c.label)} nota={notaTicket[c.label] || undefined} real={c.real} objetivoProrrateado={c.obj} format="currency" sinObjetivo={c.obj <= 0} consensuado={consensuadoDelPeriodo(periodo, c.mensual, c.anual)} />
                 ))}
                 <VentasGerenciaKpiCard
                   label="Flete (recargo) $"
-                  tip="Flete = recargo por región del cliente, que Odoo incluye dentro del precio de cada producto. Es la suma, por línea de factura vinculada a su pedido, de (precio con recargo − precio con descuento) × cantidad facturada, en Sillones, Colchones, Block y Reventa; las notas de crédito restan. Odoo: account.move.line con sale.order.line (surcharge_price_unit y price_unit_discount). Es lo que se resta de las categorías. Antes se facturaba aparte como «FLETE CLIENTES» (último movimiento en octubre)."
+                  tip="Flete = recargo por región del cliente, que Odoo incluye dentro del precio de cada producto. Criterio de Administración: por línea de factura, recargo = facturado − facturado ÷ (1 + % de la región del cliente), en Sillones (con accesorios), Colchones y Reventa; Block y las bonificaciones no llevan recargo; las notas de crédito restan. Suma además el flete que se facture como producto aparte (FLETE CLIENTES / NC FLETE). Es lo que se resta de las categorías para llegar al total sin flete."
                   real={sum(data.real.recargoFacturadoPesos, idxs)}
                   objetivoProrrateado={0}
                   format="currency"
@@ -185,30 +172,12 @@ function FacturacionPesosInner() {
                 nota="Facturación en $ (sin IVA, neta de notas de crédito) · Barra hasta 180% · línea = 100%."
               />
 
-              <UnidadesPorCategoria
-                filas={(() => {
-                  const u = data.real.unidadesAdm;
-                  return [
-                    { label: 'Sillones (Living)', unidades: sum(u.sillonesUE, idxs), unidad: 'UE', fisicas: sum(u.sillonesFisicas, idxs), neto: categorias[0]!.real, tip: 'Unidades equivalentes (UE): cada sillón pesa según su modelo (campo «equivalente de producción» del producto). Incluye accesorios y bonificaciones. Entre paréntesis, la cantidad física facturada (accesorios y bonificaciones incluidos).' },
-                    { label: 'Colchones', unidades: sum(u.colchones, idxs), unidad: 'u.', neto: categorias[1]!.real, tip: 'Colchones facturados (cantidad de las líneas de factura), restando las bonificaciones y notas de crédito.' },
-                    { label: 'Block', unidades: sum(u.block, idxs), unidad: 'kg', neto: categorias[2]!.real, tip: 'Kilos de block de espuma facturados (cantidad de las líneas de factura).' },
-                    { label: 'Reventa', unidades: sum(u.reventa, idxs), unidad: 'u.', neto: categorias[3]!.real, tip: 'Unidades de reventa facturadas (almohadas, mesas, sillones de reventa).' },
-                  ];
-                })()}
-              />
-
-              {precios.data ? (
-                <PrecioUnitarioTable data={precios.data} idxs={idxs} />
-              ) : precios.isError ? (
-                <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudo cargar el precio unitario: {(precios.error as Error).message}</p>
-              ) : (
-                <div className="h-40 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
-              )}
+              <FacturacionCategoriasTable data={data} idxs={idxs} />
 
               <div className="flex flex-col gap-4">
-                <EvolutivoSemaforo title="Total facturado ($)" tip={fuenteDe('facturacion', 'Total facturado ($)')} year={data.year} real={data.real.totalPesosAdm} objetivo={data.objetivo.totalPesos} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
+                <EvolutivoSemaforo title="Total facturado sin flete ($)" tip={fuenteDe('facturacion', 'Total facturado ($)')} year={data.year} real={totalSinFleteSerie} objetivo={data.objetivo.totalPesos} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <FacturacionMixChart nMeses={nMeses} sillones={data.real.sillonesPesos} colchones={data.real.colchonesPesos} block={data.real.blockPesos} reventa={data.real.reventaPesos} />
+                  <FacturacionMixChart nMeses={nMeses} sillones={data.real.sillonesPesosSinRecargo} colchones={data.real.colchonesPesosSinRecargo} block={data.real.blockPesosSinRecargo} reventa={data.real.reventaPesosSinRecargo} otros={otrosSerie} />
                   <FacturacionMontoChart title="Flete / recargo ($)" real={data.real.recargoFacturadoPesos} nMeses={nMeses} />
                 </div>
                 {categorias.map((c) =>

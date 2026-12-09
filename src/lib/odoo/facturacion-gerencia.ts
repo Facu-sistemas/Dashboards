@@ -69,6 +69,36 @@ const POSTED_CUSTOMER_INVOICE_OR_REFUND: OdooDomain = [
   ['parent_state', '=', 'posted'],
 ];
 
+export type CategoriaPesos = 'sillones' | 'colchones' | 'block' | 'reventa';
+/** Acumulados mensuales (índice 0-11) de una categoría con el criterio de Administración, todos desde las MISMAS líneas de factura. */
+export interface CategoriaAdm {
+  /** Sillones en unidades equivalentes (UE); el resto, cantidad facturada. */
+  unidades: number[];
+  /** Facturado sin IVA (con el recargo de flete adentro). */
+  facturado: number[];
+  /** Facturado menos el recargo de flete. */
+  neto: number[];
+  /** Σ precio de lista × cantidad de los renglones facturados que tienen pedido (Sillones y Colchones), y las unidades de esos mismos renglones. */
+  listaImporte: number[];
+  listaUnidades: number[];
+}
+/** Una fila del detalle por cliente (un cliente en un mes) de una categoría. */
+export interface DetalleClienteFila {
+  mes: number;
+  clienteId: number;
+  cliente: string;
+  region: string | null;
+  unidades: number;
+  facturado: number;
+  neto: number;
+  listaImporte: number;
+  listaUnidades: number;
+}
+export interface FacturacionPesosDetalle {
+  year: number;
+  categorias: Record<CategoriaPesos, DetalleClienteFila[]>;
+}
+
 export interface FacturacionGerenciaResult {
   year: number;
   /** 12 "YYYY-MM" keys, Ene..Dic of `year`. */
@@ -98,6 +128,8 @@ export interface FacturacionGerenciaResult {
     reventaPesosSinRecargo: number[];
     /** Unidades facturadas con el criterio de Administración (suma accesorios, resta bonificaciones, todas las N/C restan). Sillones en unidades equivalentes (UE). */
     unidadesAdm: { sillonesUE: number[]; sillonesFisicas: number[]; colchones: number[]; block: number[]; reventa: number[] };
+    /** Por categoría, con el criterio de Administración (alimenta la tabla de unidades y precios de la pestaña Facturación ($)). */
+    categoriasAdm: Record<CategoriaPesos, CategoriaAdm>;
     /** Total facturado con el criterio de Administración: categorías + Scrap/Materia Prima/Servicio (sin cheques rechazados ni intereses), todas las N/C restan. */
     totalPesosAdm: number[];
     /** Recargo de flete incluido en lo facturado (cuatro categorías + flete de «otros»), por mes. */
@@ -160,6 +192,7 @@ type LineaAnio = {
   move_id: [number, string];
   partner_id: [number, string] | false;
   product_id: [number, string] | false;
+  sale_line_ids: number[];
 };
 type MesMapa = Map<string, number>;
 const suma = (m: MesMapa, mes: string, v: number) => m.set(mes, (m.get(mes) ?? 0) + v);
@@ -175,7 +208,7 @@ async function agregarLineasDelAnio(start: string, endExclusive: string, ignored
     model: 'account.move.line',
     // Solo líneas con producto: las de impuestos y cuentas por cobrar (casi la mitad de las filas) no suman a ningún acumulado.
     domain: [...POSTED_CUSTOMER_INVOICE_OR_REFUND, ['product_id', '!=', false], ['invoice_date', '>=', start], ['invoice_date', '<', endExclusive]],
-    fields: ['invoice_date', 'quantity', 'price_subtotal', 'move_type', 'move_id', 'partner_id', 'product_id'],
+    fields: ['invoice_date', 'quantity', 'price_subtotal', 'move_type', 'move_id', 'partner_id', 'product_id', 'sale_line_ids'],
   });
 
   const productIds = [...new Set(lineas.flatMap((l) => (l.product_id ? [l.product_id[0]] : [])))];
@@ -212,6 +245,44 @@ async function agregarLineasDelAnio(start: string, endExclusive: string, ignored
   const ueByTemplate = await getEquivalenteByTemplate(
     [...new Set([...productos.values()].filter((p) => p.categ_id && (sillonIds.has(p.categ_id[0]) || SILLONES_PESOS_EXTRA_IDS.includes(p.categ_id[0]) || bajo(p.categ_id[0], COLCHONES_CATEG_ID))).map((p) => p.product_tmpl_id[0]))]
   );
+
+  // Precio de lista (price_unit de la línea del pedido) de los renglones facturados de Sillones y Colchones que tienen UN pedido.
+  const enSillonesAdm = (cat: number) => sillonIds.has(cat) || SILLONES_PESOS_EXTRA_IDS.includes(cat);
+  const saleLineIds = [
+    ...new Set(
+      lineas.flatMap((l) => {
+        const pr = l.product_id ? productos.get(l.product_id[0]) : undefined;
+        const cat = pr?.categ_id ? pr.categ_id[0] : -1;
+        const aplica = pr && l.sale_line_ids.length === 1 && ((enSillonesAdm(cat) && (ueByTemplate.get(pr.product_tmpl_id[0]) ?? 0) > 0) || bajo(cat, COLCHONES_CATEG_ID));
+        return aplica ? [l.sale_line_ids[0]!] : [];
+      })
+    ),
+  ];
+  const precioLista = new Map<number, number>();
+  for (let i = 0; i < saleLineIds.length; i += CHUNK) {
+    const rows = await searchReadAll<{ id: number; price_unit: number }>({ model: 'sale.order.line', domain: [['id', 'in', saleLineIds.slice(i, i + CHUNK)]], fields: ['price_unit'] });
+    for (const r of rows) precioLista.set(r.id, r.price_unit);
+  }
+  const vacio = (): CategoriaAdm => ({ unidades: Array(12).fill(0), facturado: Array(12).fill(0), neto: Array(12).fill(0), listaImporte: Array(12).fill(0), listaUnidades: Array(12).fill(0) });
+  const categoriasAdm: Record<CategoriaPesos, CategoriaAdm> = { sillones: vacio(), colchones: vacio(), block: vacio(), reventa: vacio() };
+  const detalle = new Map<string, DetalleClienteFila & { cat: CategoriaPesos }>();
+  const acumular = (cat: CategoriaPesos, mi: number, l: LineaAnio, v: { unidades: number; facturado: number; neto: number; listaImporte: number; listaUnidades: number }) => {
+    const c = categoriasAdm[cat];
+    c.unidades[mi]! += v.unidades;
+    c.facturado[mi]! += v.facturado;
+    c.neto[mi]! += v.neto;
+    c.listaImporte[mi]! += v.listaImporte;
+    c.listaUnidades[mi]! += v.listaUnidades;
+    const pid = l.partner_id ? l.partner_id[0] : 0;
+    const clave = `${cat}|${mi}|${pid}`;
+    const fila = detalle.get(clave) ?? { cat, mes: mi, clienteId: pid, cliente: l.partner_id ? l.partner_id[1] : 'Sin cliente', region: l.partner_id ? (regiones.get(l.partner_id[0]) ?? null) : null, unidades: 0, facturado: 0, neto: 0, listaImporte: 0, listaUnidades: 0 };
+    fila.unidades += v.unidades;
+    fila.facturado += v.facturado;
+    fila.neto += v.neto;
+    fila.listaImporte += v.listaImporte;
+    fila.listaUnidades += v.listaUnidades;
+    detalle.set(clave, fila);
+  };
 
   const sillones = { cant: new Map() as MesMapa, ue: new Map() as MesMapa };
   const colchones = { cant: new Map() as MesMapa, ue: new Map() as MesMapa };
@@ -294,6 +365,22 @@ async function agregarLineasDelAnio(start: string, endExclusive: string, ignored
       suma(reventaAdmByMonth, mes, signoAdm * l.price_subtotal);
       suma(reventaUnidadesAdm, mes, signoAdm * l.quantity);
     }
+    {
+      const mi = Number(mes.slice(5, 7)) - 1;
+      const recAplica = (sillonIds.has(cat) || cat === 4 || esColchon || esReventa) ? recargo : 0;
+      const fact = signoAdm * l.price_subtotal;
+      const neto = fact - signoAdm * recAplica;
+      const pl = l.sale_line_ids.length === 1 ? precioLista.get(l.sale_line_ids[0]!) : undefined;
+      const sillon = enSillonesAdm(cat);
+      const colch = esColchon || cat === COLCHONES_BONIFICACION_ID;
+      const conLista = pl !== undefined && ((sillon && factor > 0) || esColchon);
+      const u = sillon ? l.quantity * factor : l.quantity;
+      const base = { unidades: signoAdm * u, facturado: fact, neto, listaImporte: conLista ? signoAdm * pl! * l.quantity : 0, listaUnidades: conLista ? signoAdm * u : 0 };
+      if (sillon) acumular('sillones', mi, l, base);
+      if (colch) acumular('colchones', mi, l, base);
+      if (esBlock) acumular('block', mi, l, base);
+      if (esReventa) acumular('reventa', mi, l, base);
+    }
     const padre = nombrePadre(cat);
     const enTotalAdm = (padre !== undefined && ['Colchones', 'Sillon', 'Reventa', 'Materia Prima'].includes(padre)) || [45, 46, BLOCK_CATEG_ID, 13, 24].includes(cat);
     if (enTotalAdm && !['CHEQUES RECHAZADOS', 'INTERESES A CLIENTES'].includes(prod.name)) suma(totalAdmByMonth, mes, signoAdm * l.price_subtotal);
@@ -301,6 +388,8 @@ async function agregarLineasDelAnio(start: string, endExclusive: string, ignored
   }
 
   return {
+    categoriasAdm,
+    detalle: [...detalle.values()],
     sillones,
     colchones,
     blockByMonth,
@@ -356,25 +445,41 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
   return withTtlCache(`${CACHE_PREFIX_FACTURACION_GERENCIA}v1:${year}:${hoy}`, CACHE_TTL_MS, () => calcularFacturacionGerencia(year));
 }
 
+/** Lectura + clasificación de las facturas del año (cara: ~15 s en Odoo). Cacheada: la usan el resumen y el detalle por cliente. */
+function agregacionDelAnio(year: number) {
+  const hoy = getArgentinaTodayIso();
+  return withTtlCache(`${CACHE_PREFIX_FACTURACION_GERENCIA}agg:v1:${year}:${hoy}`, CACHE_TTL_MS, async () => {
+    const companies = await getClientesActivosCompanies();
+    const ignoredMoveIds = new Set(
+      await getIgnoredCreditNoteMoveIds(
+        companies.map((c) => c.id),
+        `${year}-01-01`
+      )
+    );
+    return agregarLineasDelAnio(`${year}-01-01`, `${year + 1}-01-01`, ignoredMoveIds);
+  });
+}
+
+/** Detalle por cliente de cada categoría (misma base que `real.categoriasAdm`: las filas suman exactamente el total de la categoría). */
+export async function getFacturacionPesosDetalle(yearParam?: number): Promise<FacturacionPesosDetalle> {
+  const year = yearParam ?? Number(getArgentinaTodayIso().slice(0, 4));
+  const agg = await agregacionDelAnio(year);
+  const categorias: Record<CategoriaPesos, DetalleClienteFila[]> = { sillones: [], colchones: [], block: [], reventa: [] };
+  for (const { cat, ...fila } of agg.detalle) categorias[cat].push(fila);
+  return { year, categorias };
+}
+
 async function calcularFacturacionGerencia(yearParam: number): Promise<FacturacionGerenciaResult> {
   const today = getArgentinaTodayIso();
   const currentYear = Number(today.slice(0, 4));
   const year = yearParam ?? currentYear;
   const mesesConDatos = year === currentYear ? Number(today.slice(5, 7)) : 12;
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
-  const start = `${year}-01-01`;
-  const endExclusive = `${year + 1}-01-01`;
-
-  const companies = await getClientesActivosCompanies();
-  const ignoredMoveIdsList = await getIgnoredCreditNoteMoveIds(
-    companies.map((c) => c.id),
-    start
-  );
-  const ignoredMoveIds = new Set(ignoredMoveIdsList);
 
   // Una sola lectura de las líneas del año y todo lo demás se clasifica en memoria (antes eran ~25 consultas casi iguales: 25–35 s).
-  const [agg, objetivos, diasHabiles] = await Promise.all([agregarLineasDelAnio(start, endExclusive, ignoredMoveIds), getObjetivosGerencia(year), getDiasHabiles(year)]);
+  const [agg, objetivos, diasHabiles] = await Promise.all([agregacionDelAnio(year), getObjetivosGerencia(year), getDiasHabiles(year)]);
   const {
+    categoriasAdm,
     sillones,
     colchones,
     blockByMonth,
@@ -429,6 +534,7 @@ async function calcularFacturacionGerencia(yearParam: number): Promise<Facturaci
         block: toMonthlyArray(blockUnidadesAdm, months),
         reventa: toMonthlyArray(reventaUnidadesAdm, months),
       },
+      categoriasAdm,
       totalPesosAdm: toMonthlyArray(totalAdmByMonth, months),
       recargoFacturadoPesos: months.map((m) => (recSillones.get(m) ?? 0) + (recColchones.get(m) ?? 0) + (recBlock.get(m) ?? 0) + (recReventa.get(m) ?? 0) + (fleteOtrosByMonth.get(m) ?? 0)),
     },

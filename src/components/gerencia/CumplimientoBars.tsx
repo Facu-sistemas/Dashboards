@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import Tip from '@/components/shared/Tip';
 import { formatValue } from './format';
 import { TIP_CUMPLIMIENTO } from './fuentes';
@@ -22,6 +23,8 @@ interface Props {
 }
 
 const MAX_PCT = 180;
+const fullMoney = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
+const fullNumber = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 
 function colorFor(pct: number | null): string {
   if (pct === null) return 'bg-slate-700';
@@ -44,6 +47,9 @@ function textColorFor(pct: number | null): string {
  * prorrateado a días hábiles (real / objetivo_prorrateado × 100).
  */
 export default function CumplimientoBars({ rows, nota }: Props) {
+  // Click en los montos: alterna entre el formato corto ($634,4M) y el número completo ($634.444.573).
+  const [completo, setCompleto] = useState(false);
+  const monto = (v: number, format: 'currency' | 'number') => (completo ? (format === 'currency' ? fullMoney.format(v) : fullNumber.format(v)) : formatValue(v, format));
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -52,7 +58,7 @@ export default function CumplimientoBars({ rows, nota }: Props) {
             % cumplimiento proporcional a días hábiles
           </Tip>
         </h3>
-        <span className="text-[10px] text-slate-500">real / (objetivo x dt/dm)</span>
+        <span className="text-[10px] text-slate-500">real / (objetivo x dt/dm) · click en los montos para ver el número completo</span>
       </div>
 
       <div className="flex flex-col gap-2.5">
@@ -77,9 +83,15 @@ export default function CumplimientoBars({ rows, nota }: Props) {
                 <div className="absolute top-1/2 h-4 w-px -translate-y-1/2 bg-slate-500/60" style={{ left: `${markerLeft}%` }} />
               </div>
               <div className={`w-12 shrink-0 text-right text-xs font-bold ${textColorFor(row.pct)}`}>{row.pct === null ? '—' : `${row.pct.toFixed(0)}%`}</div>
-              <div className="hidden w-32 shrink-0 text-right text-[10px] text-slate-500 sm:block">
-                {formatValue(row.real, row.format ?? 'number')} / {row.sinObjetivo ? 'sin objetivo' : formatValue(row.objetivo, row.format ?? 'number')}
-              </div>
+              <button
+                type="button"
+                onClick={() => setCompleto((c) => !c)}
+                title={completo ? 'Click para ver los montos abreviados' : 'Click para ver el número completo'}
+                className={`hidden shrink-0 cursor-pointer text-right text-xs text-slate-300 hover:text-slate-100 sm:block ${completo ? 'w-64' : 'w-40'}`}
+              >
+                <span className="font-semibold">{monto(row.real, row.format ?? 'number')}</span>
+                <span className="text-slate-500"> / {row.sinObjetivo ? 'sin objetivo' : monto(row.objetivo, row.format ?? 'number')}</span>
+              </button>
             </div>
           );
         })}
