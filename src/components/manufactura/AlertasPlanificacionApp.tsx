@@ -35,7 +35,9 @@ const TIPS_INSUMOS = {
   pronostico: 'El "Pronosticado" de Odoo (virtual_available): stock + entrante − todo lo que sale, incluido lo sin planificar.',
   visible:
     'Lo que ve el reabastecimiento: pronóstico + consumo sin planificar.\nLas reglas de reabastecimiento miran unos días hacia adelante y no llegan a 2100, así que no cuentan ese consumo.',
-  minimo: 'Suma de los mínimos de las reglas de reabastecimiento del producto (stock.warehouse.orderpoint). 0 si no tiene regla.',
+  minimo:
+    'Mínimo de la regla de reabastecimiento (stock.warehouse.orderpoint): el nivel de pronóstico por debajo del cual Odoo sugiere comprar. NO es una cantidad mínima de compra.\nLa compra mínima del proveedor está aparte (ficha del producto > Compra > proveedor). Pasá el mouse por el mínimo para ver la regla.',
+  aComprar: 'Lo que Odoo sugiere comprar para volver al máximo de la regla: máximo − pronóstico. Si el máximo es 1 y el pronóstico −22, sugiere 23.',
   estado: 'Falta: el pronóstico total da negativo.\nBajo el mínimo: queda debajo del mínimo de la regla.\nEn los dos casos, sin el consumo sin planificar estaría bien: por eso el reabastecimiento no lo avisa.',
 };
 
@@ -68,6 +70,7 @@ function Insumos({ filas }: { filas: InsumoEscondido[] }) {
             <Th label="Pronóstico" tip={TIPS_INSUMOS.pronostico} right />
             <Th label="Ve el reabast." tip={TIPS_INSUMOS.visible} right />
             <Th label="Mínimo" tip={TIPS_INSUMOS.minimo} right />
+            <Th label="Sugiere comprar" tip={TIPS_INSUMOS.aComprar} right />
           </tr>
         </thead>
         <tbody>
@@ -95,11 +98,33 @@ function Insumos({ filas }: { filas: InsumoEscondido[] }) {
                 <td className="px-3 py-2 text-right font-semibold tabular-nums text-status-yellow">{num.format(f.sinPlanificar)}</td>
                 <td className={`px-3 py-2 text-right tabular-nums ${f.pronostico < 0 ? 'text-status-red' : 'text-slate-300'}`}>{num.format(f.pronostico)}</td>
                 <td className="px-3 py-2 text-right tabular-nums text-slate-400">{num.format(f.pronosticoVisible)}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-slate-400">{num.format(f.minimo)}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-slate-400" title={f.reglas.map((r) => `${r.nombre}: mín ${num.format(r.minimo)} / máx ${num.format(r.maximo)}, múltiplo ${num.format(r.multiplo)}, disparo ${r.disparo}`).join('\n') || 'Sin regla de reabastecimiento'}>{num.format(f.minimo)}</td>
+                <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-200">{num.format(f.aComprar)}</td>
               </tr>
               {abierto === f.productId && (
                 <tr className="bg-slate-950/40">
-                  <td colSpan={8} className="px-6 py-3">
+                  <td colSpan={9} className="px-6 py-3">
+                    <div className="mb-3 rounded border border-slate-800 p-3 text-xs text-slate-300">
+                      <p className="mb-1 font-semibold text-slate-200">Cómo nace el pronóstico de {f.nombre}</p>
+                      <p className="tabular-nums">
+                        Stock {num.format(f.stock)} + Entrante {num.format(f.entrante)} − Saliente {num.format(f.saliente)} = <b className={f.pronostico < 0 ? 'text-status-red' : ''}>{num.format(f.pronostico)}</b>
+                      </p>
+                      <p className="tabular-nums text-slate-400">
+                        Saliente {num.format(f.saliente)} = {num.format(f.salientePlanificado)} con fecha real + {num.format(f.sinPlanificar)} de órdenes sin planificar (fecha 2100, abajo).
+                        Sin esas últimas, el reabastecimiento ve {num.format(f.pronosticoVisible)}.
+                      </p>
+                      {f.reglas.length ? (
+                        f.reglas.map((r) => (
+                          <p key={r.nombre} className="mt-1 tabular-nums text-slate-400">
+                            Regla {r.nombre}: mínimo {num.format(r.minimo)}, máximo {num.format(r.maximo)}, múltiplo {num.format(r.multiplo)}, disparo {r.disparo}. Odoo sugiere comprar máx − pronóstico = {num.format(r.maximo)} − ({num.format(f.pronostico)}) = {num.format(Math.max(0, r.maximo - f.pronostico))}.
+                            {r.proveedores ? ` Proveedores: ${r.proveedores}.` : ''}
+                          </p>
+                        ))
+                      ) : (
+                        <p className="mt-1 text-slate-400">Sin regla de reabastecimiento.</p>
+                      )}
+                      <p className="mt-1 text-slate-500">El "1" del mínimo es el nivel de la regla, no una compra mínima: para tapar el faltante hay que comprar {num.format(Math.max(0, -f.pronostico))} como mínimo.</p>
+                    </div>
                     <p className="mb-2 text-xs text-slate-400">
                       Órdenes sin planificar que consumen {f.nombre} ({f.ordenes.length}):
                     </p>

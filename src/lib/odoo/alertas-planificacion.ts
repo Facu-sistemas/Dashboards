@@ -39,6 +39,15 @@ export interface InsumoEscondido {
   pronosticoVisible: number;
   /** Suma de los mínimos de sus reglas de reabastecimiento (0 si no tiene). */
   minimo: number;
+  /** Suma de los máximos de sus reglas (hasta dónde repone). */
+  maximo: number;
+  /** Salida total que cuenta Odoo (outgoing_qty): planificada + sin planificar. */
+  saliente: number;
+  /** Salida con fecha real (saliente − sin planificar). */
+  salientePlanificado: number;
+  /** Lo que Odoo propone comprar para volver al máximo de la regla: máx − pronóstico (0 si no hay regla). */
+  aComprar: number;
+  reglas: { nombre: string; minimo: number; maximo: number; multiplo: number; disparo: string; proveedores: string }[];
   estado: 'falta' | 'bajo-minimo';
   ordenes: OrdenConsumo[];
 }
@@ -66,10 +75,12 @@ export interface AlertasPlanificacion {
 
 type M2O = [number, string] | false;
 type MoveRow = { id: number; product_id: [number, string]; product_qty: number; quantity: number; raw_material_production_id: [number, string]; product_uom: M2O };
-type ProdRow = { id: number; display_name: string; qty_available: number; incoming_qty: number; virtual_available: number; uom_id: M2O; route_ids: number[] };
+type ProdRow = { id: number; display_name: string; qty_available: number; incoming_qty: number; virtual_available: number; uom_id: M2O; route_ids: number[]; outgoing_qty: number; product_tmpl_id: M2O };
 type MoRow = { id: number; name: string; product_id: [number, string]; origin: string | false; create_date: string };
-type OpRow = { product_id: [number, string]; product_min_qty: number };
+type OpRow = { product_id: [number, string]; name: string; product_min_qty: number; product_max_qty: number; qty_multiple: number; trigger: string };
+type SupRow = { product_tmpl_id: M2O; partner_id: [number, string]; min_qty: number };
 
+const num = (x: number) => String(Math.round(x * 100) / 100);
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const nombreDe = (m: M2O) => (m ? m[1] : '');
 
@@ -84,7 +95,7 @@ async function leerProductos(ids: number[]): Promise<Map<number, ProdRow>> {
   const rows = await searchReadAll<ProdRow>({
     model: 'product.product',
     domain: [['id', 'in', ids]],
-    fields: ['display_name', 'qty_available', 'incoming_qty', 'virtual_available', 'uom_id', 'route_ids'],
+    fields: ['display_name', 'qty_available', 'incoming_qty', 'virtual_available', 'uom_id', 'route_ids', 'outgoing_qty', 'product_tmpl_id'],
     context: { active_test: false },
   });
   return new Map(rows.map((r) => [r.id, r]));
@@ -109,8 +120,19 @@ async function insumosEscondidos(): Promise<InsumoEscondido[]> {
 
   const [prods, ops] = await Promise.all([
     leerProductos(pids),
-    searchReadAll<OpRow>({ model: 'stock.warehouse.orderpoint', domain: [['product_id', 'in', pids]], fields: ['product_id', 'product_min_qty'] }),
+    searchReadAll<OpRow>({ model: 'stock.warehouse.orderpoint', domain: [['product_id', 'in', pids]], fields: ['product_id', 'name', 'product_min_qty', 'product_max_qty', 'qty_multiple', 'trigger'] }),
   ]);
+  const reglasDe = new Map<number, OpRow[]>();
+  for (const o of ops) reglasDe.set(o.product_id[0], [...(reglasDe.get(o.product_id[0]) ?? []), o]);
+  const tmplIds = [...new Set([...prods.values()].map((p) => (p.product_tmpl_id ? p.product_tmpl_id[0] : undefined)).filter((x): x is number => !!x))];
+  const sups = tmplIds.length
+    ? await searchReadAll<SupRow>({ model: 'product.supplierinfo', domain: [['product_tmpl_id', 'in', tmplIds]], fields: ['product_tmpl_id', 'partner_id', 'min_qty'] })
+    : [];
+  const provDe = (p: ProdRow) =>
+    sups
+      .filter((x) => x.product_tmpl_id && p.product_tmpl_id && x.product_tmpl_id[0] === p.product_tmpl_id[0])
+      .map((x) => `${x.partner_id[1]} (compra mín. ${num(x.min_qty)})`)
+      .join(' · ');
   const minimo = new Map<number, number>();
   for (const o of ops) minimo.set(o.product_id[0], (minimo.get(o.product_id[0]) ?? 0) + o.product_min_qty);
 
@@ -137,6 +159,11 @@ async function insumosEscondidos(): Promise<InsumoEscondido[]> {
       sinPlanificar: r2(sinPlan),
       pronosticoVisible: r2(p.virtual_available + sinPlan),
       minimo: r2(umbral),
+      maximo: r2((reglasDe.get(p.id) ?? []).reduce((a, o) => a + o.product_max_qty, 0)),
+      saliente: r2(p.outgoing_qty),
+      salientePlanificado: r2(p.outgoing_qty - sinPlan),
+      aComprar: reglasDe.has(p.id) ? r2(Math.max(0, (reglasDe.get(p.id) ?? []).reduce((a, o) => a + o.product_max_qty, 0) - p.virtual_available)) : 0,
+      reglas: (reglasDe.get(p.id) ?? []).map((o) => ({ nombre: o.name, minimo: o.product_min_qty, maximo: o.product_max_qty, multiplo: o.qty_multiple, disparo: o.trigger, proveedores: provDe(p) })),
       estado: (p.virtual_available < 0 ? 'falta' : 'bajo-minimo') as InsumoEscondido['estado'],
       ordenes: ms
         .map((m) => {
