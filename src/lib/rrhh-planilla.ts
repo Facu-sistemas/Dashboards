@@ -5,12 +5,14 @@ import { leerParametrosQuincena, type CampoParametro, type ValorParametro } from
 import { claveNombre, fetchSheetTable, legajoNumero, round2 } from './rrhh-sheet';
 import { presentismoMadera, presentismoSoiva, TIPO_SIN_GOCE } from './rrhh-jornada';
 import { getRrhhNovedades } from './odoo/rrhh-novedades';
+import { getRrhhHorasExtras, type HorasExtrasResult } from './odoo/rrhh-horas-extras';
 
 /**
  * Planilla de cálculo quincenal (la `PLANILLA DE CALCULO 2Q` del Google Sheet de liquidación) armada desde Odoo:
  *  - La lista de empleados, el legajo y el centro de costo: los empleados activos de Odoo.
  *  - Horas normales, incidencias y vacaciones: las licencias aprobadas en Odoo.
- *  - Horas extras: base = fichadas de Odoo; a pagar = ausencias tipo "Horas extra" aprobadas en Odoo.
+ *  - Horas extras: base = lo que calcula la pestaña RRHH > Horas extras (fichadas de Odoo, truncado a la hora); a pagar = el "a pagar" de esa
+ *    pestaña (el ajuste de RRHH si lo hay). Con un error de fichada en Horas extras la EXPORTA se bloquea.
  *  - Tipo de liquidación y convenio: campos de la ficha del empleado en Odoo (ver odoo/rrhh-nomina.ts). Mientras no estén
  *    cargados, se toman de la hoja de nómina de Google como respaldo y se avisa.
  * Anticipos y guardería no entran (quedan fuera del tablero). Las reglas son las del instructivo.
@@ -171,8 +173,8 @@ export interface RrhhPlanillaResult {
   };
   rows: PlanillaRow[];
   exporta: PlanillaExportaRow[];
-  /** La EXPORTA no se genera mientras haya días sin fichada sin resolver (o si no se pudo verificar). null: se puede generar. */
-  exportaBloqueada: { motivo: string; personas: { legajo: number; nombre: string; dias: string[] }[] } | null;
+  /** La EXPORTA no se genera mientras haya días sin fichada sin resolver o errores de fichada en Horas extras (o si no se pudo verificar). null: se puede generar. */
+  exportaBloqueada: { motivo: string; personas: { legajo: number; nombre: string; dias: string[]; origen: 'horas' | 'horas-extras' }[] } | null;
   /** Personas que siguen en la hoja de nómina de Google pero ya no están activas en Odoo (bajas). */
   sinOdoo: { legajo: number; nombre: string }[];
   /** Activos en Odoo sin legajo (credencial): no se pueden liquidar hasta cargarlo. */
@@ -212,7 +214,7 @@ async function leerNominaGoogle(): Promise<NominaRow[] | null> {
 }
 
 export async function getRrhhPlanilla(desde: string, hasta: string): Promise<RrhhPlanillaResult> {
-  const [odoo, nominaOdoo, google, estados, params, novedades] = await Promise.all([
+  const [odoo, nominaOdoo, google, estados, params, novedades, horasExtras] = await Promise.all([
     getRrhhQuincena(desde, hasta),
     leerNominaOdoo(),
     leerNominaGoogle(),
@@ -223,7 +225,13 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
       console.error('[rrhh-planilla] no se pudo leer la bandeja de novedades:', err instanceof Error ? err.message : err);
       return null;
     }),
+    // Código 15: el "a pagar" de la pestaña Horas extras (mismas lecturas de Odoo, salen del cache corto).
+    getRrhhHorasExtras(desde, hasta).catch((err: unknown): HorasExtrasResult | null => {
+      console.error('[rrhh-planilla] no se pudo calcular Horas extras:', err instanceof Error ? err.message : err);
+      return null;
+    }),
   ]);
+  const horasExtrasPorEmpleado = new Map((horasExtras?.rows ?? []).map((h) => [h.empleadoId, h]));
   const sinResolverPorEmpleado = new Map<number, string[]>();
   for (const n of novedades?.rows ?? []) {
     if (n.tipo !== 'sin-fichada' || n.descartada) continue;
@@ -372,9 +380,10 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
           ? `Convenio ${convenio || 'vacío'}: no entra a EXPORTA (solo SOIVA y Madereros).`
           : null;
 
-    // Horas extras: base = lo que dicen las fichadas; a pagar = lo que RRHH aprobó en Odoo (tipo "Horas extra"). Se exporta lo aprobado.
-    const extrasBaseHs = e.extrasBaseHs;
-    const extrasHs = e.extrasAprobadasHs;
+    // Horas extras: base = lo calculado en la pestaña Horas extras; a pagar = su "a pagar" (el ajuste de RRHH si lo hay). Sin fila ahí, 0.
+    const extrasFila = horasExtrasPorEmpleado.get(e.id);
+    const extrasBaseHs = extrasFila?.calculado ?? 0;
+    const extrasHs = extrasFila?.aPagar ?? 0;
 
     for (const a of e.alertas) alertas.push({ nivel: a.nivel, detalle: a.detalle });
     if (otrasHs > TOLERANCIA_HS) alertas.push({ nivel: 'aviso', detalle: `${round2(otrasHs)} hs de licencias que la planilla no tiene como columna (ej. maternidad): se descontaron de las horas normales.` });
@@ -422,10 +431,10 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
         alertas.push({ nivel: 'aviso', detalle: `${label}: se usó el valor de la quincena (${round2(campo === 'totalHs' ? totalHs : feriadosHs)} hs), pero Odoo calcula ${o.odoo} hs para esta persona (¿ingresó a mitad de quincena?). Si corresponde, ajustá la celda.` });
       }
     }
-    if (extrasBaseHs - extrasHs > TOLERANCIA_HS) {
+    if (extrasFila?.ajuste) {
       alertas.push({
         nivel: 'aviso',
-        detalle: `Las fichadas dan ${round2(extrasBaseHs)} hs extra y hay ${round2(extrasHs)} hs aprobadas en Odoo: se pagan solo las aprobadas (tipo «${TIPO_HORAS_EXTRA}»). Lo que no se paga, se acredita al banco o se descarta en Horas.`,
+        detalle: `Horas extras ajustadas por RRHH: el cálculo da ${round2(extrasBaseHs)} hs y se pagan ${round2(extrasHs)} hs (${extrasFila.ajuste.motivo}).`,
       });
     }
 
@@ -463,15 +472,36 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
   // Solapa EXPORTA: legajo · código · valor (sin filas en cero). Solo quincenales de SOIVA y Madereros. No se genera mientras haya
   // días sin fichada sin resolver en Horas (criterio de RRHH: esos días no se pagan hasta clasificarlos).
   const pendientes = rows.filter((r) => r.enExporta && r.diasSinResolver.length > 0);
+  // Errores de fichada en Horas extras (sin salida, salida cargada en el fin de semana, fichada que cruza días): ese cálculo no es
+  // confiable, así que no se exporta el código 15 hasta corregirlos en Odoo. Solo cuentan los que entran a la EXPORTA.
+  const enExportaPorId = new Set(rows.filter((r) => r.enExporta).map((r) => r.empleadoId));
+  const erroresExtras = (horasExtras?.rows ?? [])
+    // Quien no cobra horas extras (excepción "no cobra") no tiene código 15: su error de fichada no afecta la EXPORTA.
+    .filter((h) => enExportaPorId.has(h.empleadoId) && h.excepcion?.tipo !== 'no_cobra')
+    .map((h) => ({ legajo: h.legajo ?? 0, nombre: h.nombre, dias: h.dias.filter((d) => d.esError).map((d) => d.fecha) }))
+    .filter((h) => h.dias.length > 0);
+  const personasBloqueo = [
+    ...pendientes.map((r) => ({ legajo: r.legajo, nombre: r.nombre, dias: r.diasSinResolver, origen: 'horas' as const })),
+    ...erroresExtras.map((h) => ({ ...h, origen: 'horas-extras' as const })),
+  ];
   const exportaBloqueada: RrhhPlanillaResult['exportaBloqueada'] =
     novedades === null
       ? { motivo: 'No se pudo revisar la bandeja de Horas (días sin fichada): la EXPORTA no se genera hasta poder verificarla. Probá de nuevo.', personas: [] }
-      : pendientes.length > 0
-        ? {
-            motivo: `Hay ${pendientes.reduce((s, r) => s + r.diasSinResolver.length, 0)} día(s) sin fichada ni licencia sin resolver: la EXPORTA no se genera hasta clasificarlos en Horas.`,
-            personas: pendientes.map((r) => ({ legajo: r.legajo, nombre: r.nombre, dias: r.diasSinResolver })),
-          }
-        : null;
+      : horasExtras === null
+        ? { motivo: 'No se pudieron calcular las Horas extras (código 15): la EXPORTA no se genera hasta poder verificarlas. Probá de nuevo.', personas: [] }
+        : personasBloqueo.length > 0
+          ? {
+              motivo: [
+                pendientes.length > 0 ? `${pendientes.reduce((s, r) => s + r.diasSinResolver.length, 0)} día(s) sin fichada ni licencia sin resolver (clasificalos en Horas)` : null,
+                erroresExtras.length > 0 ? `${erroresExtras.reduce((s, h) => s + h.dias.length, 0)} día(s) con error de fichada en Horas extras (corregilos en Odoo, en Asistencias)` : null,
+              ]
+                .filter((x): x is string => x !== null)
+                .join(' y ')
+                .replace(/^/, 'Hay ')
+                .concat(': la EXPORTA no se genera hasta resolverlos.'),
+              personas: personasBloqueo,
+            }
+          : null;
   const exporta: PlanillaExportaRow[] = [];
   for (const r of exportaBloqueada ? [] : rows) {
     if (!r.enExporta) continue;

@@ -7,7 +7,7 @@ import {
   aplicarExcepcion,
   cuentaDia,
   quincenaAnterior,
-  redondearHoras,
+  truncarHoras,
   tiempoExtraDia,
   tipoDia,
   totalQuincena,
@@ -132,42 +132,44 @@ describe('B.3 cuentaDia', () => {
   });
 });
 
-describe('B.4 totalQuincena y redondeo R4', () => {
+describe('B.4 totalQuincena y truncado R4', () => {
   it.each([
     ['418 Dotta', 15.18, 15],
-    ['482 Rossi', 11.93, 12],
-    ['74 Usandivares', 8.75, 9],
-    ['738 Monges', 1.51, 2],
-    ['701 Peyrano', 0.98, 1],
+    ['482 Rossi', 11.93, 11],
+    ['74 Usandivares', 8.75, 8],
+    ['738 Monges', 1.51, 1],
+    ['701 Peyrano', 0.98, 0],
     ['604 Luque', 12.0, 12],
   ])('2Q nov %s: %s h -> %s', (_n, horas, base) => {
-    expect(redondearHoras(hs(horas))).toBe(base);
+    expect(truncarHoras(hs(horas))).toBe(base);
   });
 
   it.each([
-    [12.61, 13],
+    [12.61, 12],
     [8.12, 8],
     [7.47, 7],
     [7.44, 7],
-    [7.78, 8],
-    [6.83, 7],
-    [5.88, 6],
-    [5.87, 6],
-    [5.8, 6],
-    [7.82, 8],
+    [7.78, 7],
+    [6.83, 6],
+    [5.88, 5],
+    [5.87, 5],
+    [5.8, 5],
+    [7.82, 7],
     [5.0, 5],
-    [4.81, 5],
+    [4.81, 4],
     [1.0, 1],
-    [0.99, 1],
-    [0.56, 1],
-    [0.51, 1],
-  ])('1Q nov (columna "Redondeo R4" del pedido): %s h -> %s', (horas, base) => {
-    expect(redondearHoras(hs(horas))).toBe(base);
+    [0.99, 0],
+    [0.56, 0],
+    [0.51, 0],
+  ])('1Q nov con el truncado del 07/12: %s h -> %s', (horas, base) => {
+    expect(truncarHoras(hs(horas))).toBe(base);
   });
 
-  it('la media hora justa sube', () => {
-    expect(redondearHoras(hs(12.5))).toBe(13);
-    expect(redondearHoras(hs(12.5) - 1)).toBe(12);
+  it('trunca: la media hora no sube y la hora justa sí cuenta', () => {
+    expect(truncarHoras(hs(12.5))).toBe(12);
+    expect(truncarHoras(seg('00:59:59'))).toBe(0);
+    expect(truncarHoras(seg('01:00:00'))).toBe(1);
+    expect(truncarHoras(seg('10:49:12'))).toBe(10);
   });
 
   it('suma solo los días que cuentan', () => {
@@ -176,7 +178,7 @@ describe('B.4 totalQuincena y redondeo R4', () => {
       { tipo: 'habil', segundos: seg('00:20:00'), cuenta: false },
       { tipo: 'habil', segundos: seg('01:00:00'), cuenta: true },
     ];
-    expect(totalQuincena(dias)).toEqual({ segundos: seg('01:31:00'), horasExactas: 1.5167, base: 2 });
+    expect(totalQuincena(dias)).toEqual({ segundos: seg('01:31:00'), horasExactas: 1.5167, base: 1 });
   });
 });
 
@@ -195,8 +197,8 @@ describe('B.5 aplicarExcepcion', () => {
     expect(aplicarExcepcion([habil(4.7)], 'solo_sabados', false).calculado).toBe(0);
     expect(aplicarExcepcion([habil(3.28)], 'solo_sabados', false).calculado).toBe(0);
   });
-  it('solo_sabados: Girón 1Q nov, sábado 5,79 h -> 6', () => {
-    expect(aplicarExcepcion([habil(2.62), sabado(5.79)], 'solo_sabados', false).calculado).toBe(6);
+  it('solo_sabados: Girón 1Q nov, sábado 5,79 h -> 5 (truncado)', () => {
+    expect(aplicarExcepcion([habil(2.62), sabado(5.79)], 'solo_sabados', false).calculado).toBe(5);
   });
   it('mensualizado: 0', () => {
     expect(aplicarExcepcion([habil(3.47)], null, true).calculado).toBe(0);

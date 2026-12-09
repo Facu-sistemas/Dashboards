@@ -64,7 +64,7 @@ export interface HorasExtrasRow {
   mensualizado: boolean;
   diasQueCuentan: number;
   horasExactas: number;
-  /** R4: horas exactas redondeadas a la hora más cercana. */
+  /** R4: horas exactas truncadas a la hora entera. */
   base: number;
   excepcion: Excepcion | null;
   /** Base después de la excepción (o 0 si es mensualizado). */

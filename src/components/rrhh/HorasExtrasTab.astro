@@ -13,8 +13,8 @@ const puedeEditar = puedeAdministrarRrhh(Astro.locals.usuario);
     <h2 class="text-lg font-semibold text-slate-100">Horas extras</h2>
     <p class="mt-1 text-sm text-slate-400">
       Las horas extras de la quincena calculadas desde las fichadas de Odoo, con las reglas de RRHH: en día hábil cuenta lo que pasa de las
-      14:18; sábados, domingos y feriados cuenta todo lo trabajado; un día suma solo si tiene 30 min o más, y el total se redondea a la hora más
-      cercana. Se aplican las excepciones de cada legajo (no cobra / solo sábados) y RRHH puede ajustar el número a pagar. Hacé clic en una persona
+      14:18; sábados, domingos y feriados cuenta todo lo trabajado; un día suma solo si tiene 30 min o más, y el total se trunca a la hora entera (10,82 → 10).
+      Se aplican las excepciones de cada legajo (no cobra / solo sábados) y RRHH puede ajustar el número a pagar. Hacé clic en una persona
       para ver el detalle por día. No escribe en Odoo: excepciones y ajustes se guardan en el tablero.
     </p>
   </header>

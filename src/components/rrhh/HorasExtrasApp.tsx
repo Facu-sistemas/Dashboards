@@ -207,7 +207,7 @@ function Detalle({ row }: { row: HorasExtrasRow }) {
         </div>
       )}
       <p className="text-xs text-slate-400">
-        Suma de los días que cuentan: <strong className="text-slate-200">{horas2(row.horasExactas)} h</strong> · redondeo a la hora: <strong className="text-slate-200">{row.base}</strong>
+        Suma de los días que cuentan: <strong className="text-slate-200">{horas2(row.horasExactas)} h</strong> · truncado a la hora: <strong className="text-slate-200">{row.base}</strong>
         {row.calculadoNota ? ` · ${row.calculadoNota}` : ''} · calculado: <strong className="text-slate-200">{row.calculado}</strong> · a pagar:{' '}
         <strong className="text-brand-400">{formatDias(row.aPagar)}</strong>
         {row.ajuste ? ` (ajustado por ${row.ajuste.por}: ${row.ajuste.motivo})` : ''}
@@ -446,7 +446,7 @@ function HorasExtrasInner({ hoy, puedeEditar = false }: Props) {
                 <ThOrden col="exactas" orden={orden} alternar={alternar} className={th} title="Suma de esos días. Hábil: salida − 14:18. Sábado, domingo y feriado: todo lo trabajado.">
                   Horas exactas
                 </ThOrden>
-                <ThOrden col="base" orden={orden} alternar={alternar} className={th} title="Horas exactas redondeadas a la hora más cercana (desde la media hora sube).">
+                <ThOrden col="base" orden={orden} alternar={alternar} className={th} title="Horas exactas truncadas a la hora entera (10,82 → 10; no se redondea hacia arriba). Criterio de RRHH del 07/12.">
                   Base
                 </ThOrden>
                 <ThOrden col="excepcion" orden={orden} alternar={alternar} className={`${th} text-left`} title="Atributo del legajo: no cobra o solo sábados. Se guarda para las próximas quincenas. Los mensualizados (tipo de liquidación Mensual en Odoo) no cobran.">

@@ -129,9 +129,13 @@ export function cuentaDia(segundos: number): boolean {
   return segundos >= MINIMO_DIA_SEG;
 }
 
-/** Redondeo R4: a la hora entera más cercana; desde la media hora sube (12,5 → 13). En segundos, sin coma flotante. */
-export function redondearHoras(segundos: number): number {
-  return Math.floor((segundos + 1800) / 3600);
+/**
+ * R4 (definición de RRHH del 07/12): el total de la quincena se TRUNCA a la hora entera (10,82 → 10; 12,5 → 12). Antes se redondeaba
+ * a la más cercana (desde la media hora subía) y RRHH corregía a mano; los casos puntuales se siguen ajustando en "a pagar".
+ * En segundos, sin coma flotante.
+ */
+export function truncarHoras(segundos: number): number {
+  return Math.floor(segundos / 3600);
 }
 
 export interface DiaParaTotal {
@@ -140,10 +144,10 @@ export interface DiaParaTotal {
   cuenta: boolean;
 }
 
-/** B.4 (R4). Suma de los días que cuentan y su redondeo. */
+/** B.4 (R4). Suma de los días que cuentan y su total truncado a la hora. */
 export function totalQuincena(dias: DiaParaTotal[]): { segundos: number; horasExactas: number; base: number } {
   const segundos = dias.filter((d) => d.cuenta).reduce((s, d) => s + d.segundos, 0);
-  return { segundos, horasExactas: aHoras(segundos), base: redondearHoras(segundos) };
+  return { segundos, horasExactas: aHoras(segundos), base: truncarHoras(segundos) };
 }
 
 export interface ResultadoExcepcion {
@@ -156,7 +160,7 @@ export interface ResultadoExcepcion {
  * B.5. La base después de las excepciones del legajo:
  *  - mensualizado (tipo de liquidación Mensual en Odoo): 0, no se edita la excepción (pregunta 65 abierta para 640, 701 y 744);
  *  - `no_cobra`: 0;
- *  - `solo_sabados`: se suman solo los sábados, domingos y feriados que cuentan y se redondea igual que la base.
+ *  - `solo_sabados`: se suman solo los sábados, domingos y feriados que cuentan y se trunca igual que la base.
  */
 export function aplicarExcepcion(dias: DiaParaTotal[], excepcion: ExcepcionTipo | null, mensualizado: boolean): ResultadoExcepcion {
   const base = totalQuincena(dias).base;

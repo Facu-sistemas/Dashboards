@@ -362,8 +362,8 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
       Convenio: r.convenio,
       'Total hs quinc.': r.totalHs,
       Feriados: r.feriadosHs,
-      'Horas extras base (fichadas)': r.extrasBaseHs,
-      'Horas extras a pagar (aprobadas)': r.extrasHs,
+      'Horas extras calculadas (fichadas)': r.extrasBaseHs,
+      'Horas extras a pagar': r.extrasHs,
       'Hs normales': r.normalesHs,
       ...Object.fromEntries(data.columnas.map((c) => [c.label, r.incidencias[c.key] ?? 0])),
       'Otras licencias': r.otrasHs,
@@ -451,7 +451,7 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
               type="button"
               onClick={sincronizar}
               disabled={sincronizando || Boolean(rangoError)}
-              title="Vuelve a leer todo de Odoo ahora (empleados, tipo de liquidación, convenio, licencias, fichadas y horas extra aprobadas), sin esperar al refresco automático. Usalo después de cambiar algo en Odoo. No escribe nada en Odoo."
+              title="Vuelve a leer todo de Odoo ahora (empleados, tipo de liquidación, convenio, licencias, fichadas y horas extras), sin esperar al refresco automático. Usalo después de cambiar algo en Odoo. No escribe nada en Odoo."
               className="inline-flex items-center gap-1.5 rounded border border-slate-700 px-3 py-1.5 text-sm text-slate-200 hover:border-brand-500 disabled:opacity-40"
             >
               <span aria-hidden className={sincronizando ? 'inline-block animate-spin' : 'inline-block'}>⟳</span>
@@ -530,7 +530,7 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
             />
             <Kpi label="Hs normales" value={`${formatDias(Math.round(data.totales.normalesHs))} hs`} hint="Jornada − feriados − incidencias" tone="text-emerald-400" />
             <Kpi label="Incidencias" value={`${formatDias(Math.round(data.totales.incidenciasHs))} hs`} hint="Licencias y vacaciones de Odoo" />
-            <Kpi label="Horas extras a pagar" value={`${formatDias(data.totales.extrasHs)} hs`} hint={`Aprobadas en Odoo · fichadas: ${formatDias(data.totales.extrasBaseHs)} hs`} />
+            <Kpi label="Horas extras a pagar" value={`${formatDias(data.totales.extrasHs)} hs`} hint={`Pestaña Horas extras · calculadas: ${formatDias(data.totales.extrasBaseHs)} hs`} />
             <Kpi
               label="Observaciones"
               value={String(data.totales.conErrores + data.totales.conAvisos)}
@@ -552,6 +552,7 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
               {data.exportaBloqueada.personas.map((p) => (
                 <li key={`${p.legajo}-${p.nombre}`}>
                   {p.nombre} ({p.legajo}): {p.dias.map((d) => formatFechaIso(d)).join(', ')}
+                  {p.origen === 'horas-extras' ? ' · error de fichada en Horas extras' : ' · sin fichada ni licencia en Horas'}
                 </li>
               ))}
             </ul>
@@ -598,8 +599,8 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
                 <ThOrden col="feriados" orden={orden} alternar={alternar} className={th} title="Horas de feriados del calendario laboral de Odoo dentro de la quincena. Se restan de las horas normales.">Feriados</ThOrden>
                 {v('extras') && (
                 <>
-                <ThOrden col="extrasBase" orden={orden} alternar={alternar} className={th} title="Horas extra según las fichadas de Odoo: por día hábil, lo que pasa de 30 min sobre la jornada (desde las 14:48 si entró a las 6:00), redondeado al cuarto de hora. No cuenta días con licencia ni con horas ya acreditadas al banco. Informativo: no se paga.">Extras base</ThOrden>
-                <ThOrden col="extras" orden={orden} alternar={alternar} className={th} title="Horas extras a pagar: las que RRHH aprobó en Odoo como ausencia tipo «Horas extra» dentro de la quincena. Código 15 en EXPORTA.">Extras a pagar</ThOrden>
+                <ThOrden col="extrasBase" orden={orden} alternar={alternar} className={th} title="Horas extras calculadas en la pestaña Horas extras desde las fichadas de Odoo (con las excepciones del legajo, el total de la quincena truncado a la hora y sin días con licencia ni con horas acreditadas al banco). Informativo: lo que se paga es la columna siguiente.">Extras base</ThOrden>
+                <ThOrden col="extras" orden={orden} alternar={alternar} className={th} title="Horas extras a pagar: el «a pagar» de la pestaña Horas extras (el ajuste de RRHH con su motivo si lo hay; si no, lo calculado). Código 15 en EXPORTA. Con un error de fichada en Horas extras la EXPORTA se bloquea.">Extras a pagar</ThOrden>
                 </>
                 )}
                 {v('normales') && (
@@ -868,8 +869,8 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
               fecha en la quincena.
             </li>
             <li>
-              <span className="text-slate-300">Horas extras:</span> la base sale de las fichadas de Odoo (lo que pasa de 30 min sobre la jornada, redondeado al cuarto de hora); se pagan solo las
-              que RRHH aprueba en Odoo como ausencia tipo «Horas extra». Anticipos y guardería no entran al tablero.
+              <span className="text-slate-300">Horas extras:</span> salen de la pestaña Horas extras (fichadas de Odoo, total de la quincena truncado a la hora, excepciones por legajo);
+              se paga su «a pagar», que es el ajuste de RRHH si lo hay. Con errores de fichada ahí, la EXPORTA se bloquea. Anticipos y guardería no entran al tablero.
             </li>
             <li>
               <span className="text-slate-300">Empleados, legajo y centro de costo:</span> los activos de Odoo. Tipo de liquidación y convenio: los campos de la ficha del empleado en Odoo; mientras no
