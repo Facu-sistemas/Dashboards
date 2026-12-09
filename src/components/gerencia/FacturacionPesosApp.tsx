@@ -44,6 +44,44 @@ const tipSinRecargo = (label: string) => `${fuenteDe('facturacion', label) ?? ''
 
 ${NOTA_SIN_RECARGO}`;
 
+type FilaUnidades = { label: string; unidades: number; unidad: string; fisicas?: number; neto: number; tip: string };
+
+/** Unidades facturadas por categoría, mismo criterio que Estado de Resultado (Administración): unidades, ticket promedio y ventas netas de recargo. */
+function UnidadesPorCategoria({ filas }: { filas: FilaUnidades[] }) {
+  const nf = (v: number) => v.toLocaleString('es-AR', { maximumFractionDigits: 1 });
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
+      <h3 className="mb-1 text-sm font-semibold text-slate-200">Unidades facturadas por categoría</h3>
+      <p className="mb-2 text-xs text-slate-500">Ticket promedio = ventas netas (sin recargo) ÷ unidades. Sillones va en unidades equivalentes (UE).</p>
+      <div className="overflow-auto rounded border border-slate-800 bg-slate-950/40">
+        <table className="w-full min-w-[520px] text-xs">
+          <thead className="bg-slate-900">
+            <tr className="text-left text-[10px] uppercase tracking-wide text-slate-500">
+              <th className="px-3 py-2 font-medium">Categoría</th>
+              <th className="px-3 py-2 text-right font-medium">Unidades</th>
+              <th className="px-3 py-2 text-right font-medium">Ticket promedio</th>
+              <th className="px-3 py-2 text-right font-medium">Ventas netas (sin recargo)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => (
+              <tr key={f.label} className="border-t border-slate-800/60" title={f.tip}>
+                <td className="px-3 py-1.5 text-slate-200">{f.label}</td>
+                <td className="px-3 py-1.5 text-right text-slate-300">
+                  {nf(f.unidades)} <span className="text-slate-500">{f.unidad}</span>
+                  {f.fisicas !== undefined && <span className="ml-1 text-[10px] text-slate-500">({nf(f.fisicas)} físicas)</span>}
+                </td>
+                <td className="px-3 py-1.5 text-right text-slate-300">{f.unidades > 0 ? fullMoney(f.neto / f.unidades) : '—'}</td>
+                <td className="px-3 py-1.5 text-right text-slate-300">{fullMoney(f.neto)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function pctOf(real: number, objetivoProrr: number): number | null {
   return objetivoProrr > 0 ? (real / objetivoProrr) * 100 : null;
 }
@@ -145,6 +183,18 @@ function FacturacionPesosInner() {
                   { label: 'Total $', tip: fuenteDe('facturacion', 'Total facturado $'), pct: pctOf(totalPesos.real, totalPesos.obj), real: totalPesos.real, objetivo: totalPesos.obj, format: 'currency' as const, destacado: true },
                 ]}
                 nota="Facturación en $ (sin IVA, neta de notas de crédito) · Barra hasta 180% · línea = 100%."
+              />
+
+              <UnidadesPorCategoria
+                filas={(() => {
+                  const u = data.real.unidadesAdm;
+                  return [
+                    { label: 'Sillones (Living)', unidades: sum(u.sillonesUE, idxs), unidad: 'UE', fisicas: sum(u.sillonesFisicas, idxs), neto: categorias[0]!.real, tip: 'Unidades equivalentes (UE): cada sillón pesa según su modelo (campo «equivalente de producción» del producto). Incluye accesorios y bonificaciones. Entre paréntesis, la cantidad física facturada (accesorios y bonificaciones incluidos).' },
+                    { label: 'Colchones', unidades: sum(u.colchones, idxs), unidad: 'u.', neto: categorias[1]!.real, tip: 'Colchones facturados (cantidad de las líneas de factura), restando las bonificaciones y notas de crédito.' },
+                    { label: 'Block', unidades: sum(u.block, idxs), unidad: 'kg', neto: categorias[2]!.real, tip: 'Kilos de block de espuma facturados (cantidad de las líneas de factura).' },
+                    { label: 'Reventa', unidades: sum(u.reventa, idxs), unidad: 'u.', neto: categorias[3]!.real, tip: 'Unidades de reventa facturadas (almohadas, mesas, sillones de reventa).' },
+                  ];
+                })()}
               />
 
               {precios.data ? (

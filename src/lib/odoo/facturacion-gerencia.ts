@@ -106,6 +106,8 @@ export interface FacturacionGerenciaResult {
     colchonesPesosSinRecargo: number[];
     blockPesosSinRecargo: number[];
     reventaPesosSinRecargo: number[];
+    /** Unidades facturadas con el criterio de Administración (suma accesorios, resta bonificaciones, todas las N/C restan). Sillones en unidades equivalentes (UE). */
+    unidadesAdm: { sillonesUE: number[]; sillonesFisicas: number[]; colchones: number[]; block: number[]; reventa: number[] };
     /** Total facturado con el criterio de Administración: categorías + Scrap/Materia Prima/Servicio (sin cheques rechazados ni intereses), todas las N/C restan. */
     totalPesosAdm: number[];
     /** Recargo de flete incluido en lo facturado (cuatro categorías + flete de «otros»), por mes. */
@@ -276,6 +278,10 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
     reventaAdmByMonth,
     totalAdmByMonth,
     fleteOtrosByMonth,
+    sillonesUnidadesAdm,
+    colchonesUnidadesAdm,
+    blockUnidadesAdm,
+    reventaUnidadesAdm,
     objetivos,
     diasHabiles,
   ] = await Promise.all([
@@ -298,6 +304,10 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
     monthlyByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
     monthlyByCategory(TOTAL_PESOS_ADM_DOMAIN, start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
     monthlyByCategory([['product_id', 'in', FLETE_PRODUCT_VARIANT_IDS]], start, endExclusive, sinIgnorar, (l) => l.price_subtotal),
+    monthlyCantidadYUEFacturado(SILLONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar),
+    monthlyByCategory(COLCHONES_PESOS_DOMAIN, start, endExclusive, sinIgnorar, (l) => l.quantity),
+    monthlyByCategory([['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.quantity),
+    monthlyByCategory([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, sinIgnorar, (l) => l.quantity),
     getObjetivosGerencia(year),
     getDiasHabiles(year),
   ]);
@@ -324,6 +334,13 @@ export async function getFacturacionGerencia(yearParam?: number): Promise<Factur
       colchonesPesosSinRecargo: months.map((m) => (colchonesAdmByMonth.get(m) ?? 0) - (recColchones.get(m) ?? 0)),
       blockPesosSinRecargo: months.map((m) => (blockAdmByMonth.get(m) ?? 0) - (recBlock.get(m) ?? 0)),
       reventaPesosSinRecargo: months.map((m) => (reventaAdmByMonth.get(m) ?? 0) - (recReventa.get(m) ?? 0)),
+      unidadesAdm: {
+        sillonesUE: toMonthlyArray(sillonesUnidadesAdm.ue, months),
+        sillonesFisicas: toMonthlyArray(sillonesUnidadesAdm.cant, months),
+        colchones: toMonthlyArray(colchonesUnidadesAdm, months),
+        block: toMonthlyArray(blockUnidadesAdm, months),
+        reventa: toMonthlyArray(reventaUnidadesAdm, months),
+      },
       totalPesosAdm: toMonthlyArray(totalAdmByMonth, months),
       recargoFacturadoPesos: months.map((m) => (recSillones.get(m) ?? 0) + (recColchones.get(m) ?? 0) + (recBlock.get(m) ?? 0) + (recReventa.get(m) ?? 0) + (fleteOtrosByMonth.get(m) ?? 0)),
     },
