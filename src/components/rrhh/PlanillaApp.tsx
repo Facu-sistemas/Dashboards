@@ -31,20 +31,24 @@ function tituloOrigen(o: OrigenParametro, unidad: string, puedeEditar: boolean):
   const odoo = o.odoo === null ? '' : ` Odoo calcula ${formatDias(o.odoo)} ${unidad}.`;
   const base =
     o.fuente === 'persona'
-      ? `Ajustado a mano para esta persona por ${o.por} (${fechaHora(o.en)}).${odoo}`
+      ? `Ajustado a mano para esta persona por ${o.por} (${fechaHora(o.en)})${o.motivo ? `. Motivo: ${o.motivo}` : ''}.${odoo}`
       : o.fuente === 'quincena'
         ? `Valor de la quincena (encabezado), cargado por ${o.por}.${odoo}`
         : `Calculado desde Odoo.`;
   return puedeEditar ? `${base} Hacé clic para cambiarlo${o.fuente === 'persona' ? '; dejalo vacío para volver al valor de la quincena' : ''}.` : base;
 }
 
-/** Celda de Total hs / Feriados / Viático: muestra el valor y, si se puede editar, al hacer clic se vuelve un campo. */
+/**
+ * Celda de Total hs / Feriados / Viático / Presentismo / Horas normales: muestra el valor y, si se puede editar, al hacer clic abre un
+ * cuadro para cambiarlo. Todo ajuste por persona lleva un motivo obligatorio (queda guardado con quién y cuándo). Vacío = vuelve al cálculo.
+ */
 function CeldaEditable({
   valor,
   origen,
   unidad,
   puedeEditar,
   error,
+  nota,
   onGuardar,
 }: {
   valor: number;
@@ -52,60 +56,103 @@ function CeldaEditable({
   unidad: string;
   puedeEditar: boolean;
   error?: boolean;
-  onGuardar: (valor: number | null) => Promise<void>;
+  /** Texto extra del hover (ej. cómo se calculó el presentismo). */
+  nota?: string;
+  onGuardar: (valor: number | null, motivo?: string) => Promise<void>;
 }) {
   const [editando, setEditando] = useState(false);
   const [txt, setTxt] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [aviso, setAviso] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
   const marca = origen.fuente === 'persona' ? 'font-semibold text-brand-400 underline decoration-dotted underline-offset-2' : '';
   const td = 'whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-slate-300';
 
   async function confirmar() {
     const n = leerNumero(txt);
-    if (n === undefined) return setEditando(false);
-    if (n !== null && origen.fuente === 'persona' && Math.abs(n - valor) < 0.001) return setEditando(false);
+    if (n === undefined) return setAviso('Poné un número válido (o dejalo vacío para volver al cálculo).');
+    if (n === null) {
+      // Vacío: borra el ajuste de la persona (si no había, no hay nada que hacer).
+      if (origen.fuente !== 'persona') return setEditando(false);
+    } else if (motivo.trim().length < 3) {
+      return setAviso('Escribí el motivo del ajuste.');
+    }
     setGuardando(true);
     try {
-      await onGuardar(n);
+      await onGuardar(n, n === null ? undefined : motivo.trim());
     } finally {
       setGuardando(false);
       setEditando(false);
     }
   }
 
-  if (editando) {
-    return (
-      <td className={td} onClick={(e) => e.stopPropagation()}>
-        <input
-          autoFocus
-          type="text"
-          inputMode="decimal"
-          value={txt}
-          disabled={guardando}
-          onChange={(e) => setTxt(e.target.value)}
-          onBlur={confirmar}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-            if (e.key === 'Escape') setEditando(false);
-          }}
-          aria-label="Nuevo valor"
-          className="w-16 rounded border border-brand-500 bg-slate-950 px-1 py-0.5 text-right text-slate-100 focus:outline-none"
-        />
-      </td>
-    );
-  }
+  const titulo = tituloOrigen(origen, unidad, puedeEditar) + (nota ? ` ${nota}` : '');
+
   return (
     <td
-      className={`${td} ${error ? 'text-rose-300' : ''} ${puedeEditar ? 'cursor-text hover:bg-slate-800/60' : ''}`}
-      title={tituloOrigen(origen, unidad, puedeEditar)}
+      className={`relative ${td} ${error ? 'text-rose-300' : ''} ${puedeEditar ? 'cursor-text hover:bg-slate-800/60' : ''}`}
+      title={editando ? undefined : titulo}
       onClick={(e) => {
-        if (!puedeEditar) return;
+        if (!puedeEditar || editando) return;
         e.stopPropagation();
         setTxt(origen.fuente === 'persona' ? String(valor).replace('.', ',') : '');
+        setMotivo(origen.fuente === 'persona' ? (origen.motivo ?? '') : '');
+        setAviso(null);
         setEditando(true);
       }}
     >
       <span className={marca}>{valor === 0 ? '—' : formatDias(valor)}</span>
+      {editando && (
+        <div
+          className="absolute right-0 top-full z-30 mt-1 w-64 space-y-1.5 rounded-lg border border-brand-500 bg-slate-900 p-2 text-left shadow-xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <label className="block text-[11px] text-slate-400">
+            Nuevo valor ({unidad}){origen.odoo !== null ? ` · cálculo: ${formatDias(origen.odoo)}` : ''}
+            <input
+              autoFocus
+              type="text"
+              inputMode="decimal"
+              value={txt}
+              disabled={guardando}
+              onChange={(e) => setTxt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void confirmar();
+                if (e.key === 'Escape') setEditando(false);
+              }}
+              aria-label="Nuevo valor"
+              className="mt-0.5 w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-right text-sm text-slate-100 focus:border-brand-500 focus:outline-none"
+            />
+          </label>
+          <label className="block text-[11px] text-slate-400">
+            Motivo (obligatorio)
+            <input
+              type="text"
+              value={motivo}
+              maxLength={300}
+              disabled={guardando}
+              onChange={(e) => setMotivo(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void confirmar();
+                if (e.key === 'Escape') setEditando(false);
+              }}
+              aria-label="Motivo del ajuste"
+              placeholder="Ej.: llegada tarde cubierta con banco"
+              className="mt-0.5 w-full rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-left text-sm text-slate-100 focus:border-brand-500 focus:outline-none"
+            />
+          </label>
+          {aviso && <p className="text-[11px] text-amber-300">{aviso}</p>}
+          <div className="flex justify-end gap-1.5">
+            <button type="button" disabled={guardando} onClick={() => setEditando(false)} className="rounded border border-slate-700 px-2 py-0.5 text-xs text-slate-300 hover:bg-slate-800">
+              Cancelar
+            </button>
+            <button type="button" disabled={guardando} onClick={() => void confirmar()} className="rounded bg-brand-600 px-2 py-0.5 text-xs font-medium text-white hover:bg-brand-500 disabled:opacity-60">
+              {guardando ? 'Guardando…' : 'Guardar'}
+            </button>
+          </div>
+          <p className="text-[10px] leading-tight text-slate-500">Vacío y Guardar: vuelve al cálculo. Queda registrado quién lo cambió y cuándo.</p>
+        </div>
+      )}
     </td>
   );
 }
@@ -269,13 +316,13 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
 
   // Parámetros de la quincena (encabezado, empleadoId 0) y ajustes por celda: se guardan en Supabase y se recalcula la Planilla.
   const [errorParametro, setErrorParametro] = useState<string | null>(null);
-  async function guardarParametro(empleadoId: number, campo: CampoParametro, valor: number | null) {
+  async function guardarParametro(empleadoId: number, campo: CampoParametro, valor: number | null, motivo?: string) {
     setErrorParametro(null);
     try {
       const res = await fetch('/api/rrhh-planilla-parametros', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ desde, hasta, empleadoId, campo, valor }),
+        body: JSON.stringify({ desde, hasta, empleadoId, campo, valor, ...(motivo ? { motivo } : {}) }),
       });
       if (!(res.headers.get('content-type') ?? '').includes('application/json')) throw new Error('La sesión venció: volvé a entrar.');
       const json = (await res.json()) as { ok: boolean; error?: string };
@@ -552,7 +599,11 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
               {data.exportaBloqueada.personas.map((p) => (
                 <li key={`${p.legajo}-${p.nombre}`}>
                   {p.nombre} ({p.legajo}): {p.dias.map((d) => formatFechaIso(d)).join(', ')}
-                  {p.origen === 'horas-extras' ? ' · error de fichada en Horas extras' : ' · sin fichada ni licencia en Horas'}
+                  {p.origen === 'horas-extras'
+                    ? ' · error de fichada en Horas extras'
+                    : p.origen === 'licencia-larga'
+                      ? ` · licencia larga (${p.detalle ?? ''}): cargá presentismo y viático con motivo`
+                      : ' · sin fichada ni licencia en Horas'}
                 </li>
               ))}
             </ul>
@@ -660,14 +711,14 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
                         origen={r.origen.totalHs}
                         unidad="hs"
                         puedeEditar={puedeEditar && data!.parametros.disponible}
-                        onGuardar={(valor) => guardarParametro(r.empleadoId, 'totalHs', valor)}
+                        onGuardar={(valor, motivo) => guardarParametro(r.empleadoId, 'totalHs', valor, motivo)}
                       />
                       <CeldaEditable
                         valor={r.feriadosHs}
                         origen={r.origen.feriadosHs}
                         unidad="hs"
                         puedeEditar={puedeEditar && data!.parametros.disponible}
-                        onGuardar={(valor) => guardarParametro(r.empleadoId, 'feriadosHs', valor)}
+                        onGuardar={(valor, motivo) => guardarParametro(r.empleadoId, 'feriadosHs', valor, motivo)}
                       />
                       {v('extras') && (
                       <>
@@ -676,7 +727,13 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
                       </>
                       )}
                       {v('normales') && (
-                      <td className={`${td} text-slate-100`}>{formatDias(r.normalesHs)}</td>
+                      <CeldaEditable
+                        valor={r.normalesHs}
+                        origen={r.origen.normalesHs}
+                        unidad="hs"
+                        puedeEditar={puedeEditar && data!.parametros.disponible}
+                        onGuardar={(valor, motivo) => guardarParametro(r.empleadoId, 'normalesHs', valor, motivo)}
+                      />
                       )}
                       {v('inc') && columnas.map((c) => (
                         <td key={c.key} className={td}>
@@ -690,7 +747,18 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
                       <td className={`${td} ${r.sinGoceHs > 0 ? 'text-amber-300' : ''}`}>{n2(r.sinGoceHs)}</td>
                       )}
                       {v('presentismo') && (
-                      <td className={td} title={`Presentismo: ${r.presentismoNota}`}>{r.presentismo === null ? '—' : formatDias(r.presentismo)}</td>
+                      r.presentismo === null ? (
+                        <td className={td} title={`Presentismo: ${r.presentismoNota}`}>—</td>
+                      ) : (
+                        <CeldaEditable
+                          valor={r.presentismo}
+                          origen={r.origen.presentismo}
+                          unidad="puntos"
+                          puedeEditar={puedeEditar && data!.parametros.disponible}
+                          nota={`Presentismo: ${r.presentismoNota}`}
+                          onGuardar={(valor, motivo) => guardarParametro(r.empleadoId, 'presentismo', valor, motivo)}
+                        />
+                      )
                       )}
                       {r.viaticoDias === null ? (
                         <td className={td} title="El viático y refrigerio solo corresponde al convenio SOIVA.">
@@ -703,7 +771,7 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
                           unidad="días"
                           puedeEditar={puedeEditar && data!.parametros.disponible}
                           error={Math.abs(r.viaticoDias - Math.round(r.viaticoDias)) >= 0.01}
-                          onGuardar={(valor) => guardarParametro(r.empleadoId, 'viaticoDias', valor)}
+                          onGuardar={(valor, motivo) => guardarParametro(r.empleadoId, 'viaticoDias', valor, motivo)}
                         />
                       )}
                       {v('vacDias') && (
@@ -871,6 +939,14 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
             <li>
               <span className="text-slate-300">Horas extras:</span> salen de la pestaña Horas extras (fichadas de Odoo, total de la quincena truncado a la hora, excepciones por legajo);
               se paga su «a pagar», que es el ajuste de RRHH si lo hay. Con errores de fichada ahí, la EXPORTA se bloquea. Anticipos y guardería no entran al tablero.
+            </li>
+            <li>
+              <span className="text-slate-300">Ajustes por persona:</span> Total hs, Feriados, Hs normales, Presentismo y Viático se pueden pisar a mano en cada fila. Todo ajuste lleva un motivo obligatorio y
+              queda registrado con quién y cuándo (se ve al pasar el mouse por la celda). Dejar el valor vacío y guardar vuelve al cálculo. El valor ajustado es el que va a la EXPORTA.
+            </li>
+            <li>
+              <span className="text-slate-300">Licencia larga:</span> con 3 o más días hábiles completos de accidente, enfermedad u otra licencia que no sea vacaciones, el presentismo y el viático no se deciden solos: hay
+              que cargarlos a mano con motivo (aunque sea el valor completo) y, hasta entonces, la EXPORTA queda bloqueada con la lista de personas.
             </li>
             <li>
               <span className="text-slate-300">Empleados, legajo y centro de costo:</span> los activos de Odoo. Tipo de liquidación y convenio: los campos de la ficha del empleado en Odoo; mientras no
