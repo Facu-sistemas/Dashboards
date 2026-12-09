@@ -6,6 +6,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { formatDias, formatFechaIso } from './format';
 import { ThOrden, ordenarFilas, useOrden } from './ordenar';
 import { ultimasQuincenas } from './quincena-utils';
+import { armarControl, feriadosEnLicencia, sinCeros } from '@/lib/rrhh-planilla-exporta';
 import type { OrigenParametro, PlanillaRow, RrhhPlanillaResult } from '@/lib/rrhh-planilla';
 import type { CampoParametro } from '@/lib/supabase/rrhh-planilla-parametros';
 
@@ -267,7 +268,9 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
   }
   const v = (key: string) => !ocultas.has(key);
   const [vistaPrevia, setVistaPrevia] = useState(false);
-  const [hojaPrevia, setHojaPrevia] = useState<'planilla' | 'exporta'>('exporta');
+  const [hojaPrevia, setHojaPrevia] = useState<'planilla' | 'exporta' | 'control' | 'feriado'>('exporta');
+  /** M5: mandar también los 0 de los códigos de horas (1, 3, 6, 29 y 15). Se prueba con INFOCOR si hace falta; por defecto sí. */
+  const [incluirCeros, setIncluirCeros] = useState(true);
 
   useEffect(() => {
     if (!vistaPrevia) return;
@@ -397,7 +400,10 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
     });
   }
 
-  // Las dos hojas del Excel, armadas una sola vez: la vista previa muestra exactamente lo que se va a descargar.
+  // M7: legajos con un feriado dentro de una licencia (INFOCOR los paga parejo y hay que ponerlos en 0 allá).
+  const feriadosLista = useMemo(() => feriadosEnLicencia(allRows), [allRows]);
+
+  // Las hojas del Excel (EXPORTA, CONTROL, Feriado = 0 y la planilla), armadas una sola vez: la vista previa muestra exactamente lo que se va a descargar.
   // Planilla completa (todos los empleados de la nómina, sin los filtros de pantalla) con todas las columnas de la planilla de cálculo.
   const hojas = useMemo(() => {
     if (!data) return null;
@@ -425,9 +431,20 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
       'En EXPORTA': r.enExporta ? 'SI' : 'NO',
       Observaciones: r.alertas.map((a) => a.detalle).join(' | '),
     }));
-    const exporta = data.exporta.map((e) => ({ LEGAJO: e.legajo, CODIGO: e.codigo, VALOR: e.valor }));
-    return { filas, exporta };
-  }, [data, allRows]);
+    const exportaFilas = incluirCeros ? data.exporta : sinCeros(data.exporta);
+    const exporta = exportaFilas.map((e) => ({ LEGAJO: e.legajo, CODIGO: e.codigo, VALOR: e.valor }));
+    // M4: bloque de control para cruzar con la planilla y con el listado de INFOCOR.
+    const ctl = armarControl(exportaFilas, data.columnas);
+    const control = [
+      ...ctl.porCodigo.map((c) => ({ CODIGO: c.codigo, DESCRIPCION: c.descripcion, TOTAL: c.total, 'LEGAJOS CON VALOR': c.legajos, 'FILAS ENVIADAS': c.filas })),
+      { CODIGO: '', DESCRIPCION: 'TOTAL: legajos distintos y filas de la EXPORTA', TOTAL: '', 'LEGAJOS CON VALOR': ctl.legajos, 'FILAS ENVIADAS': ctl.filas },
+    ];
+    // M7: feriados dentro de una licencia, para ponerlos en 0 en INFOCOR antes de procesar.
+    const feriado = feriadosEnLicencia(allRows).flatMap((p) =>
+      p.feriados.map((f) => ({ LEGAJO: p.legajo, 'NOMBRE Y APELLIDO': p.nombre, CONVENIO: p.convenio, FECHA: formatFechaIso(f.fecha), LICENCIA: f.licencia, 'FERIADO EN INFOCOR': 0 }))
+    );
+    return { filas, exporta, control, feriado };
+  }, [data, allRows, incluirCeros]);
 
   async function descargarExcel() {
     if (!data || !hojas) return;
@@ -435,6 +452,8 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojas.filas), 'Planilla de cálculo');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojas.exporta), 'EXPORTA');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojas.control), 'CONTROL');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(hojas.feriado.length > 0 ? hojas.feriado : [{ AVISO: 'Nadie tiene un feriado dentro de una licencia en esta quincena' }]), 'Feriado = 0');
     XLSX.writeFile(wb, `planilla-calculo-${data.desde}_${data.hasta}.xlsx`);
     setVistaPrevia(false);
   }
@@ -609,6 +628,27 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
             </ul>
           )}
         </div>
+      )}
+
+      {data && feriadosLista.length > 0 && (
+        <details
+          className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-4 text-sm text-amber-200"
+          title="INFOCOR paga el feriado parejo, como un parámetro de la quincena. A quien tiene el feriado dentro de una licencia (vacaciones, enfermedad, accidente...) ese día ya se paga como día de la licencia, y si INFOCOR también paga el feriado se paga dos veces. Hay que poner el feriado en 0 para estas personas en INFOCOR antes de procesar."
+        >
+          <summary className="cursor-pointer font-semibold">
+            Feriado = 0 en INFOCOR: {feriadosLista.length} legajo{feriadosLista.length === 1 ? '' : 's'} con un feriado dentro de una licencia
+          </summary>
+          <p className="mt-2 text-xs text-amber-200/80">
+            Corregilos en INFOCOR antes de procesar: ese día ya se paga como día de la licencia. El mismo listado va en la hoja «Feriado = 0» del Excel.
+          </p>
+          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs">
+            {feriadosLista.map((p) => (
+              <li key={`${p.legajo}-${p.nombre}`}>
+                {p.nombre} ({p.legajo}): {p.feriados.map((f) => `${formatFechaIso(f.fecha)} (${f.licencia})`).join(', ')}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {data && (
@@ -977,14 +1017,23 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
               <h3 className="text-base font-semibold text-slate-100">Vista previa de lo que se va a descargar</h3>
               <p className="mt-1 text-sm text-slate-400">
                 Período {formatFechaIso(data.desde)} – {formatFechaIso(data.hasta)}. El archivo lleva todos los empleados, sin los filtros de
-                pantalla, en dos hojas. Revisalas y descargá si está bien.
+                pantalla, en cuatro hojas: EXPORTA, CONTROL (total y legajos por código), Feriado = 0 y la Planilla de cálculo. Revisalas y descargá si está bien.
               </p>
+              <label
+                className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300"
+                title="La planilla manda todos los códigos de horas aunque sean 0. Con esto activado la EXPORTA también los manda (códigos 1, 3, 6, 29 y 15), por si INFOCOR necesita el 0 para pisar lo que quedó cargado de la quincena anterior. Apagalo si INFOCOR no lo necesita."
+              >
+                <input type="checkbox" checked={incluirCeros} onChange={(e) => setIncluirCeros(e.target.checked)} className="h-3.5 w-3.5 accent-brand-500" />
+                Mandar también los 0 de los códigos de horas (1, 3, 6, 29 y 15)
+              </label>
             </div>
 
             <div role="tablist" className="inline-flex w-fit rounded-lg border border-slate-800 bg-slate-950 p-1 text-sm">
               {(
                 [
-                  ['exporta', data.exportaBloqueada ? 'EXPORTA (bloqueada: días sin resolver)' : `EXPORTA (${hojas.exporta.length} filas)`],
+                  ['exporta', data.exportaBloqueada ? 'EXPORTA (bloqueada: ver el cartel)' : `EXPORTA (${hojas.exporta.length} filas)`],
+                  ['control', `CONTROL (${hojas.control.length - 1} códigos)`],
+                  ['feriado', `Feriado = 0 (${hojas.feriado.length})`],
                   ['planilla', `Planilla de cálculo (${hojas.filas.length} empleados)`],
                 ] as const
               ).map(([id, label]) => (
@@ -1002,7 +1051,7 @@ function PlanillaInner({ hoy, puedeEditar = false }: Props) {
             </div>
 
             <div className="min-h-0 flex-1 overflow-auto rounded border border-slate-800">
-              <HojaPrevia filas={hojaPrevia === 'exporta' ? hojas.exporta : hojas.filas} />
+              <HojaPrevia filas={hojaPrevia === 'exporta' ? hojas.exporta : hojaPrevia === 'control' ? hojas.control : hojaPrevia === 'feriado' ? hojas.feriado : hojas.filas} />
             </div>
 
             <div className="flex justify-end gap-3">

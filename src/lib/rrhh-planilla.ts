@@ -73,6 +73,8 @@ export function contarDiasLicenciaLarga(diasLicenciaCompleta: Record<string, num
 }
 
 const CODIGO = { normales: 1, extras50: 15, presentismo: 11, refrigerio: 40 };
+/** Códigos de horas que la EXPORTA manda aunque valgan 0 (M5): normales, enfermedad, accidente, trámite y horas extras. */
+export const CODIGOS_HORAS_CON_CERO = new Set<number>([1, 3, 6, 29, 15]);
 
 /** Presentismo SOIVA que se exporta: tope 20; los 5 restantes los agrega INFOCOR con el código 14. */
 const PRESENTISMO_SOIVA_MAX = 20;
@@ -147,6 +149,8 @@ export interface PlanillaRow {
   origen: Record<CampoParametro, OrigenParametro>;
   /** Días hábiles completos de licencia que no son vacaciones (accidente, enfermedad, etc.): con 3 o más es licencia larga (M2). */
   diasLicenciaLarga: number;
+  /** Feriados que caen dentro de una licencia (fecha y tipo): INFOCOR los paga parejo, hay que ponerlos en 0 allá (M7). */
+  feriadosEnLicencia: { fecha: string; tipo: string }[];
   /** Licencia larga sin el presentismo y el viático cargados con motivo: bloquea la EXPORTA. */
   licenciaLargaPendiente: boolean;
 }
@@ -232,6 +236,32 @@ async function leerNominaGoogle(): Promise<NominaRow[] | null> {
     console.warn('[rrhh-planilla] no se pudo leer la hoja de nómina de Google (respaldo):', err instanceof Error ? err.message : err);
     return null;
   }
+}
+
+/**
+ * Solapa EXPORTA: legajo · código · valor. Solo los que entran (quincenales de SOIVA y Madereros). M5: los códigos de horas van siempre,
+ * también en 0, por si INFOCOR necesita el 0 para pisar lo que quedó cargado de la quincena anterior (se prueba con INFOCOR; la
+ * pantalla permite sacarlos); el resto de los códigos, solo si tienen valor. M6: ordenada por legajo y después por código.
+ */
+export function armarExporta(rows: PlanillaRow[]): PlanillaExportaRow[] {
+  const exporta: PlanillaExportaRow[] = [];
+  for (const r of rows) {
+    if (!r.enExporta) continue;
+    const push = (codigo: number, valor: number) => {
+      if (valor > 0 || CODIGOS_HORAS_CON_CERO.has(codigo)) exporta.push({ legajo: r.legajo, codigo, valor: round2(valor) });
+    };
+    push(CODIGO.normales, r.normalesHs);
+    for (const c of COLUMNAS_INCIDENCIA) {
+      if (c.codigo === null) continue;
+      push(c.codigo, r.incidencias[c.key] ?? 0);
+    }
+    push(CODIGO.extras50, r.extrasHs);
+    if (r.presentismo !== null) push(CODIGO.presentismo, r.convenio === 'MADEREROS' ? r.presentismo / 10 : r.presentismo);
+    // Un viático con decimales es un error de clasificación: no se exporta hasta corregirlo (queda marcado en la fila).
+    if (r.viaticoDias !== null && esEntero(r.viaticoDias)) push(CODIGO.refrigerio, r.viaticoDias);
+  }
+  exporta.sort((a, b) => a.legajo - b.legajo || a.codigo - b.codigo);
+  return exporta;
 }
 
 export async function getRrhhPlanilla(desde: string, hasta: string): Promise<RrhhPlanillaResult> {
@@ -505,6 +535,7 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
       empleadoId: e.id,
       origen: { totalHs: total.origen, feriadosHs: feriados.origen, viaticoDias: origenViatico, presentismo: origenPresentismo, normalesHs: origenNormales },
       diasLicenciaLarga,
+      feriadosEnLicencia: e.feriadosEnLicencia,
       licenciaLargaPendiente,
       legajo,
       nombre: e.nombre,
@@ -521,9 +552,10 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
       sinGoceHs: round2(sinGoceHs),
       tardanzaHs: round2(tardanzaHs),
       diasSinResolver,
-      presentismo: pres.valor,
-      presentismoNota: pres.nota,
-      viaticoDias,
+      // P4: con licencia por maternidad en la quincena no se liquida: presentismo 0 y viático 0 (no el 20 y el 11 del cálculo).
+      presentismo: maternidadHs > 0 && pres.valor !== null ? 0 : pres.valor,
+      presentismoNota: maternidadHs > 0 ? 'Licencia por maternidad: no se liquida, presentismo 0.' : pres.nota,
+      viaticoDias: maternidadHs > 0 && viaticoDias !== null ? 0 : viaticoDias,
       diasVacaciones,
       bancoConsumidoHs: round2(e.bancoUsado),
       bancoAcreditadoHs: round2(e.bancoAcreditado),
@@ -533,7 +565,7 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
     };
   });
 
-  // Solapa EXPORTA: legajo · código · valor (sin filas en cero). Solo quincenales de SOIVA y Madereros. No se genera mientras haya
+  // Solapa EXPORTA: legajo · código · valor (los códigos de horas van también en 0). Solo quincenales de SOIVA y Madereros. No se genera mientras haya
   // días sin fichada sin resolver en Horas (criterio de RRHH: esos días no se pagan hasta clasificarlos).
   const pendientes = rows.filter((r) => r.enExporta && r.diasSinResolver.length > 0);
   // Errores de fichada en Horas extras (sin salida, salida cargada en el fin de semana, fichada que cruza días): ese cálculo no es
@@ -564,22 +596,7 @@ export async function getRrhhPlanilla(desde: string, hasta: string): Promise<Rrh
         : personasBloqueo.length > 0
           ? { motivo: `Hay ${motivosBloqueo.join(' y ')}: la EXPORTA no se genera hasta resolverlos.`, personas: personasBloqueo }
           : null;
-  const exporta: PlanillaExportaRow[] = [];
-  for (const r of exportaBloqueada ? [] : rows) {
-    if (!r.enExporta) continue;
-    const push = (codigo: number, valor: number) => {
-      if (valor > 0) exporta.push({ legajo: r.legajo, codigo, valor: round2(valor) });
-    };
-    push(CODIGO.normales, r.normalesHs);
-    for (const c of COLUMNAS_INCIDENCIA) {
-      if (c.codigo === null) continue;
-      push(c.codigo, r.incidencias[c.key] ?? 0);
-    }
-    push(CODIGO.extras50, r.extrasHs);
-    if (r.presentismo !== null) push(CODIGO.presentismo, r.convenio === 'MADEREROS' ? r.presentismo / 10 : r.presentismo);
-    // Un viático con decimales es un error de clasificación: no se exporta hasta corregirlo (queda marcado en la fila).
-    if (r.viaticoDias !== null && esEntero(r.viaticoDias)) push(CODIGO.refrigerio, r.viaticoDias);
-  }
+  const exporta = exportaBloqueada ? [] : armarExporta(rows);
 
   // Quien sigue en la hoja de Google pero ya no está activo en Odoo: para que RRHH lo saque de la hoja.
   const activos = new Set(odoo.rows.map((e) => claveNombre(e.nombre)));

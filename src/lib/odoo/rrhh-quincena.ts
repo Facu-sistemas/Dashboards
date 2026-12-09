@@ -109,6 +109,8 @@ export interface QuincenaEmpleadoRow {
   diasLicenciaCompleta: Record<string, number>;
   /** Feriados que caen dentro de una licencia de día completo: se pagan como día de la licencia, no como feriado. */
   feriadosEnLicenciaHs: number;
+  /** Esos feriados con su fecha y el tipo de licencia que los contiene: para el listado "Feriado = 0" de la Planilla (INFOCOR paga el feriado parejo). */
+  feriadosEnLicencia: { fecha: string; tipo: string }[];
   /** Días sin fichada, sin feriado y sin licencia aprobada × 8,80 (RRHH lo revisa antes de liquidar). */
   injustificadasHs: number;
   /** Horas de ausencia no programada: enfermedad, accidente, permisos sin pagar y días sin fichada ni justificación (estos últimos solo desde la primera fichada de la persona en el período). */
@@ -428,10 +430,14 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
       }
     }
     let diasFeriadoEnLicencia = 0;
+    const feriadosEnLicencia: { fecha: string; tipo: string }[] = [];
     const diasLicenciaCompleta: Record<string, number> = {};
     for (const [d, tipo] of diasConLicenciaCompleta) {
       if (d < inicio || d > hasta) continue;
-      if (feriados.has(d)) diasFeriadoEnLicencia += 1;
+      if (feriados.has(d)) {
+        diasFeriadoEnLicencia += 1;
+        feriadosEnLicencia.push({ fecha: d, tipo });
+      }
       else diasLicenciaCompleta[tipo] = (diasLicenciaCompleta[tipo] ?? 0) + 1;
     }
     const feriadosEnLicenciaHs = diasFeriadoEnLicencia * horasPorDia;
@@ -601,6 +607,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
       diasSalidaTemprano: diasSalidaTemprano.sort(),
       diasLicenciaCompleta,
       feriadosEnLicenciaHs: round2(feriadosEnLicenciaHs),
+      feriadosEnLicencia: feriadosEnLicencia.sort((a, b) => a.fecha.localeCompare(b.fecha)),
       injustificadasHs: round2(diasSinJustificar * HORAS_DIA),
       ausentismoHs: round2(ausentismoHs),
       ausentismoBaseHs: round2(ausentismoBaseHs),
