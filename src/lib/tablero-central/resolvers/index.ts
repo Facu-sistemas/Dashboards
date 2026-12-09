@@ -16,6 +16,9 @@ import { despachosATiempo } from './despachosATiempo';
 import { facturacionObjetivo } from './facturacionObjetivo';
 import { avanceSgc } from './avanceSgc';
 import { presupuestoRrhh } from './presupuestoRrhh';
+import { saludCartera } from './saludCartera';
+import { clientesActivosMeta } from './clientesActivosMeta';
+import { reventaObjetivo } from './reventaObjetivo';
 
 /**
  * Registro de resolvers por clave (la del campo `resolver` del catálogo). Los indicadores cuya clave no está acá se
@@ -38,5 +41,8 @@ export const RESOLVERS: Record<string, Resolver> = {
   avanceSgc,
   facturacionObjetivo,
   despachosATiempo,
+  reventaObjetivo,
+  clientesActivosMeta,
+  saludCartera,
   desvioEntrega,
 };
