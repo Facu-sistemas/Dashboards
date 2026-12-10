@@ -50,7 +50,7 @@ function ventas(l: string): Fuente | null {
   if (l.startsWith('reventa'))
     return {
       real: 'Real: $ vendido sin IVA (pedidos confirmados) de la categoría Reventa y todos sus subrubros (Almohadas, Masajeador, Mesas, Poltronas, Sillones), por fecha del pedido. Igual que el resto de Ventas: un pedido confirmado hoy suma hoy, aunque se facture después.',
-      objetivo: obj('VENTAS CONSENSUADO', 'Consensuado REVENTA en $'),
+      objetivo: OBJ_PESOS.replace('{X}', 'Reventa'),
     };
   if (l.startsWith('total eq'))
     return {
@@ -89,9 +89,7 @@ function facturacion(l: string): Fuente | null {
       real: `Real: $ facturado sin IVA (price_subtotal) de ${l.startsWith('flete') ? 'los productos «FLETE CLIENTES» y «NOTA DE CREDITO FLETE»' : `la categoría ${l.startsWith('sillones') ? 'Sillones' : l.startsWith('colchones') ? 'Colchones' : l.startsWith('block') ? 'PI / Block Espuma' : 'Reventa'}`}, ${FACT_BASE}`,
       objetivo: l.startsWith('flete')
         ? SIN_OBJ_FACT
-        : l.startsWith('reventa')
-          ? `Objetivo: ${PLANILLA}, hoja Gerencia General, sección VENTAS CONSENSUADO, fila «Consensuado REVENTA en $» (la misma que usa Ventas).\n${PRORRATEO}`
-          : OBJ_PESOS.replace('{X}', l.startsWith('sillones') ? 'Sillones' : l.startsWith('colchones') ? 'Colchones' : 'Block'),
+        : OBJ_PESOS.replace('{X}', l.startsWith('sillones') ? 'Sillones' : l.startsWith('colchones') ? 'Colchones' : l.startsWith('block') ? 'Block' : 'Reventa'),
     };
   if (l.startsWith('sillones'))
     return {

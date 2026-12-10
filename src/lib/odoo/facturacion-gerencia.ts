@@ -140,7 +140,7 @@ export interface FacturacionGerenciaResult {
     colchones: number[];
     block: number[];
     totalPesos: number[];
-    /** Objetivo $ por categoría: hoja "Facturacion($)" del tablero de Odoo (Reventa, de VENTAS CONSENSUADO). */
+    /** Objetivo $ por categoría: hoja "Facturacion($)" del tablero de Odoo. */
     sillonesPesos: number[];
     colchonesPesos: number[];
     blockPesos: number[];

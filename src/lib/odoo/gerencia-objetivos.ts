@@ -1,4 +1,5 @@
 import { fetchDashboardSnapshotOrLatestShare, getDashboardWriteDate, colLetterToIndex, type SheetDoc } from './spreadsheet-snapshot';
+import { valorDeCelda } from './formula-hoja';
 import { OdooError } from './types';
 import { getArgentinaTodayIso } from './oee';
 
@@ -24,10 +25,11 @@ const TOTAL_COL = 14; // column O = Total del año, tal cual está cargado en la
 
 export interface ObjetivosGerencia {
   /** 12 entries, Ene..Dic, salvo que se indique lo contrario. */
-  ventas: { sillones: number[]; colchones: number[]; block: number[]; reventa: number[] };
+  /** `reventa` en $ (hoja "Facturacion($)"); `reventaCant`, las unidades del plan (hoja "Gerencia General"). */
+  ventas: { sillones: number[]; colchones: number[]; block: number[]; reventa: number[]; reventaCant: number[] };
   produccion: { sillones: number[]; colchones: number[] };
   facturacionUnidades: { sillones: number[]; colchones: number[]; block: number[] };
-  /** Total $ y, por categoría, la hoja "Facturacion($)" (vacía si la hoja no existe). Reventa sale de VENTAS CONSENSUADO (misma fuente que usa el script). */
+  /** Total $ y, por categoría, la hoja "Facturacion($)" (vacía si la hoja no existe). */
   facturacionPesos: { total: number[]; sillones: number[]; colchones: number[]; block: number[]; reventa: number[] };
   /** Columna "O = Total" de la misma planilla — el consensuado anual completo, para no tener que ir a Odoo a buscarlo. */
   totales: {
@@ -83,6 +85,10 @@ function readRows(doc: SheetDoc, nombres: string[] = HOJAS_GERENCIA, opcional = 
   }
   if (!sheet.cells) throw new OdooError(`No se pudo leer la pestaña "Gerencia General" de "${DASHBOARD_LABEL}" (hoja vacía)`);
   const cells = sheet.cells;
+  // Odoo guarda la fórmula y no su resultado (en 2027 los $ son «ticket × cantidad de Gerencia General»): se evalúa acá.
+  const leerCelda = (hoja: string, celda: string) => hojaDe(doc, [normalize(hoja)])?.cells?.[celda]?.content;
+  const numero = (celda: string, content: string | undefined): number =>
+    content?.trim().startsWith('=') ? (valorDeCelda(sheet.name ?? '', celda, leerCelda, parseNumberEsAr) ?? 0) : parseNumberEsAr(content);
 
   const byRow = new Map<number, Map<number, string>>();
   let maxRow = 0;
@@ -104,9 +110,9 @@ function readRows(doc: SheetDoc, nombres: string[] = HOJAS_GERENCIA, opcional = 
     const label = rowCells?.get(0) ?? '';
     const values: number[] = [];
     for (let c = MONTH_COL_START; c <= MONTH_COL_END; c++) {
-      values.push(parseNumberEsAr(rowCells?.get(c)));
+      values.push(numero(`${String.fromCharCode(65 + c)}${r}`, rowCells?.get(c)));
     }
-    const total = parseNumberEsAr(rowCells?.get(TOTAL_COL));
+    const total = numero(`${String.fromCharCode(65 + TOTAL_COL)}${r}`, rowCells?.get(TOTAL_COL));
     rows.push({ label, values, total });
   }
   return rows;
@@ -201,7 +207,8 @@ export async function getObjetivosGerencia(year: number = Number(getArgentinaTod
   const ventasSillonesRow = find(rows, 0, produccionStart, 'consensuado sillones equivalente');
   const ventasColchonesRow = find(rows, 0, produccionStart, 'consensuado colchones unidad');
   const ventasBlockRow = find(rows, 0, produccionStart, 'plande venta block', 'plan de venta block');
-  const ventasReventaRow = find(rows, 0, produccionStart, 'consensuado reventa en $', 'concensuado reventa en $');
+  // Desde 12/2026 esta hoja lleva las UNIDADES de reventa (fila «Consensuado REVENTA»); los $ están en la hoja "Facturacion($)".
+  const ventasReventaCantRow = find(rows, 0, produccionStart, 'consensuado reventa', 'concensuado reventa');
 
   // PRODUCCION CONSENSUADO block: up to "FACTURACION CONSENSUADO".
   const produccionSillonesRow = find(rows, produccionStart, facturacionStart, 'consensuado sillones equivalente');
@@ -218,9 +225,10 @@ export async function getObjetivosGerencia(year: number = Number(getArgentinaTod
   const pesosSillonesRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado sillones $', 'concensuado sillones $');
   const pesosColchonesRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado colchones $', 'concensuado colchones $');
   const pesosBlockRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado block $', 'concensuado block $');
+  const pesosReventaRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado reventa $', 'concensuado reventa $');
 
   return {
-    ventas: { sillones: values(ventasSillonesRow), colchones: values(ventasColchonesRow), block: values(ventasBlockRow), reventa: values(ventasReventaRow) },
+    ventas: { sillones: values(ventasSillonesRow), colchones: values(ventasColchonesRow), block: values(ventasBlockRow), reventa: values(pesosReventaRow), reventaCant: values(ventasReventaCantRow) },
     produccion: { sillones: values(produccionSillonesRow), colchones: values(produccionColchonesRow) },
     facturacionUnidades: { sillones: values(facturacionSillonesRow), colchones: values(facturacionColchonesRow), block: values(facturacionBlockRow) },
     facturacionPesos: {
@@ -228,14 +236,14 @@ export async function getObjetivosGerencia(year: number = Number(getArgentinaTod
       sillones: values(pesosSillonesRow),
       colchones: values(pesosColchonesRow),
       block: values(pesosBlockRow),
-      reventa: values(ventasReventaRow),
+      reventa: values(pesosReventaRow),
     },
     totales: {
-      ventas: { sillones: total(ventasSillonesRow), colchones: total(ventasColchonesRow), block: total(ventasBlockRow), reventa: total(ventasReventaRow) },
+      ventas: { sillones: total(ventasSillonesRow), colchones: total(ventasColchonesRow), block: total(ventasBlockRow), reventa: total(pesosReventaRow) },
       produccion: { sillones: total(produccionSillonesRow), colchones: total(produccionColchonesRow) },
       facturacionUnidades: { sillones: total(facturacionSillonesRow), colchones: total(facturacionColchonesRow), block: total(facturacionBlockRow) },
       facturacionPesos: total(facturacionPesosRow),
-      facturacionPesosCategorias: { sillones: total(pesosSillonesRow), colchones: total(pesosColchonesRow), block: total(pesosBlockRow), reventa: total(ventasReventaRow) },
+      facturacionPesosCategorias: { sillones: total(pesosSillonesRow), colchones: total(pesosColchonesRow), block: total(pesosBlockRow), reventa: total(pesosReventaRow) },
     },
   };
 }

@@ -111,7 +111,7 @@ function FacturacionPesosInner() {
             'Block $': ticketDeCategoria('block', 'kg'),
             'Reventa $': ticketDeCategoria('reventa', 'u.'),
           };
-          // Ticket promedio: mismo cálculo que el del Tablero central (COM-03): $ facturados ÷ unidades equivalentes facturadas.
+          // Ticket promedio: $ facturados ÷ unidades equivalentes facturadas.
           const unidadesEq = sum(data.real.sillonesUE, idxs) + sum(data.real.colchonesCant, idxs) / EQ_COL + sum(data.real.block, idxs) / EQ_BLO;
           const ticketPromedio = unidadesEq > 0 ? totalPesos.real / unidadesEq : 0;
           const ticketConFlete = unidadesEq > 0 ? totalConFlete / unidadesEq : 0;
@@ -161,7 +161,7 @@ function FacturacionPesosInner() {
                 />
               </div>
               <p className="-mt-3 text-[10px] text-slate-500">
-                Objetivo por categoría: hoja «Facturacion($)» del tablero de gestión de Odoo (Reventa, de la fila «Consensuado REVENTA en $» de Gerencia General). Sillones, Colchones, Block y Reventa van sin el recargo de flete, que se ve aparte en «Flete (recargo)». Ese no tiene objetivo, por eso muestra solo el real.
+                Objetivo por categoría: hoja «Facturacion($)» del tablero de gestión de Odoo. Sillones, Colchones, Block y Reventa van sin el recargo de flete, que se ve aparte en «Flete (recargo)». Ese no tiene objetivo, por eso muestra solo el real.
               </p>
 
               <CumplimientoBars
