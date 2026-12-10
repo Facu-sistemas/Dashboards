@@ -11,6 +11,8 @@ import { ETIQUETA, desvio, estadoDe, formatearValor, type Estado } from '@/lib/t
 interface Meta {
   mes: string;
   mesActual: string;
+  /** Versión desplegada: las líneas guardadas por otra versión se recalculan. */
+  version: string;
   enVivo: boolean;
   fotosDisponible: boolean;
   esDev: boolean;
@@ -27,7 +29,12 @@ interface ValorIndicador {
   objetivo?: number;
   calculadoEn?: string;
 }
+/** La línea de 12 meses son casi todos meses cerrados: si se calculó hace menos de esto, se reutiliza la guardada (el último punto se pisa con el número recién calculado). */
+const TENDENCIA_VIGENTE_MS = 6 * 60 * 60 * 1000;
+
 interface Tendencia {
+  /** Versión que la calculó; null si algún mes falló. */
+  version?: string | null;
   meses: string[];
   serie: (number | null)[];
   objetivos: (number | null)[];
@@ -401,7 +408,20 @@ function Contenido() {
     if (!mes || !valoresListos || historiaPedida.current === mes) return;
     historiaPedida.current = mes;
     let vivo = true;
-    const cola = [...conResolver];
+    const vigente = (id: string) => {
+      const g = data?.cache[`serie:${id}:${mes}`];
+      const t = g?.datos as Tendencia | undefined;
+      return !!g && !!t?.version && t.version === data?.version && Date.now() - Date.parse(g.calculadoEn) < TENDENCIA_VIGENTE_MS;
+    };
+    // Líneas vigentes: no se piden de nuevo, solo se actualiza su último punto (el mes elegido) con el valor recién calculado.
+    const conUltimo = <T,>(serie: T[] | undefined, v: T): T[] => (serie?.length ? [...serie.slice(0, -1), v] : (serie ?? []));
+    for (const i of conResolver) {
+      const r = valorDe.get(i.id)?.data;
+      if (!vigente(i.id) || r?.valor == null) continue;
+      setSeries((p) => ({ ...p, [i.id]: conUltimo(p[i.id], r.valor) }));
+      setObjetivosSerie((p) => ({ ...p, [i.id]: conUltimo(p[i.id], r.objetivo ?? null) }));
+    }
+    const cola = conResolver.filter((i) => !vigente(i.id));
     const trabajador = async () => {
       for (let i = cola.shift(); i && vivo; i = cola.shift()) {
         try {

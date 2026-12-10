@@ -288,9 +288,17 @@ const manifest = ruta.startsWith('/fichaje')
     {
       usuario && !ruta.startsWith('/fichaje') && (
         <script is:inline>
-          // Recarga remota: el dev la pide desde Admin; acá se consulta la marca cada ~3 min con la pestaña a la vista (y al volver a la pestaña).
+          // Recarga remota: el dev la pide desde Admin; acá se consulta la marca cada ~3 min con la pestaña a la vista.
+          // La última consulta se comparte entre páginas y pestañas (localStorage): navegar o volver a la pestaña no consulta de nuevo si hubo una hace menos de 3 min.
           (function () {
+            var CADA = 180000;
+            var CLAVE = 'recarga-consulta';
             var base = null;
+            function ultima() { try { var u = JSON.parse(localStorage.getItem(CLAVE) || 'null'); return u && typeof u.en === 'number' && u.en <= Date.now() ? u : null; } catch (e) { return null; } }
+            function comparar(marca) {
+              if (base === null) { base = marca; return; }
+              if (marca && marca !== base) { base = marca; recargaConAviso(); }
+            }
             var aviso = null;
             function recargaConAviso() {
               if (aviso) return;
@@ -314,19 +322,21 @@ const manifest = ruta.startsWith('/fichaje')
               timer = setInterval(function () { seg--; if (seg <= 0) { clearInterval(timer); location.reload(); } else pintar(); }, 1000);
             }
             function consultar() {
+              var u = ultima();
+              if (u && Date.now() - u.en < CADA - 5000) { comparar(u.marca); return; }
               fetch('/api/recarga-estado', { credentials: 'same-origin', cache: 'no-store' })
                 .then(function (r) { return r.ok ? r.json() : null; })
                 .then(function (j) {
                   if (!j || !j.ok) return;
-                  var marca = j.data && j.data.marca;
-                  if (base === null) { base = marca || ''; return; }
-                  if (marca && marca !== base) { base = marca; recargaConAviso(); }
+                  var marca = (j.data && j.data.marca) || '';
+                  try { localStorage.setItem(CLAVE, JSON.stringify({ en: Date.now(), marca: marca })); } catch (e) {}
+                  comparar(marca);
                 })
                 .catch(function () {});
             }
             consultar();
-            // Cada 3 min y solo con la pestaña a la vista (cada consulta es una invocación en Vercel); al volver se consulta al instante.
-            setInterval(function () { if (!document.hidden) consultar(); }, 180000);
+            // Cada 3 min y solo con la pestaña a la vista (cada consulta es una invocación en Vercel); al volver, solo si ya pasaron los 3 min.
+            setInterval(function () { if (!document.hidden) consultar(); }, CADA);
             document.addEventListener('visibilitychange', function () { if (!document.hidden) consultar(); });
           })();
         </script>

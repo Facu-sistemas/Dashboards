@@ -46,7 +46,14 @@ interface Aviso {
   offline?: boolean;
 }
 
-const REFRESH_MS = 10 * 1000;
+/**
+ * Refresco de fondo. Cada escaneo hecho en esta PC ya actualiza la pantalla al instante; esto solo trae lo que cambió en Odoo
+ * o en la otra PC. Cada consulta es una invocación en Vercel (límite de CPU activa del plan): cada 30 s mientras hay
+ * movimiento, cada 2 min si no cambió nada en los últimos 10 min, y nada con la pestaña oculta (al volver, al instante).
+ */
+const REFRESH_MS = 30 * 1000;
+const REFRESH_QUIETO_MS = 2 * 60 * 1000;
+const QUIETO_DESDE_MS = 10 * 60 * 1000;
 const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const hora = new Intl.DateTimeFormat('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit' });
 
@@ -129,16 +136,33 @@ function Inner() {
 
   const query = useApiQuery<EmbalajeResult>(['embalaje', fecha], `/api/embalaje-escaneos?fecha=${fecha}`);
   const { refetch } = query;
-  // Reloj para el "actualizado hace N s" (el refresco de datos va aparte, cada REFRESH_MS).
+  // Reloj para el "actualizado hace N s" (el refresco de datos va aparte, cada refrescoMs).
   const [ahora, setAhora] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setAhora(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+  // react-query conserva la misma referencia si la respuesta vino igual: `query.data` solo cambia cuando hubo movimiento.
+  const [ultimoCambio, setUltimoCambio] = useState(() => Date.now());
+  useEffect(() => setUltimoCambio(Date.now()), [query.data]);
+  const refrescoMs = ahora - ultimoCambio > QUIETO_DESDE_MS ? REFRESH_QUIETO_MS : REFRESH_MS;
+  // La espera se cuenta desde la última respuesta: si un escaneo acaba de traer los datos, no se piden de nuevo.
+  const ultimaRespuesta = Math.max(query.dataUpdatedAt, query.errorUpdatedAt);
   useEffect(() => {
-    const id = setInterval(() => void refetch(), REFRESH_MS);
-    return () => clearInterval(id);
-  }, [refetch]);
+    const pedir = () => {
+      if (!document.hidden) void refetch();
+    };
+    const falta = () => Math.max(0, ultimaRespuesta + refrescoMs - Date.now());
+    const id = ultimaRespuesta ? setTimeout(pedir, falta()) : undefined;
+    const alVolver = () => {
+      if (ultimaRespuesta && falta() === 0) pedir();
+    };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => {
+      clearTimeout(id);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
+  }, [refetch, refrescoMs, ultimaRespuesta]);
 
   // Sube lo que quedó guardado sin internet, en orden. Si vuelve a fallar la red, corta y reintenta más tarde.
   const subirCola = async () => {
@@ -343,8 +367,8 @@ function Inner() {
         />
       )}
 
-      <p className="text-right text-[11px] text-slate-500" title={`Se consulta Odoo y los escaneos cada ${REFRESH_MS / 1000} s`}>
-        {query.dataUpdatedAt ? `actualizado hace ${Math.max(0, Math.round((ahora - query.dataUpdatedAt) / 1000))} s · se refresca cada ${REFRESH_MS / 1000} s` : 'esperando…'}
+      <p className="text-right text-[11px] text-slate-500" title={`Se consulta Odoo y los escaneos cada ${refrescoMs / 1000} s`}>
+        {query.dataUpdatedAt ? `actualizado hace ${Math.max(0, Math.round((ahora - query.dataUpdatedAt) / 1000))} s · se refresca cada ${refrescoMs / 1000} s` : 'esperando…'}
       </p>
 
       {query.isError && !d && (

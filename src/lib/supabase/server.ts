@@ -16,7 +16,7 @@ function required(name: string, value: string | undefined): string {
  * @supabase/ssr's own contract, a fresh client must be created for
  * every request — never cache/share one across requests.
  */
-export function createSupabaseServerClient(context: Pick<APIContext, 'request' | 'cookies'>) {
+export function createSupabaseServerClient(context: Pick<APIContext, 'request' | 'cookies'>, alEscribirCookies?: () => void) {
   return createServerClient(
     required('PUBLIC_SUPABASE_URL', import.meta.env.PUBLIC_SUPABASE_URL),
     required('PUBLIC_SUPABASE_ANON_KEY', import.meta.env.PUBLIC_SUPABASE_ANON_KEY),
@@ -26,6 +26,7 @@ export function createSupabaseServerClient(context: Pick<APIContext, 'request' |
           return parseCookieHeader(context.request.headers.get('Cookie') ?? '');
         },
         setAll(cookiesToSet) {
+          alEscribirCookies?.();
           for (const { name, value, options } of cookiesToSet) {
             context.cookies.set(name, value, options);
           }

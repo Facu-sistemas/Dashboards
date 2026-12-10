@@ -84,10 +84,18 @@ function SolicitudesInner() {
   }
   const [error, setError] = useState<string | null>(null);
 
-  // Si llega una solicitud mientras RRHH tiene la pestaña abierta, aparece sola (el aviso en vivo suena cada 30 s).
+  // Si llega una solicitud mientras RRHH tiene la pestaña abierta, aparece sola: el aviso en vivo (AvisoSolicitudes, en la misma
+  // página) avisa apenas cambia algo. El intervalo es el respaldo para lo que el aviso no ve (ej. el primer check de la otra parte).
   useEffect(() => {
-    const t = setInterval(() => void queryClient.invalidateQueries({ queryKey: QUERY_KEY }), 30_000);
-    return () => clearInterval(t);
+    const refrescar = () => void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    const t = setInterval(() => {
+      if (!document.hidden) refrescar();
+    }, 60_000);
+    window.addEventListener('solicitudes-cambio', refrescar);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('solicitudes-cambio', refrescar);
+    };
   }, [queryClient]);
 
   const solicitudes = query.data?.solicitudes ?? [];

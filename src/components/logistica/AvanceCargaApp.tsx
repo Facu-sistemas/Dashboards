@@ -131,7 +131,10 @@ function Inner() {
   const query = useApiQuery<CargaLogisticaResult>(['logistica-carga'], '/api/logistica-carga');
   const { refetch } = query;
   useEffect(() => {
-    const id = setInterval(() => void refetch(), REFRESH_MS);
+    // Con la pestaña oculta no se consulta (cada consulta es una invocación en Vercel).
+    const id = setInterval(() => {
+      if (!document.hidden) void refetch();
+    }, REFRESH_MS);
     return () => clearInterval(id);
   }, [refetch]);
 

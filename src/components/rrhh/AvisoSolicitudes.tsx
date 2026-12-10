@@ -54,6 +54,7 @@ function actualizarTitulo(n: number) {
 export default function AvisoSolicitudes({ inicial, ultima }: { inicial: number; ultima: string | null }) {
   /** Creación de la solicitud más reciente que esta pantalla ya conoce: todo lo posterior es nuevo. */
   const ultimaVista = useRef<string | null>(ultima);
+  const pendientesVistas = useRef(inicial);
   const [nuevas, setNuevas] = useState<number | null>(null);
   const [ofrecerPush, setOfrecerPush] = useState(false);
   const [activando, setActivando] = useState(false);
@@ -120,6 +121,8 @@ export default function AvisoSolicitudes({ inicial, ultima }: { inicial: number;
           if (sonidoPreferido()) timbre();
         }
         if (ultimaServidor && (!ultimaVista.current || ultimaServidor > ultimaVista.current)) ultimaVista.current = ultimaServidor;
+        if (cuantas > 0 || pendientes !== pendientesVistas.current) window.dispatchEvent(new Event('solicitudes-cambio'));
+        pendientesVistas.current = pendientes;
         actualizarGlobito(pendientes);
         actualizarTitulo(pendientes);
       } catch {

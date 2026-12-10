@@ -32,6 +32,9 @@ const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** Detalle de un cálculo que falló: ese resultado no pisa la caché (se sigue mostrando el último bueno). */
 const ERROR_CALCULO = 'No se pudo calcular ahora';
 
+/** Versión desplegada: una línea guardada por otra versión pudo calcularse con otra fórmula, así que no se reutiliza. */
+const VERSION = import.meta.env.VERCEL_GIT_COMMIT_SHA ?? 'local';
+
 const cierresCacheados = () => withTtlCache('tablero-central:cierres', 60_000, leerCierresTablero);
 
 async function valorDelMes(id: string, mes: string, actual: string, cierres: { mes: string; datos: ValoresMes }[]) {
@@ -71,16 +74,19 @@ export const GET: APIRoute = async (context) => {
         return { ...r, calculadoEn: await guardarCache(claveValor(id, mes), r) };
       }
       const meses = mesesHasta(mes, 12);
-      const res: { valor: number | null; objetivo?: number }[] = [];
+      const res: { valor: number | null; objetivo?: number; detalle?: string }[] = [];
       for (let i = 0; i < meses.length; i += 3) {
         res.push(...(await Promise.all(meses.slice(i, i + 3).map((m) => valorDelMes(id, m, actual, cierres)))));
       }
-      const tendencia = { meses, serie: res.map((r) => r.valor), objetivos: res.map((r) => r.objetivo ?? null) };
+      // Con algún mes fallido queda sin versión: la próxima apertura la vuelve a calcular en vez de reutilizarla.
+      const version = res.some((r) => r.detalle === ERROR_CALCULO) ? null : VERSION;
+      const tendencia = { version, meses, serie: res.map((r) => r.valor), objetivos: res.map((r) => r.objetivo ?? null) };
       return { ...tendencia, calculadoEn: await guardarCache(claveSerie(id, mes), tendencia) };
     }
     return {
       mes,
       mesActual: actual,
+      version: VERSION,
       enVivo: mes === actual || !cierres.some((c) => c.mes === mes),
       fotosDisponible: disponible,
       esDev: context.locals.usuario?.rol === 'dev',
