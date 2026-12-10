@@ -21,7 +21,6 @@ import { clientesActivosMeta } from './clientesActivosMeta';
 import { reventaObjetivo } from './reventaObjetivo';
 import { auditoria5s } from './auditoria5s';
 import { productividadMo } from './productividadMo';
-import { auditoriaCalidad } from './auditoriaCalidad';
 
 /**
  * Registro de resolvers por clave (la del campo `resolver` del catálogo). Los indicadores cuya clave no está acá se
@@ -50,5 +49,6 @@ export const RESOLVERS: Record<string, Resolver> = {
   desvioEntrega,
   auditoria5s,
   productividadMo,
-  auditoriaCalidad,
+  // Resultado de auditoría de calidad = avance del SGC ISO 9001 (mismo cálculo que el indicador de avance SGC)
+  auditoriaCalidad: avanceSgc,
 };
