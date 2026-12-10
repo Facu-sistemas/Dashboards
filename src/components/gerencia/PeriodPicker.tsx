@@ -1,3 +1,5 @@
+import { useApiQuery } from '@/components/dashboard/useApiQuery';
+
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 export const TRIMESTRES: [string, number[]][] = [
   ['T1', [0, 1, 2]],
@@ -61,6 +63,9 @@ interface Props {
 }
 
 export default function PeriodPicker({ nMeses, periodo, onChange, primerMes = 0, anio, onAnioChange }: Props) {
+  // Además de la lista fija, se suman los años que ya tienen objetivos cargados en Odoo (p. ej. 2028).
+  const { data: aniosOdoo } = useApiQuery<number[]>(['anios-objetivos'], '/api/anios-objetivos', { enabled: anio !== undefined });
+  const anios = [...new Set([...aniosDisponibles(), ...(aniosOdoo ?? []), ...(anio !== undefined ? [anio] : [])])].sort((a, b) => a - b);
   const btnClass = (active: boolean, disabled: boolean) =>
     `rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
       disabled
@@ -80,7 +85,7 @@ export default function PeriodPicker({ nMeses, periodo, onChange, primerMes = 0,
             onChange={(e) => onAnioChange(Number(e.target.value))}
             className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-xs font-medium text-slate-200 focus:border-brand-500 focus:outline-none"
           >
-            {aniosDisponibles().map((a) => (
+            {anios.map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>

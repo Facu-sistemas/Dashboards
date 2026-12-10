@@ -173,19 +173,20 @@ function rowsDelAnio(doc: SheetDoc, rows: Row[], year: number, nombres: string[]
   return rows.slice(from, to);
 }
 
-/** Años que tienen bloque cargado en la planilla de objetivos. */
+/** Años que tienen bloque cargado en la planilla de objetivos (en "Gerencia General" o en "Facturacion($)": alcanza con que una de las dos lo tenga). */
 export async function getAniosConObjetivos(): Promise<number[]> {
   const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, DASHBOARD_LABEL);
-  const sheet = doc.sheets[0];
-  const years: number[] = [];
-  for (const [key, cell] of Object.entries(sheet?.cells ?? {})) {
-    const m = /^B(\d+)$/.exec(key);
-    if (!m) continue;
-    const label = sheet!.cells![`A${m[1]}`]?.content;
-    const n = Number(String(cell?.content ?? '').trim());
-    if (normalize(label) === 'objetivos' && Number.isInteger(n) && n > 2000) years.push(n);
+  const years = new Set<number>();
+  for (const sheet of [hojaDe(doc, HOJAS_GERENCIA) ?? doc.sheets[0], hojaDe(doc, HOJAS_PESOS)]) {
+    for (const [key, cell] of Object.entries(sheet?.cells ?? {})) {
+      const m = /^B(\d+)$/.exec(key);
+      if (!m) continue;
+      const label = sheet!.cells![`A${m[1]}`]?.content;
+      const n = Number(String(cell?.content ?? '').trim());
+      if (normalize(label) === 'objetivos' && Number.isInteger(n) && n > 2000) years.add(n);
+    }
   }
-  return [...new Set(years)].sort((a, b) => a - b);
+  return [...years].sort((a, b) => a - b);
 }
 
 /** @param year año del bloque de la planilla a leer (por defecto, el año en curso en Argentina). */
