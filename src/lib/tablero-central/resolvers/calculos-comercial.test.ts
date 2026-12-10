@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { difAbsolutaPorCategoria, indiceMixConstante, objetivoProrrateado, razon, totalEquivalente } from './calculos-comercial';
+import { difAbsolutaPorCategoria, indiceMixConstante, indiceMixDelPeriodo, objetivoProrrateado, razon, totalEquivalente } from './calculos-comercial';
 
 describe('calculos comerciales', () => {
   it('total equivalente', () => {
@@ -34,6 +34,19 @@ describe('calculos comerciales', () => {
     expect(r.indice).toBeCloseTo(1.1);
     expect(r.afuera).toEqual(['b']);
     expect(indiceMixConstante([]).indice).toBeNull();
+  });
+  it('índice del período: suma mes a mes y deja afuera los meses sin ventas', () => {
+    const cat = (neto: number[], unidades: number[]) => ({ neto, unidades, facturado: [], listaImporte: [], listaUnidades: [] });
+    const cero = [0, 0];
+    const data = {
+      real: { categoriasAdm: { sillones: cat([220, 0], [2, 0]), colchones: cat([45, 120], [5, 10]), block: cat(cero, cero), reventa: cat(cero, cero) } },
+      objetivo: { planVenta: { sillones: [10, 10], colchones: [100, 50], block: cero, reventa: cero }, sillonesPesos: [1000, 1000], colchonesPesos: [1000, 500], blockPesos: cero, reventaPesos: cero },
+    };
+    const r = indiceMixDelPeriodo(data, [0, 1]);
+    expect(r.objetivo).toBe(2500);
+    expect(r.real).toBeCloseTo(1100 + 900 + 600);
+    expect(r.filas[0]).toMatchObject({ clave: 'sillones', plan: 10, afuera: 1 });
+    expect(indiceMixDelPeriodo(data, [0]).indice).toBeCloseTo(1);
   });
   it('dif absoluta por categoria', () => {
     expect(difAbsolutaPorCategoria([-5, 3, 0])).toBe(8);

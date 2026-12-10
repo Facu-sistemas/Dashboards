@@ -191,6 +191,7 @@ function FacturacionGerenciaInner() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <VentasGerenciaKpiCard
                     label="Total facturado $"
+                    tip={fuenteDe('facturacion', 'Total facturado $')}
                     real={totalPesos.real}
                     objetivoProrrateado={totalPesos.obj}
                     format="currency"
@@ -204,8 +205,8 @@ function FacturacionGerenciaInner() {
                   <VentasGerenciaKpiCard label="Flete $" tip={fuenteDe('facturacion', "Flete $")} real={fletePesos} objetivoProrrateado={0} format="currency" sinObjetivo />
                 </div>
                 <p className="mt-3 text-[10px] text-slate-500">
-                  El tablero de gestión de Odoo solo define objetivo para el total facturado en $, no por categoría — por eso el desglose
-                  (Sillones/Colchones/Block/Reventa/Flete) muestra solo el real.
+                  El objetivo del total es la suma de las categorías de la hoja «Facturacion($)» del tablero de gestión de Odoo. El
+                  cumplimiento de cada categoría, sin el recargo de flete, se ve en la pestaña Facturación ($).
                 </p>
               </div>
 

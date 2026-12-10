@@ -4,7 +4,7 @@ import type { Resolver } from './tipos';
 
 /**
  * Facturación vs objetivo (%), la misma cuenta de Gerencia General > Facturación: facturado en $ (sin IVA, neto de notas de crédito
- * reales) ÷ "Concensuado en $" del tablero de gestión de Odoo, prorrateado a los días hábiles transcurridos si el mes está en curso.
+ * reales) ÷ "OBJETIVO $ CONSENSUADO" de la hoja "Facturacion($)" del tablero de gestión de Odoo, prorrateado a los días hábiles transcurridos si el mes está en curso.
  */
 export const facturacionObjetivo: Resolver = async ({ mes }) => {
   const data = await getFacturacionGerencia(Number(mes.slice(0, 4)));

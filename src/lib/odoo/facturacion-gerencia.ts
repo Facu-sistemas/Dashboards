@@ -20,12 +20,9 @@ import type { OdooDomain } from './types';
  *
  * Objetivo (unidades): "FACTURACION CONSENSUADO" block of the "Equipo de
  * gestión" dashboard (gerencia-objetivos.ts, facturacionUnidades). Objetivo
- * ($): that same dashboard only carries ONE total $ row ("Concensuado en
- * $") — confirmed live (2026-09-24, `spreadsheet.dashboard.share` id 74):
- * 18 rows total, no per-category $ objetivo (unlike the old Google Sheet's
- * "FACTURACION OBJETIVO $ CONSENSUADO" block, which doesn't exist in Odoo).
- * So the $ KPI breakdown by category (sillones/colchones/block/reventa/
- * flete) is real-only; only the $ TOTAL has an objetivo to compare against.
+ * ($): hoja "Facturacion($)" del mismo tablero, por categoría (sillones,
+ * colchones, block, reventa) y el total, que es su suma. El flete no tiene
+ * objetivo.
  *
  * Flete: no "Flete" product category exists in Odoo — freight is billed as
  * individual products under category "Servicio" (id 24). Confirmed live
@@ -145,6 +142,8 @@ export interface FacturacionGerenciaResult {
     colchonesPesos: number[];
     blockPesos: number[];
     reventaPesos: number[];
+    /** Unidades del plan de venta (VENTAS CONSENSUADO) por categoría: con los $ de arriba dan el ticket objetivo. */
+    planVenta: Record<CategoriaPesos, number[]>;
   };
   /** Columna "Total" de la planilla de objetivos — el consensuado del año completo, tal cual está cargado en Odoo. */
   objetivoTotalAnual: { sillones: number; colchones: number; block: number; totalPesos: number; sillonesPesos: number; colchonesPesos: number; blockPesos: number; reventaPesos: number };
@@ -442,7 +441,7 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 export async function getFacturacionGerencia(yearParam?: number): Promise<FacturacionGerenciaResult> {
   const hoy = getArgentinaTodayIso();
   const year = yearParam ?? Number(hoy.slice(0, 4));
-  return withTtlCache(`${CACHE_PREFIX_FACTURACION_GERENCIA}v1:${year}:${hoy}`, CACHE_TTL_MS, () => calcularFacturacionGerencia(year));
+  return withTtlCache(`${CACHE_PREFIX_FACTURACION_GERENCIA}v2:${year}:${hoy}`, CACHE_TTL_MS, () => calcularFacturacionGerencia(year));
 }
 
 /** Lectura + clasificación de las facturas del año (cara: ~15 s en Odoo). Cacheada: la usan el resumen y el detalle por cliente. */
@@ -547,6 +546,7 @@ async function calcularFacturacionGerencia(yearParam: number): Promise<Facturaci
       colchonesPesos: objetivos.facturacionPesos.colchones,
       blockPesos: objetivos.facturacionPesos.block,
       reventaPesos: objetivos.facturacionPesos.reventa,
+      planVenta: { sillones: objetivos.ventas.sillones, colchones: objetivos.ventas.colchones, block: objetivos.ventas.block, reventa: objetivos.ventas.reventaCant },
     },
     objetivoTotalAnual: {
       sillones: objetivos.totales.facturacionUnidades.sillones,

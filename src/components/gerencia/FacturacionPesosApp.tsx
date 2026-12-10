@@ -14,7 +14,8 @@ import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPe
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
 import FacturacionCategoriasTable from './FacturacionCategoriasTable';
-import { EQ_BLO, EQ_COL } from './equivalencias';
+import { IndiceMixCard, IndiceMixDetalle } from './IndiceMix';
+import { indiceMixDelPeriodo } from '@/lib/tablero-central/resolvers/calculos-comercial';
 
 interface Props {
   dehydratedState?: DehydratedState;
@@ -103,7 +104,9 @@ function FacturacionPesosInner() {
             const c = data.real.categoriasAdm[clave];
             const u = sum(c.unidades, idxs);
             if (u <= 0) return '';
-            return `Ticket promedio ${fullMoney(sum(c.neto, idxs) / u)} por ${unidad} (con descuento, sin flete) · con el flete incluido: ${fullMoney(sum(c.facturado, idxs) / u)}`;
+            const plan = sum(data.objetivo.planVenta[clave], idxs);
+            const ticketObj = plan > 0 ? sum(data.objetivo[`${clave}Pesos`], idxs) / plan : 0;
+            return `Ticket promedio ${fullMoney(sum(c.neto, idxs) / u)} por ${unidad} (con descuento, sin flete)${ticketObj > 0 ? ` · objetivo ${fullMoney(ticketObj)}` : ''} · con el flete incluido: ${fullMoney(sum(c.facturado, idxs) / u)}`;
           };
           const notaTicket: Record<string, string> = {
             'Sillones $': ticketDeCategoria('sillones', 'UE'),
@@ -111,10 +114,7 @@ function FacturacionPesosInner() {
             'Block $': ticketDeCategoria('block', 'kg'),
             'Reventa $': ticketDeCategoria('reventa', 'u.'),
           };
-          // Ticket promedio: $ facturados ÷ unidades equivalentes facturadas.
-          const unidadesEq = sum(data.real.sillonesUE, idxs) + sum(data.real.colchonesCant, idxs) / EQ_COL + sum(data.real.block, idxs) / EQ_BLO;
-          const ticketPromedio = unidadesEq > 0 ? totalPesos.real / unidadesEq : 0;
-          const ticketConFlete = unidadesEq > 0 ? totalConFlete / unidadesEq : 0;
+          const indiceMix = indiceMixDelPeriodo(data, idxs);
 
           return (
             <>
@@ -138,15 +138,7 @@ function FacturacionPesosInner() {
                   sinObjetivo
                   nota={`Total sin flete ${fullMoney(totalPesos.real)} + flete ${fullMoney(sum(data.real.recargoFacturadoPesos, idxs))}`}
                 />
-                <VentasGerenciaKpiCard
-                  label="Ticket promedio $"
-                  tip={`Total facturado sin flete ÷ unidades equivalentes facturadas, del período elegido: $ facturados sin IVA (neto de notas de crédito y sin el recargo de flete) ÷ (sillones en UE + colchones ÷ ${EQ_COL} + block en kg ÷ ${EQ_BLO}). Se calcula sin el recargo de flete; con el flete incluido se ve en chiquito. Abajo, en «Unidades y precios por categoría», se ve el precio por unidad de cada categoría.`}
-                  real={ticketPromedio}
-                  objetivoProrrateado={0}
-                  format="currency"
-                  sinObjetivo
-                  nota={`${fullMoney(totalPesos.real)} ÷ ${unidadesEq.toLocaleString('es-AR', { maximumFractionDigits: 1 })} u. equivalentes · con el flete incluido: ${fullMoney(ticketConFlete)}`}
-                />
+                <IndiceMixCard indice={indiceMix} />
                 {categorias.map((c) => (
                   <VentasGerenciaKpiCard key={c.label} label={c.label} tip={tipSinRecargo(c.label)} nota={notaTicket[c.label] || undefined} real={c.real} objetivoProrrateado={c.obj} format="currency" sinObjetivo={c.obj <= 0} consensuado={consensuadoDelPeriodo(periodo, c.mensual, c.anual)} />
                 ))}
@@ -161,7 +153,7 @@ function FacturacionPesosInner() {
                 />
               </div>
               <p className="-mt-3 text-[10px] text-slate-500">
-                Objetivo por categoría: hoja «Facturacion($)» del tablero de gestión de Odoo. Sillones, Colchones, Block y Reventa van sin el recargo de flete, que se ve aparte en «Flete (recargo)». Ese no tiene objetivo, por eso muestra solo el real.
+                Objetivo: hoja «Facturacion($)» del tablero de gestión de Odoo; el del total es la suma de las cuatro categorías. Sillones, Colchones, Block y Reventa van sin el recargo de flete, que se ve aparte en «Flete (recargo)». Ese no tiene objetivo, por eso muestra solo el real.
               </p>
 
               <CumplimientoBars
@@ -171,6 +163,8 @@ function FacturacionPesosInner() {
                 ]}
                 nota="Facturación en $ (sin IVA, neta de notas de crédito) · Barra hasta 180% · línea = 100%."
               />
+
+              <IndiceMixDetalle indice={indiceMix} />
 
               <FacturacionCategoriasTable data={data} idxs={idxs} />
 

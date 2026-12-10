@@ -114,7 +114,7 @@ function facturacion(l: string): Fuente | null {
   if (l.startsWith('total facturado'))
     return {
       real: `Real: $ facturado sin IVA de todas las categorías, ${FACT_BASE}`,
-      objetivo: obj('FACTURACION CONSENSUADO', 'Concensuado en $'),
+      objetivo: `${OBJ_PESOS.replace('Consensuado {X} $', 'OBJETIVO $ CONSENSUADO')}\nEs la suma de los objetivos de Sillones, Colchones, Block y Reventa. Antes se usaba «Concensuado en $» de la hoja Gerencia General, que no coincidía con esa suma.`,
     };
   return null;
 }

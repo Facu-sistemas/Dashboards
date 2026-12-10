@@ -1,4 +1,5 @@
 /** Cálculos puros (sin Odoo) de los resolvers comerciales, aparte para poder probarlos. */
+import type { CategoriaPesos, FacturacionGerenciaResult } from '@/lib/odoo/facturacion-gerencia';
 
 /** Total equivalente en sillones: sillones (UE) + colchones ÷ factor (+ block ÷ factor). Mismo criterio que Gerencia General. */
 export function totalEquivalente(sillonesUE: number, colchonesCant: number, factorColchon: number, block = 0, factorBlock = 1): number {
@@ -40,6 +41,47 @@ export function indiceMixConstante(categorias: CategoriaMix[]): { indice: number
     } else afuera.push(c.nombre);
   }
   return { indice: razon(real, objetivo), real, objetivo, afuera };
+}
+
+/** Margen de alerta del índice (Tablero central y Facturación ($)): amarillo desde 95%. */
+export const TOLERANCIA_INDICE_MIX = 0.05;
+
+export interface IndiceMixFila {
+  clave: CategoriaPesos;
+  /** Unidades del plan, y esas unidades en $ al ticket objetivo y al real. Solo los meses que entran en la cuenta. */
+  plan: number;
+  objetivo: number;
+  real: number;
+  /** Meses del período que no entran (sin plan o sin ventas). */
+  afuera: number;
+}
+export interface IndiceMixPeriodo {
+  indice: number | null;
+  real: number;
+  objetivo: number;
+  filas: IndiceMixFila[];
+}
+
+/** Índice a mix constante de uno o varios meses: cada mes se valúa con su plan y sus tickets, y se suman. */
+export function indiceMixDelPeriodo(
+  data: { real: Pick<FacturacionGerenciaResult['real'], 'categoriasAdm'>; objetivo: Pick<FacturacionGerenciaResult['objetivo'], 'planVenta' | 'sillonesPesos' | 'colchonesPesos' | 'blockPesos' | 'reventaPesos'> },
+  idxs: number[],
+): IndiceMixPeriodo {
+  const filas = (['sillones', 'colchones', 'block', 'reventa'] as const).map((clave) => {
+    const real = data.real.categoriasAdm[clave];
+    const meses = idxs.map((i) => ({
+      nombre: String(i),
+      plan: data.objetivo.planVenta[clave][i] ?? 0,
+      objetivoPesos: data.objetivo[`${clave}Pesos`][i] ?? 0,
+      ticketReal: razon(real.neto[i] ?? 0, real.unidades[i] ?? 0),
+    }));
+    const r = indiceMixConstante(meses);
+    const plan = meses.reduce((s, m) => s + (r.afuera.includes(m.nombre) ? 0 : m.plan), 0);
+    return { clave, plan, objetivo: r.objetivo, real: r.real, afuera: r.afuera.length };
+  });
+  const real = filas.reduce((s, f) => s + f.real, 0);
+  const objetivo = filas.reduce((s, f) => s + f.objetivo, 0);
+  return { indice: razon(real, objetivo), real, objetivo, filas };
 }
 
 /** Suma de |neto| por categoría: los ajustes positivos de una categoría no compensan los negativos de otra. */

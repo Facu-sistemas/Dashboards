@@ -1,3 +1,5 @@
+import { TOLERANCIA_INDICE_MIX } from './resolvers/calculos-comercial';
+
 /**
  * Catálogo de indicadores del Tablero central (portado del Tablero V3 de Gastón).
  * Objetivo, dirección y tolerancia quedan fijos acá; el valor del mes lo calcula cada `resolver`
@@ -92,7 +94,7 @@ export const INDICADORES: Indicador[] = [
     decimales: 2,
     objetivo: 100,
     direccion: '+',
-    tolerancia: 0.05,
+    tolerancia: TOLERANCIA_INDICE_MIX,
     acumulado: false,
     formula: "Σ (unidades del plan de venta × ticket real) / Σ (unidades del plan de venta × ticket objetivo) × 100, en sillones, colchones, block y reventa. Como las unidades son las mismas arriba y abajo, mide solo el precio y no el mix vendido. Ticket real = facturado del mes con descuento y sin flete / unidades facturadas. Ticket objetivo = consensuado en $ / unidades del plan",
     frecuencia: "Mensual",
@@ -694,10 +696,10 @@ export const INDICADORES: Indicador[] = [
     direccion: '+',
     tolerancia: 0.15,
     acumulado: false,
-    formula: "Facturado del mes en $ (sin IVA, neto de notas de crédito) / objetivo consensuado en $ × 100, prorrateado por días hábiles si el mes está en curso. Alerta desde 85%, como en Gerencia General",
+    formula: "Facturado del mes en $ (sin IVA, neto de notas de crédito) / objetivo consensuado en $ (suma de sillones, colchones, block y reventa) × 100, prorrateado por días hábiles si el mes está en curso. Alerta desde 85%, como en Gerencia General",
     frecuencia: 'Mensual',
     responsable: "Gerente General",
-    fuenteDato: "Gerencia General > Facturación (facturas de Odoo; objetivo del tablero de gestión de Odoo)",
+    fuenteDato: "Gerencia General > Facturación (facturas de Odoo; objetivo de la hoja Facturacion($) del tablero de gestión de Odoo, fila OBJETIVO $ CONSENSUADO)",
     destino: "/gerencia-general/facturacion",
     resolver: "facturacionObjetivo",
   },

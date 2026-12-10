@@ -29,7 +29,7 @@ export interface ObjetivosGerencia {
   ventas: { sillones: number[]; colchones: number[]; block: number[]; reventa: number[]; reventaCant: number[] };
   produccion: { sillones: number[]; colchones: number[] };
   facturacionUnidades: { sillones: number[]; colchones: number[]; block: number[] };
-  /** Total $ y, por categoría, la hoja "Facturacion($)" (vacía si la hoja no existe). */
+  /** Hoja "Facturacion($)": por categoría y el total (su suma). Vacía si la hoja no existe. */
   facturacionPesos: { total: number[]; sillones: number[]; colchones: number[]; block: number[]; reventa: number[] };
   /** Columna "O = Total" de la misma planilla — el consensuado anual completo, para no tener que ir a Odoo a buscarlo. */
   totales: {
@@ -69,7 +69,7 @@ interface Row {
 
 /** Pestaña de objetivos de Gerencia General: se busca por nombre ("Hoja1" era el nombre anterior). */
 const HOJAS_GERENCIA = ['gerencia general', 'hoja1'];
-/** Pestaña con el objetivo en $ por categoría (sillones, colchones, block). Opcional: si no existe, esas filas quedan en 0. */
+/** Pestaña con el objetivo en $, total y por categoría. Opcional: si no existe, esas filas quedan en 0. */
 const HOJAS_PESOS = ['facturacion($)', 'facturacion ($)', 'facturacion $'];
 
 function hojaDe(doc: SheetDoc, nombres: string[]) {
@@ -218,10 +218,11 @@ export async function getObjetivosGerencia(year: number = Number(getArgentinaTod
   const facturacionSillonesRow = find(rows, facturacionStart, rows.length, 'consensuado sillones equivalente');
   const facturacionColchonesRow = find(rows, facturacionStart, rows.length, 'consensuado colchones unidad');
   const facturacionBlockRow = find(rows, facturacionStart, rows.length, 'consensuado block equivalente');
-  const facturacionPesosRow = find(rows, facturacionStart, rows.length, 'concensuado en $', 'consensuado en $');
 
-  // Hoja "Facturacion($)": objetivo en $ por categoría (opcional).
+  // Hoja "Facturacion($)": objetivo en $ por categoría y el total, que es su suma. El total NO sale de «Concensuado en $» de
+  // Gerencia General: ese número no coincide con las categorías y en 2027 repite el de 2026 (decidido 10/12/2026).
   const rowsPesos = rowsDelAnio(doc, readRows(doc, HOJAS_PESOS, true), year, HOJAS_PESOS);
+  const facturacionPesosRow = find(rowsPesos, 0, rowsPesos.length, 'objetivo $ consensuado');
   const pesosSillonesRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado sillones $', 'concensuado sillones $');
   const pesosColchonesRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado colchones $', 'concensuado colchones $');
   const pesosBlockRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado block $', 'concensuado block $');
