@@ -15,6 +15,8 @@ import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
 import FacturacionCategoriasTable from './FacturacionCategoriasTable';
 import { IndiceMixCard, IndiceMixDetalle } from './IndiceMix';
+import IndiceMixEvolutivo from './IndiceMixEvolutivo';
+import LecturaFacturacion from './LecturaFacturacion';
 import { indiceMixDelPeriodo } from '@/lib/tablero-central/resolvers/calculos-comercial';
 
 interface Props {
@@ -115,6 +117,7 @@ function FacturacionPesosInner() {
             'Reventa $': ticketDeCategoria('reventa', 'u.'),
           };
           const indiceMix = indiceMixDelPeriodo(data, idxs);
+          const otros = sum(otrosSerie, idxs);
 
           return (
             <>
@@ -143,6 +146,15 @@ function FacturacionPesosInner() {
                   <VentasGerenciaKpiCard key={c.label} label={c.label} tip={tipSinRecargo(c.label)} nota={notaTicket[c.label] || undefined} real={c.real} objetivoProrrateado={c.obj} format="currency" sinObjetivo={c.obj <= 0} consensuado={consensuadoDelPeriodo(periodo, c.mensual, c.anual)} />
                 ))}
                 <VentasGerenciaKpiCard
+                  label="Otros $"
+                  tip="Scrap, Materia Prima y Servicios facturados (sin el flete, que va aparte). Es lo que le falta a Sillones + Colchones + Block + Reventa para llegar al Total facturado $ sin flete. En el Estado de Resultado de Administración es la columna «Otros»."
+                  real={otros}
+                  objetivoProrrateado={0}
+                  format="currency"
+                  sinObjetivo
+                  nota="Sin objetivo. Sillones + Colchones + Block + Reventa + Otros = Total facturado $."
+                />
+                <VentasGerenciaKpiCard
                   label="Flete (recargo) $"
                   tip="Flete = recargo por región del cliente, que Odoo incluye dentro del precio de cada producto. Criterio de Administración: por línea de factura, recargo = facturado − facturado ÷ (1 + % de la región del cliente), en Sillones (con accesorios), Colchones y Reventa; Block y las bonificaciones no llevan recargo; las notas de crédito restan. Suma además el flete que se facture como producto aparte (FLETE CLIENTES / NC FLETE). Es lo que se resta de las categorías para llegar al total sin flete."
                   real={sum(data.real.recargoFacturadoPesos, idxs)}
@@ -159,10 +171,13 @@ function FacturacionPesosInner() {
               <CumplimientoBars
                 rows={[
                   ...categorias.map((c) => ({ label: c.label, tip: tipSinRecargo(c.label), pct: pctOf(c.real, c.obj), real: c.real, objetivo: c.obj, format: 'currency' as const, sinObjetivo: c.obj <= 0 })),
+                  { label: 'Otros $', tip: 'Scrap, Materia Prima y Servicios: no tienen objetivo, pero suman al total.', pct: null, real: otros, objetivo: 0, format: 'currency' as const, sinObjetivo: true },
                   { label: 'Total $', tip: fuenteDe('facturacion', 'Total facturado $'), pct: pctOf(totalPesos.real, totalPesos.obj), real: totalPesos.real, objetivo: totalPesos.obj, format: 'currency' as const, destacado: true },
                 ]}
-                nota="Facturación en $ (sin IVA, neta de notas de crédito) · Barra hasta 180% · línea = 100%."
+                nota="Facturación en $ (sin IVA, neta de notas de crédito) · Barra hasta 180% · línea = 100%. El total suma las cuatro categorías más «Otros» (que no tiene objetivo); el objetivo del total es la suma de las cuatro categorías, por eso su % queda algo más alto que el de ellas."
               />
+
+              <LecturaFacturacion data={data} idxs={idxs} otros={otros} />
 
               <IndiceMixDetalle indice={indiceMix} />
 
@@ -170,6 +185,7 @@ function FacturacionPesosInner() {
 
               <div className="flex flex-col gap-4">
                 <EvolutivoSemaforo title="Total facturado sin flete ($)" tip={fuenteDe('facturacion', 'Total facturado ($)')} year={data.year} real={totalSinFleteSerie} objetivo={data.objetivo.totalPesos} diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} nMeses={nMeses} format="currency" />
+                <IndiceMixEvolutivo data={data} nMeses={nMeses} year={data.year} />
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <FacturacionMixChart nMeses={nMeses} sillones={data.real.sillonesPesosSinRecargo} colchones={data.real.colchonesPesosSinRecargo} block={data.real.blockPesosSinRecargo} reventa={data.real.reventaPesosSinRecargo} otros={otrosSerie} />
                   <FacturacionMontoChart title="Flete / recargo ($)" real={data.real.recargoFacturadoPesos} nMeses={nMeses} />

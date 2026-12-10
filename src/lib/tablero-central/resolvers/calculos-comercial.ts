@@ -84,6 +84,86 @@ export function indiceMixDelPeriodo(
   return { indice: razon(real, objetivo), real, objetivo, filas };
 }
 
+export interface DesvioFila {
+  clave: CategoriaPesos;
+  /** Unidades facturadas y unidades del plan prorrateadas a los días hábiles transcurridos. */
+  unidades: number;
+  planUnidades: number;
+  /** Ticket real (con descuento, sin flete) y ticket objetivo. */
+  ticketReal: number;
+  ticketObjetivo: number;
+  /** Facturado neto y objetivo prorrateado, en $. */
+  real: number;
+  objetivo: number;
+  /** Lo que sumó o restó vender más o menos unidades que el plan, valuadas al ticket objetivo. */
+  efectoCantidad: number;
+  /** Lo que sumó o restó vender a un ticket distinto del objetivo, sobre las unidades realmente facturadas. */
+  efectoPrecio: number;
+}
+export interface DesvioFacturacion {
+  filas: DesvioFila[];
+  real: number;
+  objetivo: number;
+  efectoCantidad: number;
+  efectoPrecio: number;
+  /** Ticket real ÷ ticket objetivo del conjunto, y unidades reales ÷ unidades del plan (por categoría, ponderado al ticket objetivo). */
+  precioVsObjetivo: number | null;
+  cantidadVsPlan: number | null;
+}
+
+/**
+ * Por qué la facturación $ quedó arriba o abajo del objetivo: se parte la diferencia de cada categoría en
+ * cantidad (unidades facturadas vs. plan, al ticket objetivo) y precio (ticket real vs. objetivo, sobre las unidades facturadas).
+ * Cantidad + precio = facturado − objetivo, exacto. Una categoría sin plan, sin objetivo o sin ventas queda afuera.
+ * El plan y el objetivo se prorratean a los días hábiles transcurridos, igual que el % de cumplimiento.
+ */
+export function desvioFacturacion(
+  data: {
+    diasTranscurridos: number[];
+    diasTotal: number[];
+    real: Pick<FacturacionGerenciaResult['real'], 'categoriasAdm'>;
+    objetivo: Pick<FacturacionGerenciaResult['objetivo'], 'planVenta' | 'sillonesPesos' | 'colchonesPesos' | 'blockPesos' | 'reventaPesos'>;
+  },
+  idxs: number[],
+): DesvioFacturacion {
+  const filas: DesvioFila[] = [];
+  for (const clave of ['sillones', 'colchones', 'block', 'reventa'] as const) {
+    const adm = data.real.categoriasAdm[clave];
+    let unidades = 0;
+    let planUnidades = 0;
+    let real = 0;
+    let objetivo = 0;
+    let efectoCantidad = 0;
+    let efectoPrecio = 0;
+    for (const i of idxs) {
+      const plan = data.objetivo.planVenta[clave][i] ?? 0;
+      const objMes = data.objetivo[`${clave}Pesos`][i] ?? 0;
+      const u = adm.unidades[i] ?? 0;
+      const neto = adm.neto[i] ?? 0;
+      if (!(plan > 0 && objMes > 0 && u > 0)) continue;
+      const prorr = objetivoProrrateado(1, data.diasTranscurridos[i] ?? 0, data.diasTotal[i] ?? 0);
+      const planProrr = plan * prorr;
+      const objProrr = objMes * prorr;
+      const ticketObj = objMes / plan;
+      const ticketReal = neto / u;
+      unidades += u;
+      planUnidades += planProrr;
+      real += neto;
+      objetivo += objProrr;
+      efectoCantidad += (u - planProrr) * ticketObj;
+      efectoPrecio += u * (ticketReal - ticketObj);
+    }
+    if (unidades > 0) filas.push({ clave, unidades, planUnidades, ticketReal: real / unidades, ticketObjetivo: planUnidades > 0 ? objetivo / planUnidades : 0, real, objetivo, efectoCantidad, efectoPrecio });
+  }
+  const real = filas.reduce((s, f) => s + f.real, 0);
+  const objetivo = filas.reduce((s, f) => s + f.objetivo, 0);
+  const efectoCantidad = filas.reduce((s, f) => s + f.efectoCantidad, 0);
+  const efectoPrecio = filas.reduce((s, f) => s + f.efectoPrecio, 0);
+  // Unidades al ticket objetivo (las reales vs. las del plan) y el real vs. el mismo conjunto al ticket objetivo.
+  const unidadesAlObjetivo = filas.reduce((s, f) => s + f.unidades * f.ticketObjetivo, 0);
+  return { filas, real, objetivo, efectoCantidad, efectoPrecio, precioVsObjetivo: razon(real, unidadesAlObjetivo), cantidadVsPlan: razon(unidadesAlObjetivo, objetivo) };
+}
+
 /** Suma de |neto| por categoría: los ajustes positivos de una categoría no compensan los negativos de otra. */
 export function difAbsolutaPorCategoria(netos: number[]): number {
   return netos.reduce((s, n) => s + Math.abs(n), 0);
