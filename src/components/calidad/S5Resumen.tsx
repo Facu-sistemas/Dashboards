@@ -3,7 +3,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, Res
 import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
 import { fmtFecha, SGC_UMBRAL_AMARILLO as UMBRAL_AMARILLO, SGC_UMBRAL_VERDE as UMBRAL_VERDE } from './sgc-calc';
 import {
-  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, itemsDe, nombreMes, NOMBRE_S, porLinea, semaforo,
+  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, itemsDe, nombreMes, NOMBRE_S, objetivo5sDelMes, porLinea, semaforo,
   type ItemS5, type NumS, type Seguimiento,
 } from './s5-calc';
 import { Chip, Kpi, Section, SEM_TEXT } from './sgc-ui';
@@ -62,7 +62,7 @@ function GraficosLinea({
   const theme = useChartTheme();
   const { delMes, promS } = datosLinea(seg, mes);
   const colorSem = (pct: number | null) => (semaforo(pct) === 'verde' ? theme.secondary : semaforo(pct) === 'amarillo' ? theme.warn : theme.danger);
-  const evolucion = seg.meses.map((m) => ({ mes: nombreMes(m), pct: seg.promedios[m] == null ? null : Math.round(seg.promedios[m]! * 100) / 100 }));
+  const evolucion = seg.meses.map((m) => ({ mes: nombreMes(m), pct: seg.promedios[m] == null ? null : Math.round(seg.promedios[m]! * 100) / 100, obj: objetivo5sDelMes(m) }));
   const tt = tooltipStyle(theme);
 
   const barras = (
@@ -111,14 +111,14 @@ function GraficosLinea({
     </Section>
   );
   const evolucionSec = (
-    <Section title="Evolución del promedio" subtitle="Un punto por mes cargado.">
+    <Section title="Evolución del promedio" subtitle="Un punto por mes cargado; la línea punteada es el objetivo de cada mes.">
       <ResponsiveContainer width="100%" height={150}>
         <LineChart data={evolucion} margin={{ left: -16, right: 12, top: 8 }}>
           <CartesianGrid stroke={theme.grid} />
           <XAxis dataKey="mes" stroke={theme.axis} fontSize={11} />
           <YAxis domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
-          <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Promedio']} />
-          <ReferenceLine y={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
+          <Tooltip contentStyle={tt} formatter={(v: number, nombre: string) => [fmtPct(v), nombre === 'obj' ? 'Objetivo' : 'Promedio']} />
+          <Line type="stepAfter" dataKey="obj" stroke={theme.secondary} strokeWidth={1.5} strokeDasharray="4 4" dot={false} isAnimationActive={false} />
           <Line type="monotone" dataKey="pct" stroke={theme.primary} strokeWidth={2} dot={{ r: 4 }} connectNulls />
         </LineChart>
       </ResponsiveContainer>

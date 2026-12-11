@@ -278,6 +278,23 @@ export function porLinea(seg: Seguimiento, linea: Linea): Seguimiento {
   return { meses, filas, promedios };
 }
 
+/**
+ * Objetivo del promedio 5S por mes (%): hasta enero 2027 el 65%, y después sube escalonado (febrero 75%, marzo 85%, de abril en adelante 90%).
+ * Está fijo acá porque son pocos tramos; si empiezan a cambiar seguido conviene pasarlo a una tabla en la base.
+ */
+export const OBJETIVOS_5S: { desde: string; pct: number }[] = [
+  { desde: '0000-00', pct: 65 },
+  { desde: '2027-02', pct: 75 },
+  { desde: '2027-03', pct: 85 },
+  { desde: '2027-04', pct: 90 },
+];
+/** Objetivo vigente en un mes 'YYYY-MM'. */
+export function objetivo5sDelMes(mes: string): number {
+  let pct = OBJETIVOS_5S[0]!.pct;
+  for (const o of OBJETIVOS_5S) if (mes >= o.desde) pct = o.pct;
+  return pct;
+}
+
 /** Mismo semáforo que el SGC ISO 9001: rojo hasta 84%, amarillo 85–89%, verde desde 90%. */
 export const semaforo = semaforoSgc;
 export type { Semaforo };
