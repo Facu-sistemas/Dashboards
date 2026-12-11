@@ -102,6 +102,7 @@ export default function S5Auditorias({
       {edit && (
         <FormAuditoria
           inicial={edit.a}
+          conocidas={auditorias.map((x) => ({ tipo: x.tipo, area: x.area }))}
           nueva={edit.nueva}
           onClose={() => setEdit(null)}
           onGuardar={async (a) => { if (await onGuardar(a)) setEdit(null); }}
@@ -112,16 +113,18 @@ export default function S5Auditorias({
   );
 }
 
-function FormAuditoria({ inicial, nueva, onClose, onGuardar, onBorrar }: { inicial: Auditoria; nueva: boolean; onClose: () => void; onGuardar: (a: Auditoria) => Promise<void>; onBorrar: () => void }) {
+function FormAuditoria({ inicial, conocidas, nueva, onClose, onGuardar, onBorrar }: { inicial: Auditoria; conocidas: { tipo: TipoAuditoria; area: string }[]; nueva: boolean; onClose: () => void; onGuardar: (a: Auditoria) => Promise<void>; onBorrar: () => void }) {
   const editable = useSgcEditable();
   const [a, setA] = useState(inicial);
   const [soloPct, setSoloPct] = useState(inicial.manual !== null && !Object.keys(inicial.puntajes).length);
   const [guardando, setGuardando] = useState(false);
+  const [areaNueva, setAreaNueva] = useState(false);
+  const opcionesArea = [...new Set([...(a.tipo === 'interior' ? AREAS_INTERIOR : SECTORES_EXTERIOR), ...conocidas.filter((c) => c.tipo === a.tipo).map((c) => c.area), inicial.area])].sort((x, y) => x.localeCompare(y, 'es'));
   const items = itemsDe(a.tipo, a.area);
   const con4S = es4S(a.tipo, a.area);
   const r = calcAuditoria(soloPct ? { ...a, puntajes: {} } : { ...a, manual: null });
   const setPunt = (id: string, v: number | 'na') => setA((x) => ({ ...x, puntajes: { ...x.puntajes, [id]: x.puntajes[id] === v ? undefined! : v } }));
-  const listo = soloPct ? a.manual !== null : r.evaluados > 0;
+  const listo = (soloPct ? a.manual !== null : r.evaluados > 0) && a.area.trim() !== '';
 
   const guardar = async () => {
     setGuardando(true);
@@ -155,9 +158,17 @@ function FormAuditoria({ inicial, nueva, onClose, onGuardar, onBorrar }: { inici
       <fieldset disabled={!editable} className="contents">
         <div className="grid grid-cols-2 gap-3">
           <Campo label={a.tipo === 'interior' ? 'Área de planta' : 'Sector del predio'}>
-            <select className={inputCls} value={a.area} onChange={(e) => setA({ ...a, area: e.target.value })}>
-              {(a.tipo === 'interior' ? [...new Set([...AREAS_INTERIOR, a.area])] : [...new Set([...SECTORES_EXTERIOR, a.area])]).map((x) => <option key={x}>{x}</option>)}
-            </select>
+            {areaNueva ? (
+              <div className="flex gap-1">
+                <input autoFocus className={inputCls} value={a.area} onChange={(e) => setA({ ...a, area: e.target.value })} placeholder={a.tipo === 'interior' ? 'Nombre del área nueva' : 'Nombre del sector nuevo'} />
+                <button type="button" className={btnCls} title="Volver a la lista" onClick={() => { setAreaNueva(false); setA({ ...a, area: opcionesArea[0] ?? '' }); }}>↩</button>
+              </div>
+            ) : (
+              <select className={inputCls} value={a.area} onChange={(e) => { if (e.target.value === '__nueva') { setAreaNueva(true); setA({ ...a, area: '' }); } else setA({ ...a, area: e.target.value }); }}>
+                {opcionesArea.map((x) => <option key={x}>{x}</option>)}
+                <option value="__nueva">＋ Otra / nueva…</option>
+              </select>
+            )}
           </Campo>
           <Campo label="Fecha de la auditoría" hint="Define a qué mes pertenece: por área y mes vale la última auditoría">
             <input type="date" className={inputCls} value={a.fecha} onChange={(e) => setA({ ...a, fecha: e.target.value })} />
