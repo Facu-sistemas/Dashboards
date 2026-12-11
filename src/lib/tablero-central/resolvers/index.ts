@@ -20,7 +20,7 @@ import { saludCartera } from './saludCartera';
 import { clientesActivosMeta } from './clientesActivosMeta';
 import { reventaObjetivo } from './reventaObjetivo';
 import { cargaM3 } from './cargaM3';
-import { auditoria5s } from './auditoria5s';
+import { auditoria5s3s, auditoria5s4s } from './auditoria5s';
 import { productividadMo } from './productividadMo';
 
 /**
@@ -49,7 +49,8 @@ export const RESOLVERS: Record<string, Resolver> = {
   clientesActivosMeta,
   saludCartera,
   desvioEntrega,
-  auditoria5s,
+  auditoria5s3s,
+  auditoria5s4s,
   productividadMo,
   // Resultado de auditoría de calidad = avance del SGC ISO 9001 (mismo cálculo que el indicador de avance SGC)
   auditoriaCalidad: avanceSgc,
