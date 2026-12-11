@@ -22,6 +22,7 @@ import { reventaObjetivo } from './reventaObjetivo';
 import { cargaM3 } from './cargaM3';
 import { costoLogistico } from './costoLogistico';
 import { costoM3 } from './costoM3';
+import { stockRotacion } from './stockRotacion';
 import { auditoria5s3s, auditoria5s4s } from './auditoria5s';
 import { productividadMo } from './productividadMo';
 
@@ -49,6 +50,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   cargaM3,
   costoLogistico,
   costoM3,
+  stockRotacion,
   reventaObjetivo,
   clientesActivosMeta,
   saludCartera,

@@ -60,6 +60,7 @@ import AvanceCargaTab from '@/components/logistica/AvanceCargaTab.astro';
 import EmbalajeTab from '@/components/logistica/EmbalajeTab.astro';
 import EntregasTab from '@/components/logistica/EntregasTab.astro';
 import CostosLogisticosTab from '@/components/logistica/CostosLogisticosTab.astro';
+import RotacionStockTab from '@/components/logistica/RotacionStockTab.astro';
 import CostoDevolucionesTab from '@/components/calidad/CostoDevolucionesTab.astro';
 import QuizBandasTab from '@/components/calidad/QuizBandasTab.astro';
 import SgcTab from '@/components/calidad/SgcTab.astro';
@@ -170,6 +171,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'planta' && tabSlug === 'embalaje' && <EmbalajeTab />}
   {area.slug === 'logistica' && tabSlug === 'entregas' && <EntregasTab />}
   {area.slug === 'logistica' && tabSlug === 'costos-logisticos' && <CostosLogisticosTab />}
+  {area.slug === 'logistica' && tabSlug === 'rotacion-stock' && <RotacionStockTab />}
   {area.slug === 'finanzas' && tabSlug === 'facturacion-productos-test' && <FacturacionTestTab />}
   {area.slug === 'finanzas' && tabSlug === 'costos-test' && <CostosTestTab />}
   {area.slug === 'finanzas' && tabSlug === 'costos-productos-test' && <CostosProductosTestTab />}

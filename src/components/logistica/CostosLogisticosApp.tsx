@@ -88,12 +88,21 @@ function etiquetaPeriodo(per: string, year: number, desde: number, hasta: number
 const colorEstado = (e: ReturnType<typeof estadoDe>) =>
   e === 'verde' ? 'rgb(var(--status-green))' : e === 'amarillo' ? 'rgb(var(--status-yellow))' : e === 'rojo' ? 'rgb(var(--status-red))' : 'rgb(var(--slate-600))';
 
-function Kpi({ label, children, sub, hint, color }: { label: string; children: ReactNode; sub?: ReactNode; hint?: string; color?: string }) {
+const pesosExactos = (v: number) => `$${v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const pctExacto = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('es-AR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} %`);
+
+/** Card clickeable: un click alterna entre el valor resumido y el número entero sin redondear. */
+function Kpi({ label, children, sub, hint, color, exacto }: { label: string; children: ReactNode; sub?: ReactNode; hint?: string; color?: string; exacto: string }) {
+  const [entero, setEntero] = useState(false);
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900 p-4" title={hint}>
+    <div
+      className="cursor-pointer select-none rounded-lg border border-slate-800 bg-slate-900 p-4"
+      title={`${hint ?? ''}\n\nClick para ver el número entero sin redondear.`}
+      onClick={() => setEntero((v) => !v)}
+    >
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-2 text-3xl font-semibold text-slate-100" style={color ? { color } : undefined}>
-        {children}
+      <p className={`mt-2 font-semibold text-slate-100 ${entero ? 'text-2xl' : 'text-3xl'}`} style={color ? { color } : undefined}>
+        {entero ? exacto : children}
       </p>
       {sub && <p className="mt-1 text-xs text-slate-400">{sub}</p>}
     </div>
@@ -137,18 +146,19 @@ function SeccionCostos({ q, per, year, desde, hasta }: { q: ReturnType<typeof us
             <Kpi
               label={`Costo logístico · ${etiqueta}`}
               color={colorEstado(estado)}
+              exacto={pctExacto(d.periodo.pct)}
               sub={`Objetivo ${LOG02.objetivo}%`}
               hint={'Gastos del plan analítico Logística del período ÷ facturación total del período.\nEs el valor de LOG-02 en el Tablero central (en trimestre y acumulado, el tablero promedia los meses; acá se calcula sobre el total).'}
             >
               {pctTxt(d.periodo.pct)}
             </Kpi>
-            <Kpi label="Gastos del área" sub="Apuntes analíticos del plan Logística" hint={'Contabilidad > Reportes analíticos, plan LOGÍSTICA, de las dos empresas (Frontera Living S.A y Presupuesto). Los gastos son importes negativos en Odoo; acá se muestran en positivo.'}>
+            <Kpi label="Gastos del área" exacto={pesosExactos(d.periodo.gastos)} sub="Apuntes analíticos del plan Logística" hint={'Contabilidad > Reportes analíticos, plan LOGÍSTICA, de las dos empresas (Frontera Living S.A y Presupuesto). Los gastos son importes negativos en Odoo; acá se muestran en positivo.'}>
               {pesosM(d.periodo.gastos)}
             </Kpi>
-            <Kpi label="Facturación (Gerencia)" sub="Sin IVA, neta de notas de crédito" hint={'La misma facturación en pesos de Gerencia General > Facturación ($): lo FACTURADO, no lo despachado.'}>
+            <Kpi label="Facturación (Gerencia)" exacto={pesosExactos(d.periodo.facturacion)} sub="Sin IVA, neta de notas de crédito" hint={'La misma facturación en pesos de Gerencia General > Facturación ($): lo FACTURADO, no lo despachado.'}>
               {pesosM(d.periodo.facturacion)}
             </Kpi>
-            <Kpi label="Recupero de flete" sub={`${pctTxt(d.periodo.despacho.pctRecupero, 2)} de lo despachado`} hint={'Flete cobrado al cliente en lo despachado del período: Σ cantidad × recargo de la línea de venta (despachos a clientes menos devoluciones). Es el "Recupero de Flete" del Power BI de logística.'}>
+            <Kpi label="Recupero de flete" exacto={pesosExactos(d.periodo.despacho.recupero)} sub={`${pctTxt(d.periodo.despacho.pctRecupero, 2)} de lo despachado`} hint={'Flete cobrado al cliente en lo despachado del período: Σ cantidad × recargo de la línea de venta (despachos a clientes menos devoluciones). Es el "Recupero de Flete" del Power BI de logística.'}>
               {pesosM(d.periodo.despacho.recupero)}
             </Kpi>
           </div>
@@ -191,16 +201,16 @@ function SeccionCostos({ q, per, year, desde, hasta }: { q: ReturnType<typeof us
               Armado igual que la pantalla vieja del Power BI de logística, para poder compararlas. Ojo: "Facturación (despachado)" es el valor de lo despachado a clientes en el período (cantidad × precio con descuento y recargo, menos devoluciones), no lo facturado.
             </p>
             <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi label="Facturación (despachado)" hint={'Σ cantidad × precio unitario c/ desc. + recargo de los movimientos hechos hacia Partners/Customers, menos los que vuelven desde Partners/Customers, por fecha de traslado del remito. Es la "Facturación" de la pantalla vieja del Power BI.'}>
+              <Kpi label="Facturación (despachado)" exacto={pesosExactos(d.periodo.despacho.facturacion)} hint={'Σ cantidad × precio unitario c/ desc. + recargo de los movimientos hechos hacia Partners/Customers, menos los que vuelven desde Partners/Customers, por fecha de traslado del remito. Es la "Facturación" de la pantalla vieja del Power BI.'}>
                 {pesos(d.periodo.despacho.facturacion)}
               </Kpi>
-              <Kpi label="Recupero de flete" hint={'Σ cantidad × recargo de la línea de venta, con el mismo criterio. Es el "Recupero de Flete" de la pantalla vieja.'}>
+              <Kpi label="Recupero de flete" exacto={pesosExactos(d.periodo.despacho.recupero)} hint={'Σ cantidad × recargo de la línea de venta, con el mismo criterio. Es el "Recupero de Flete" de la pantalla vieja.'}>
                 {pesos(d.periodo.despacho.recupero)}
               </Kpi>
-              <Kpi label="Gastos del área" hint={'Suma de los apuntes analíticos del plan Logística. Es el "Gastos del Área" de la pantalla vieja.'}>
+              <Kpi label="Gastos del área" exacto={pesosExactos(d.periodo.gastos)} hint={'Suma de los apuntes analíticos del plan Logística. Es el "Gastos del Área" de la pantalla vieja.'}>
                 {pesos(d.periodo.gastos)}
               </Kpi>
-              <Kpi label="Porcentaje de recupero" hint={'Recupero de flete ÷ (facturación despachada − recupero de flete). Es el "Porcentaje de Recupero" de la pantalla vieja.'}>
+              <Kpi label="Porcentaje de recupero" exacto={pctExacto(d.periodo.despacho.pctRecupero)} hint={'Recupero de flete ÷ (facturación despachada − recupero de flete). Es el "Porcentaje de Recupero" de la pantalla vieja.'}>
                 {pctTxt(d.periodo.despacho.pctRecupero, 2)}
               </Kpi>
             </div>
@@ -328,18 +338,19 @@ function SeccionCostoM3({ q, per, year, desde, hasta }: { q: ReturnType<typeof u
             <Kpi
               label={`Índice · ${etiqueta}`}
               color={colorEstado(estado)}
+              exacto={pctExacto(d.periodo.indice)}
               sub={`Objetivo ${LOG03.objetivo} %`}
               hint={'(Costo ideal + ajustes de carga) ÷ (costo real + fletes a clientes) de las cargas del período, por la fecha de la carga.'}
             >
               {pctTxt(d.periodo.indice)}
             </Kpi>
-            <Kpi label="Costo real" sub={`${n0.format(d.periodo.km)} km · ${d.periodo.camiones} camiones`} hint={'Σ km de cada camión × tarifa por km de su proveedor a la fecha de la carga (pestañas CARGAS, CAMIONES y PROVEEDOR de la planilla). Más los fletes a clientes (pestaña FLETE CLIENTES) en el denominador del índice.'}>
+            <Kpi label="Costo real" exacto={pesosExactos(d.periodo.costoReal)} sub={`${n0.format(d.periodo.km)} km · ${d.periodo.camiones} camiones`} hint={'Σ km de cada camión × tarifa por km de su proveedor a la fecha de la carga (pestañas CARGAS, CAMIONES y PROVEEDOR de la planilla). Más los fletes a clientes (pestaña FLETE CLIENTES) en el denominador del índice.'}>
               {pesosM(d.periodo.costoReal)}
             </Kpi>
-            <Kpi label="Costo ideal" sub={`${n0.format(d.periodo.kmIdeal)} km ideales`} hint={'Por cada línea despachada: m³ ÷ 95 × km tope de la banda de flete de la región del cliente × 2 (ida y vuelta) × tarifa por km de BENETTI a la fecha de traslado.'}>
+            <Kpi label="Costo ideal" exacto={pesosExactos(d.periodo.costoIdeal)} sub={`${n0.format(d.periodo.kmIdeal)} km ideales`} hint={'Por cada línea despachada: m³ ÷ 95 × km tope de la banda de flete de la región del cliente × 2 (ida y vuelta) × tarifa por km de BENETTI a la fecha de traslado.'}>
               {pesosM(d.periodo.costoIdeal)}
             </Kpi>
-            <Kpi label="Diferencia" sub="Ideal − real (con ajustes y fletes)" hint={'Costo ideal + ajustes − costo real − fletes a clientes. Negativo = el costo real superó al ideal.'}>
+            <Kpi label="Diferencia" exacto={pesosExactos(d.periodo.costoIdeal + d.periodo.ajustes - d.periodo.costoReal - d.periodo.fleteClientes)} sub="Ideal − real (con ajustes y fletes)" hint={'Costo ideal + ajustes − costo real − fletes a clientes. Negativo = el costo real superó al ideal.'}>
               {pesosM(d.periodo.costoIdeal + d.periodo.ajustes - d.periodo.costoReal - d.periodo.fleteClientes)}
             </Kpi>
           </div>

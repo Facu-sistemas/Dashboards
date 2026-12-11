@@ -223,6 +223,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'mapa-destinos', name: 'Mapa de destinos' },
       { slug: 'entregas', name: 'Entregas' },
       { slug: 'costos-logisticos', name: 'Costos logísticos' },
+      { slug: 'rotacion-stock', name: 'Rotación de stock' },
     ],
   },
   {

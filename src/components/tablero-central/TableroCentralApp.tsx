@@ -28,6 +28,7 @@ interface ValorIndicador {
   valor: number | null;
   detalle?: string;
   objetivo?: number;
+  secundario?: { etiqueta: string; texto: string; ayuda?: string };
   calculadoEn?: string;
 }
 /** La línea de 12 meses son casi todos meses cerrados: si se calculó hace menos de esto, se reutiliza la guardada (el último punto se pisa con el número recién calculado). */
@@ -189,6 +190,8 @@ interface Fila {
   /** Objetivo del mes: el de Odoo/la web si el resolver lo trae, si no el fijo del catálogo. */
   objetivo: number;
   detalle?: string;
+  /** Segunda cifra bajo el valor (solo período Mes). */
+  secundario?: { etiqueta: string; texto: string; ayuda?: string };
   /** Sin nada guardado y calculando: se muestra el esqueleto. */
   cargando: boolean;
   /** Se muestra lo guardado mientras se recalcula por detrás. */
@@ -240,6 +243,11 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
               Objetivo {formatearValor(ind, f.objetivo)}
               {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, f.objetivo)}</span>}
             </div>
+            {f.secundario && valor != null && (
+              <div className="mt-1 text-xs font-semibold text-slate-400" title={f.secundario.ayuda}>
+                {f.secundario.etiqueta} <span className="font-bold tabular-nums text-slate-200">{f.secundario.texto}</span>
+              </div>
+            )}
             {(f.refrescando || f.calculadoEn) && (
               <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-600" title={f.calculadoEn ? `Calculado el ${new Date(f.calculadoEn).toLocaleString('es-AR')}` : undefined}>
                 {f.refrescando && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />}
@@ -480,6 +488,7 @@ function Contenido() {
         codigo: `${CODIGO_AREA[ind.area]}-${String(idxArea[ind.area]).padStart(2, '0')}`,
         valor,
         detalle,
+        secundario: periodo === 'mes' ? r?.secundario : undefined,
         cargando,
         refrescando: !!ind.resolver && !q?.data && !!guardado && !!q?.isFetching,
         calculadoEn: r?.calculadoEn,
