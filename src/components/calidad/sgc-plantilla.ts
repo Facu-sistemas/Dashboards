@@ -16,7 +16,6 @@ const checksVacios = (items: ItemCheck[]): ItemCheck[] => items.map((i) => ({ ..
 
 export const SGC_VACIO: SgcDatos = {
   general: matrizVacia(SGC_EJEMPLO.general),
-  colchones: matrizVacia(SGC_EJEMPLO.colchones),
   hallazgos: [],
   acciones: [],
   recall: checksVacios(SGC_EJEMPLO.recall),

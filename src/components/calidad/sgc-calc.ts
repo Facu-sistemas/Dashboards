@@ -6,6 +6,20 @@ export type Semaforo = 'verde' | 'amarillo' | 'rojo' | 'gris';
 export const UMBRAL_VERDE = 80;
 export const UMBRAL_AMARILLO = 50;
 
+/**
+ * Semáforo del tablero SGC ISO 9001: rojo hasta 84%, amarillo de 85% a 89%, verde desde 90%.
+ * (5S y el resto siguen con UMBRAL_VERDE / UMBRAL_AMARILLO de arriba.)
+ */
+export const SGC_UMBRAL_VERDE = 90;
+export const SGC_UMBRAL_AMARILLO = 85;
+
+export function semaforoSgc(pct: number | null): Semaforo {
+  if (pct === null) return 'gris';
+  if (pct >= SGC_UMBRAL_VERDE) return 'verde';
+  if (pct >= SGC_UMBRAL_AMARILLO) return 'amarillo';
+  return 'rojo';
+}
+
 export function semaforo(pct: number | null): Semaforo {
   if (pct === null) return 'gris';
   if (pct >= UMBRAL_VERDE) return 'verde';

@@ -3,13 +3,13 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import type { SgcDatos } from './sgc-types';
 import {
-  UMBRAL_AMARILLO,
-  UMBRAL_VERDE,
+  SGC_UMBRAL_AMARILLO,
+  SGC_UMBRAL_VERDE,
   avanceChecklist,
   fmtPct,
   hoyIso,
   resumenMatriz,
-  semaforo,
+  semaforoSgc,
   situacionAccion,
   type ResumenMatriz,
   type Semaforo,
@@ -17,7 +17,7 @@ import {
 import { Barra, Dot, Kpi, PctSem, Section } from './sgc-ui';
 
 export type Destino =
-  | { vista: 'general' | 'colchones'; area?: string }
+  | { vista: 'general'; area?: string }
   | { vista: 'hallazgos'; filtro?: 'sin_tratamiento' | 'abiertos' | 'finalizado' }
   | { vista: 'acciones'; filtro?: 'vencida' | 'abiertas' | 'por_vencer' | 'finalizada' }
   | { vista: 'checklists' };
@@ -34,7 +34,6 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
 export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Destino) => void }) {
   const theme = useChartTheme();
   const gen = useMemo(() => resumenMatriz(datos.general), [datos.general]);
-  const col = useMemo(() => resumenMatriz(datos.colchones), [datos.colchones]);
   const hoy = hoyIso();
   const acc = useMemo(() => datos.acciones.map((a) => situacionAccion(a, hoy)), [datos.acciones, hoy]);
   const vencidas = acc.filter((s) => s.sit === 'vencida').length;
@@ -48,39 +47,32 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
   const { bien, mal } = useMemo(() => {
     const bien: Punto[] = [];
     const mal: Punto[] = [];
-    const matrices: [string, 'general' | 'colchones', ResumenMatriz][] = [
-      ['General', 'general', gen],
-      ['Colchones', 'colchones', col],
-    ];
-    for (const [nombre, vista, r] of matrices) {
-      const verdes = r.areas.filter((a) => semaforo(a.pct) === 'verde').sort((a, b) => b.pct! - a.pct!);
-      const rojas = r.areas.filter((a) => semaforo(a.pct) === 'rojo').sort((a, b) => a.pct! - b.pct!);
-      for (const a of verdes.slice(0, 4))
-        bien.push({ texto: <><b>{a.area.nombre}</b> ({nombre}) al {fmtPct(a.pct)}</>, sem: 'verde', ir: { vista, area: a.area.id } });
-      if (verdes.length > 4) bien.push({ texto: `y ${verdes.length - 4} áreas más en verde (${nombre})`, sem: 'verde', ir: { vista } });
-      for (const a of rojas.slice(0, 5))
-        mal.push({
-          texto: <><b>{a.area.nombre}</b> ({nombre}) apenas al {fmtPct(a.pct)}</>,
-          detalle: `${a.pendientes + a.sinCargar} actividades sin arrancar, ${a.enProceso} en proceso`,
-          sem: 'rojo',
-          ir: { vista, area: a.area.id },
-        });
-      if (rojas.length > 5) mal.push({ texto: `y ${rojas.length - 5} áreas más en rojo (${nombre})`, sem: 'rojo', ir: { vista } });
-      const acts = r.actividades.filter((a) => a.pct !== null);
-      const fuertes = acts.filter((a) => a.pct! >= UMBRAL_VERDE);
-      const flojas = acts.filter((a) => a.pct! < 30).sort((a, b) => a.pct! - b.pct!);
-      if (fuertes.length)
-        bien.push({ texto: <>{nombre}: {fuertes.map((a) => a.actividad.corto).join(', ')} bien implementado en casi todas las áreas</>, sem: 'verde', ir: { vista } });
-      if (flojas.length)
-        mal.push({
-          texto: <>{nombre}: casi nadie tiene <b>{flojas.slice(0, 3).map((a) => a.actividad.corto.toLowerCase()).join(', ')}</b></>,
-          detalle: flojas.slice(0, 3).map((a) => `${a.actividad.nombre}: ${fmtPct(a.pct)}`).join(' · '),
-          sem: 'rojo',
-          ir: { vista },
-        });
-      const revisar = r.areas.reduce((s, a) => s + a.revisar, 0);
-      if (revisar) mal.push({ texto: `${revisar} casilleros marcados "a revisar" en ${nombre}`, sem: 'amarillo', ir: { vista } });
-    }
+    const vista = 'general' as const;
+    const verdes = gen.areas.filter((a) => semaforoSgc(a.pct) === 'verde').sort((a, b) => b.pct! - a.pct!);
+    const rojas = gen.areas.filter((a) => semaforoSgc(a.pct) === 'rojo').sort((a, b) => a.pct! - b.pct!);
+    for (const a of verdes.slice(0, 4)) bien.push({ texto: <><b>{a.area.nombre}</b> al {fmtPct(a.pct)}</>, sem: 'verde', ir: { vista, area: a.area.id } });
+    if (verdes.length > 4) bien.push({ texto: `y ${verdes.length - 4} áreas más en verde`, sem: 'verde', ir: { vista } });
+    for (const a of rojas.slice(0, 5))
+      mal.push({
+        texto: <><b>{a.area.nombre}</b> apenas al {fmtPct(a.pct)}</>,
+        detalle: `${a.pendientes + a.sinCargar} actividades sin arrancar, ${a.enProceso} en proceso`,
+        sem: 'rojo',
+        ir: { vista, area: a.area.id },
+      });
+    if (rojas.length > 5) mal.push({ texto: `y ${rojas.length - 5} áreas más en rojo`, sem: 'rojo', ir: { vista } });
+    const acts = gen.actividades.filter((a) => a.pct !== null);
+    const fuertes = acts.filter((a) => a.pct! >= SGC_UMBRAL_VERDE);
+    const flojas = acts.filter((a) => a.pct! < 30).sort((a, b) => a.pct! - b.pct!);
+    if (fuertes.length) bien.push({ texto: <>{fuertes.map((a) => a.actividad.corto).join(', ')} bien implementado en casi todas las áreas</>, sem: 'verde', ir: { vista } });
+    if (flojas.length)
+      mal.push({
+        texto: <>Casi nadie tiene <b>{flojas.slice(0, 3).map((a) => a.actividad.corto.toLowerCase()).join(', ')}</b></>,
+        detalle: flojas.slice(0, 3).map((a) => `${a.actividad.nombre}: ${fmtPct(a.pct)}`).join(' · '),
+        sem: 'rojo',
+        ir: { vista },
+      });
+    const revisar = gen.areas.reduce((s, a) => s + a.revisar, 0);
+    if (revisar) mal.push({ texto: `${revisar} casilleros marcados "a revisar"`, sem: 'amarillo', ir: { vista } });
     if (ncSin.length) {
       const nc = ncSin.filter((h) => h.tipo === 'nc').length;
       mal.push({
@@ -111,29 +103,27 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
     if (porVencer) mal.push({ texto: `${porVencer} acciones vencen esta semana`, sem: 'amarillo', ir: { vista: 'acciones', filtro: 'por_vencer' } });
     if (accFin) bien.push({ texto: `${accFin} acciones del plan finalizadas`, sem: 'verde', ir: { vista: 'acciones', filtro: 'finalizada' } });
     return { bien, mal };
-  }, [gen, col, ncSin, ncCerradas, vencidas, porVencer, accFin, datos.hallazgos]);
+  }, [gen, ncSin, ncCerradas, vencidas, porVencer, accFin, datos.hallazgos]);
 
   const evolucion = useMemo(() => {
-    const meses = [...new Set([...Object.keys(datos.general.historial), ...Object.keys(datos.colchones.historial)])].sort();
+    const meses = Object.keys(datos.general.historial).sort();
     return meses.map((m) => ({
       mes: `${MESES[Number(m.slice(5)) - 1]} ${m.slice(2, 4)}`,
       General: datos.general.historial[m] ?? null,
-      Colchones: datos.colchones.historial[m] ?? null,
     }));
-  }, [datos.general.historial, datos.colchones.historial]);
+  }, [datos.general.historial]);
 
   const tooltip = {
     contentStyle: { background: theme.tooltipBg, border: `1px solid ${theme.tooltipBorder}`, borderRadius: 8 },
     labelStyle: { color: theme.tooltipText },
     itemStyle: { color: theme.tooltipText },
   };
-  const hintAvance = `Promedio de las áreas. Cada área: terminado = 100%, en proceso = 50%, pendiente = 0%, no aplica no cuenta; ponderado por fase (sensibilización 15%, documentación 25%, ejecución y control 40%, verificación 20%). Verde ≥ ${UMBRAL_VERDE}%, amarillo ≥ ${UMBRAL_AMARILLO}%.`;
+  const hintAvance = `Promedio de las áreas. Cada área: terminado = 100%, en proceso = 50%, pendiente = 0%, no aplica no cuenta; ponderado por fase (sensibilización 15%, documentación 25%, ejecución y control 40%, verificación 20%). Semáforo: rojo hasta ${SGC_UMBRAL_AMARILLO - 1}%, amarillo de ${SGC_UMBRAL_AMARILLO}% a ${SGC_UMBRAL_VERDE - 1}%, verde desde ${SGC_UMBRAL_VERDE}%.`;
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <Kpi label="SGC general" value={fmtPct(gen.total)} sem={semaforo(gen.total)} hint={hintAvance} sub={`${gen.conDatos} áreas`} onClick={() => ir({ vista: 'general' })} />
-        <Kpi label="SGC colchones" value={fmtPct(col.total)} sem={semaforo(col.total)} hint={hintAvance} sub={`${col.conDatos} áreas`} onClick={() => ir({ vista: 'colchones' })} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="SGC general" value={fmtPct(gen.total)} sem={semaforoSgc(gen.total)} hint={hintAvance} sub={`${gen.conDatos} áreas`} onClick={() => ir({ vista: 'general' })} />
         <Kpi
           label="No conformidades abiertas"
           value={ncAbiertas}
@@ -150,7 +140,7 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
           sub={`${porVencer} vencen esta semana`}
           onClick={() => ir({ vista: 'acciones', filtro: 'vencida' })}
         />
-        <Kpi label="Procedimientos" value={fmtPct(proced)} sem={semaforo(proced)} hint="Avance de los procedimientos generales (ISO 9001) y operativos." onClick={() => ir({ vista: 'checklists' })} />
+        <Kpi label="Procedimientos" value={fmtPct(proced)} sem={semaforoSgc(proced)} hint="Avance de los procedimientos generales (ISO 9001) y operativos." onClick={() => ir({ vista: 'checklists' })} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -158,7 +148,7 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
         <Lista titulo="Lo que no está bien" sem="rojo" puntos={mal} vacio="Nada para marcar. ¡Todo en orden!" ir={ir} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Section title="Evolución mensual" subtitle="% de implementación total, se registra solo cada mes al guardar cambios en la matriz.">
           {evolucion.length < 2 ? (
             <p className="py-8 text-center text-sm text-slate-500">Hace falta al menos dos meses de datos para ver la evolución.</p>
@@ -170,16 +160,14 @@ export default function SgcResumen({ datos, ir }: { datos: SgcDatos; ir: (d: Des
                   <XAxis dataKey="mes" tick={{ fill: theme.axis, fontSize: 11 }} />
                   <YAxis domain={[0, 100]} tick={{ fill: theme.axis, fontSize: 11 }} unit="%" />
                   <Tooltip {...tooltip} formatter={(v: number) => fmtPct(v)} />
-                  <ReferenceLine y={UMBRAL_VERDE} stroke="rgb(var(--status-green))" strokeDasharray="4 4" />
+                  <ReferenceLine y={SGC_UMBRAL_VERDE} stroke="rgb(var(--status-green))" strokeDasharray="4 4" />
                   <Line type="monotone" dataKey="General" stroke="rgb(var(--brand-500))" strokeWidth={2} dot connectNulls />
-                  <Line type="monotone" dataKey="Colchones" stroke="rgb(var(--accent-amber))" strokeWidth={2} dot connectNulls />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           )}
         </Section>
-        <Ranking titulo="Áreas — general" r={gen} onArea={(id) => ir({ vista: 'general', area: id })} />
-        <Ranking titulo="Áreas — colchones" r={col} onArea={(id) => ir({ vista: 'colchones', area: id })} />
+        <Ranking titulo="Áreas" r={gen} onArea={(id) => ir({ vista: 'general', area: id })} />
       </div>
     </div>
   );

@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from 're
 /** ¿La cuenta actual puede editar el tablero? (solo Laura y dev; ver lib/calidad-sgc-permisos.ts). */
 export const SgcEditableContext = createContext(true);
 export const useSgcEditable = () => useContext(SgcEditableContext);
-import { fmtPct, semaforo, type Semaforo } from './sgc-calc';
+import { fmtPct, semaforoSgc, type Semaforo } from './sgc-calc';
 import type { EstadoItem } from './sgc-types';
 
 export const SEM_BG: Record<Semaforo, string> = {
@@ -50,7 +50,7 @@ export function Chip({ sem, children, title }: { sem: Semaforo; children: ReactN
 
 /** Barra de avance coloreada con el semáforo. */
 export function Barra({ pct, className = '' }: { pct: number | null; className?: string }) {
-  const sem = semaforo(pct);
+  const sem = semaforoSgc(pct);
   return (
     <div className={`h-2 w-full overflow-hidden rounded-full bg-slate-800 ${className}`}>
       <div className={`h-full rounded-full ${SEM_BG[sem]} transition-all`} style={{ width: `${Math.max(0, Math.min(100, pct ?? 0))}%` }} />
@@ -59,7 +59,7 @@ export function Barra({ pct, className = '' }: { pct: number | null; className?:
 }
 
 export function PctSem({ pct, className = '' }: { pct: number | null; className?: string }) {
-  return <span className={`font-semibold tabular-nums ${SEM_TEXT[semaforo(pct)]} ${className}`}>{fmtPct(pct)}</span>;
+  return <span className={`font-semibold tabular-nums ${SEM_TEXT[semaforoSgc(pct)]} ${className}`}>{fmtPct(pct)}</span>;
 }
 
 export function Kpi({ label, value, hint, sem, sub, onClick }: { label: string; value: ReactNode; hint: string; sem?: Semaforo; sub?: ReactNode; onClick?: () => void }) {

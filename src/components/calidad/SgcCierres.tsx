@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import type { CierreSgc, CierresSgc, Hallazgo, SgcDatos } from './sgc-types';
-import { ESTADO_HALLAZGO, ESTADO_ITEM, TIPO_HALLAZGO, fmtPct, hoyIso, semaforo } from './sgc-calc';
+import { ESTADO_HALLAZGO, ESTADO_ITEM, TIPO_HALLAZGO, fmtPct, hoyIso, semaforoSgc } from './sgc-calc';
 import {
   compararActividades,
   compararChecklist,
@@ -15,7 +15,6 @@ import {
 import { Barra, Chip, Dot, ESTADO_CELDA, PctSem, Section, btnCls, btnPrimCls, inputCls, useSgcEditable } from './sgc-ui';
 
 const HOY = 'hoy';
-type Matriz = 'general' | 'colchones';
 
 const TENDENCIA: Record<Tendencia, { label: string; sem: 'verde' | 'rojo' | 'gris' | 'amarillo'; icon: string }> = {
   subio: { label: 'Subió', sem: 'verde', icon: '▲' },
@@ -59,7 +58,6 @@ export default function SgcCierres({
   const editable = useSgcEditable();
   const [desde, setDesde] = useState<string | null>(null);
   const [hasta, setHasta] = useState<string>(HOY);
-  const [matriz, setMatriz] = useState<Matriz>('general');
   const [soloCambios, setSoloCambios] = useState(true);
 
   // Por defecto: último cierre contra hoy (si el último cierre es del mes en curso y hay uno anterior, el anterior contra hoy).
@@ -69,8 +67,8 @@ export default function SgcCierres({
   const etiquetaA = desdeEf ? `Cierre ${nombreMes(desdeEf)}` : '';
   const etiquetaB = hasta === HOY ? 'Hoy' : `Cierre ${nombreMes(hasta)}`;
 
-  const areas = useMemo(() => compararMatriz(fotoA?.datos[matriz], fotoB?.[matriz]), [fotoA, fotoB, matriz]);
-  const acts = useMemo(() => compararActividades(fotoA?.datos[matriz], fotoB?.[matriz]), [fotoA, fotoB, matriz]);
+  const areas = useMemo(() => compararMatriz(fotoA?.datos.general, fotoB?.general), [fotoA, fotoB]);
+  const acts = useMemo(() => compararActividades(fotoA?.datos.general, fotoB?.general), [fotoA, fotoB]);
   const ncs = useMemo(() => compararHallazgos(fotoA?.datos.hallazgos, fotoB?.hallazgos), [fotoA, fotoB]);
   const procs = useMemo(() => compararChecklist(fotoA?.datos.procedimientos, fotoB?.procedimientos), [fotoA, fotoB]);
   const indA = useMemo(() => (fotoA ? indicadores(fotoA.datos, finDeMes(fotoA.mes)) : null), [fotoA]);
@@ -132,8 +130,8 @@ export default function SgcCierres({
   const peor = [...conDelta].sort((x, y) => x.delta! - y.delta!)[0];
   const pasaronTerminado = areas.reduce((s, a) => s + a.cambios.filter((c) => c.ahora === 'terminado').length, 0);
   const retrocesos = areas.reduce((s, a) => s + a.cambios.filter((c) => c.sentido === -1).length, 0);
-  const totA = indA[matriz];
-  const totB = indB[matriz];
+  const totA = indA.general;
+  const totB = indB.general;
   const deltaTot = totA !== null && totB !== null ? totB - totA : null;
 
   const frases: { sem: 'verde' | 'rojo' | 'amarillo' | 'gris'; texto: ReactNode }[] = [];
@@ -175,20 +173,13 @@ export default function SgcCierres({
             ))}
           </select>
         </label>
-        <div className="ml-auto flex gap-1 rounded-lg border border-slate-800 p-1">
-          {(['general', 'colchones'] as Matriz[]).map((m) => (
-            <button key={m} onClick={() => setMatriz(m)} className={`rounded-md px-3 py-1 text-sm ${matriz === m ? 'bg-brand-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
-              Matriz {m}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* ---------- resumen ---------- */}
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="flex flex-col justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-5 lg:col-span-2">
           <p className="text-xs uppercase tracking-wide text-slate-500" title="Promedio de avance de las áreas (ponderado por fase), en cada foto.">
-            Implementación SGC {matriz}
+            Implementación SGC
           </p>
           <div className="flex items-end gap-4">
             <div>
@@ -304,7 +295,7 @@ function FilaArea({ a }: { a: CambioArea }) {
     <tr className="align-top">
       <td className="py-2 pr-3">
         <span className="flex items-center gap-2 text-slate-200">
-          <Dot sem={semaforo(a.ahora ?? a.antes)} />
+          <Dot sem={semaforoSgc(a.ahora ?? a.antes)} />
           {a.nombre}
         </span>
       </td>
@@ -375,8 +366,6 @@ function Evolucion({ lista, datos }: { lista: CierreSgc[]; datos: SgcDatos }) {
               <th className="pb-2 pr-3 text-left font-medium">Foto</th>
               <th className="pb-2 pr-3 font-medium" title="% de implementación de la matriz general">General</th>
               <th className="pb-2 pr-3 font-medium" />
-              <th className="pb-2 pr-3 font-medium" title="% de implementación de la matriz de colchones">Colchones</th>
-              <th className="pb-2 pr-3 font-medium" />
               <th className="pb-2 pr-3 font-medium" title="No conformidades no finalizadas">NC abiertas</th>
               <th className="pb-2 pr-3 font-medium" title="No conformidades sin tratamiento">Sin tratar</th>
               <th className="pb-2 font-medium" title="Avance de los procedimientos">Procedim.</th>
@@ -393,8 +382,6 @@ function Evolucion({ lista, datos }: { lista: CierreSgc[]; datos: SgcDatos }) {
                   </td>
                   <td className="py-2 pr-3"><PctSem pct={f.ind.general} /></td>
                   <td className="py-2 pr-3 text-xs">{p && <Delta d={dif(f.ind.general, p.general)} />}</td>
-                  <td className="py-2 pr-3"><PctSem pct={f.ind.colchones} /></td>
-                  <td className="py-2 pr-3 text-xs">{p && <Delta d={dif(f.ind.colchones, p.colchones)} />}</td>
                   <td className="py-2 pr-3 tabular-nums">{f.ind.ncAbiertas}{p && <span className="ml-1.5 text-xs"><Delta d={f.ind.ncAbiertas - p.ncAbiertas} invertir unidad="" /></span>}</td>
                   <td className="py-2 pr-3 tabular-nums">{f.ind.ncSin}</td>
                   <td className="py-2"><PctSem pct={f.ind.procedimientos} /></td>

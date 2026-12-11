@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ACTIVIDADES, FASES, type AreaSgc, type EstadoItem, type MatrizSgc } from './sgc-types';
-import { ESTADO_ITEM, UMBRAL_AMARILLO, UMBRAL_VERDE, fmtPct, nuevoId, resumenMatriz, semaforo, type AvanceArea } from './sgc-calc';
+import { ESTADO_ITEM, SGC_UMBRAL_AMARILLO, SGC_UMBRAL_VERDE, fmtPct, nuevoId, resumenMatriz, semaforoSgc, type AvanceArea } from './sgc-calc';
 import { Barra, Chip, Dot, ESTADO_CELDA, PctSem, Section, btnCls, inputCls, useSgcEditable } from './sgc-ui';
 
 type Orden = 'planilla' | 'peor' | 'mejor';
@@ -89,7 +89,7 @@ export default function SgcMatriz({
   };
 
   const cuenta = { verde: 0, amarillo: 0, rojo: 0, gris: 0 };
-  for (const a of res.areas) cuenta[semaforo(a.pct)]++;
+  for (const a of res.areas) cuenta[semaforoSgc(a.pct)]++;
 
   return (
     <div className="flex flex-col gap-4">
@@ -127,7 +127,7 @@ export default function SgcMatriz({
             <span className={`h-4 w-4 rounded ${ESTADO_CELDA.vacio.cls}`} />
             Sin cargar
           </span>
-          <span className="ml-auto flex items-center gap-3" title={`Semáforo del área: verde ≥ ${UMBRAL_VERDE}%, amarillo ≥ ${UMBRAL_AMARILLO}%, rojo por debajo.`}>
+          <span className="ml-auto flex items-center gap-3" title={`Semáforo del área: rojo hasta ${SGC_UMBRAL_AMARILLO - 1}%, amarillo de ${SGC_UMBRAL_AMARILLO}% a ${SGC_UMBRAL_VERDE - 1}%, verde desde ${SGC_UMBRAL_VERDE}%.`}>
             <span className="flex items-center gap-1"><Dot sem="verde" /> {cuenta.verde}</span>
             <span className="flex items-center gap-1"><Dot sem="amarillo" /> {cuenta.amarillo}</span>
             <span className="flex items-center gap-1"><Dot sem="rojo" /> {cuenta.rojo}</span>
@@ -195,7 +195,7 @@ export default function SgcMatriz({
                             className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-slate-200 hover:text-white"
                             title="Ver qué está bien y qué falta en esta área"
                           >
-                            <Dot sem={semaforo(pct)} />
+                            <Dot sem={semaforoSgc(pct)} />
                             <span className="truncate">{area.nombre}</span>
                             <span className="ml-auto text-xs text-slate-500">{abiertaEsta ? '▴' : '▾'}</span>
                           </button>
@@ -330,7 +330,7 @@ function Diagnostico({ fila }: { fila: AvanceArea }) {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
         {fila.porFase.map((f) => (
-          <Chip key={f.fase.id} sem={semaforo(f.pct)} title={`${f.aplicables} actividades que aplican en la fase. Pesa ${Math.round(f.fase.peso * 100)}%.`}>
+          <Chip key={f.fase.id} sem={semaforoSgc(f.pct)} title={`${f.aplicables} actividades que aplican en la fase. Pesa ${Math.round(f.fase.peso * 100)}%.`}>
             {f.fase.nombre}: {f.pct === null ? 'no aplica' : fmtPct(f.pct)}
           </Chip>
         ))}

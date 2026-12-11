@@ -16,7 +16,6 @@ type Vista = Destino['vista'] | 'resumen' | 'cierres';
 const VISTAS: { v: Vista; label: string }[] = [
   { v: 'resumen', label: 'Resumen' },
   { v: 'general', label: 'Matriz general' },
-  { v: 'colchones', label: 'Matriz colchones' },
   { v: 'hallazgos', label: 'No conformidades' },
   { v: 'acciones', label: 'Plan de acción' },
   { v: 'checklists', label: 'Procedimientos' },
@@ -121,7 +120,7 @@ function SgcInner() {
     if (!editable) return;
     let v = valor;
     // Las matrices registran solas el % del mes en curso para el gráfico de evolución.
-    if (s === 'general' || s === 'colchones') {
+    if (s === 'general') {
       const m = valor as SgcDatos['general'];
       const total = resumenMatriz(m).total;
       if (total !== null) v = { ...m, historial: { ...m.historial, [mesActual()]: Math.round(total * 100) / 100 } } as SgcDatos[K];
@@ -131,7 +130,7 @@ function SgcInner() {
   };
 
   const ir = (d: Destino) => {
-    if (d.vista === 'general' || d.vista === 'colchones') setFoco(d.area ?? null);
+    if (d.vista === 'general') setFoco(d.area ?? null);
     if (d.vista === 'hallazgos' && d.filtro) setFiltroH(d.filtro);
     if (d.vista === 'acciones' && d.filtro) setFiltroA(d.filtro);
     setVista(d.vista);
@@ -188,7 +187,6 @@ function SgcInner() {
 
       {vista === 'resumen' && <SgcResumen datos={datos} ir={ir} />}
       {vista === 'general' && <SgcMatriz key="general" matriz={datos.general} onChange={(m) => set('general', m)} foco={foco} onFocoUsado={usarFoco} />}
-      {vista === 'colchones' && <SgcMatriz key="colchones" matriz={datos.colchones} onChange={(m) => set('colchones', m)} foco={foco} onFocoUsado={usarFoco} />}
       {vista === 'hallazgos' && <SgcHallazgos key={filtroH} hallazgos={datos.hallazgos} onChange={(h) => set('hallazgos', h)} filtroInicial={filtroH} />}
       {vista === 'acciones' && <SgcAcciones key={filtroA} acciones={datos.acciones} onChange={(a) => set('acciones', a)} filtroInicial={filtroA} />}
       {vista === 'cierres' && <SgcCierres datos={datos} cierres={cierres.data} mesActual={mesActual()} onCerrar={cerrarMes} cerrando={cerrando} />}

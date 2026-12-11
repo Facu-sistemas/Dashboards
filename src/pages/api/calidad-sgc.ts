@@ -19,7 +19,6 @@ const checks = z.array(z.object({ id: txt(40), nombre: txt(500), grupo: txt(200)
 
 const esquemas = {
   general: matriz,
-  colchones: matriz,
   hallazgos: z
     .array(
       z.object({
@@ -67,7 +66,7 @@ const esquemas = {
   procedimientos: checks,
 } as const;
 
-const bodySchema = z.object({ seccion: z.enum(['general', 'colchones', 'hallazgos', 'acciones', 'recall', 'procedimientos']), datos: z.unknown() });
+const bodySchema = z.object({ seccion: z.enum(['general', 'hallazgos', 'acciones', 'recall', 'procedimientos']), datos: z.unknown() });
 
 const puedeVer = (locals: App.Locals) => locals.usuario?.areasPermitidas.includes('gestion-calidad') ?? false;
 

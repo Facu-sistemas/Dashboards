@@ -3,7 +3,7 @@ import type { CierreSgc, CierresSgc, SeccionSgc, SgcGuardado } from '@/component
 
 /**
  * Tablero "Sistema de Gestión (ISO 9001)" de Gestión de Calidad: una fila por sección
- * (general, colchones, hallazgos, acciones, recall, procedimientos) con el documento entero
+ * (general, hallazgos, acciones, recall, procedimientos) con el documento entero
  * en jsonb. Tabla creada a mano con docs/calidad-sgc-schema.sql. Si no existe, la lectura
  * devuelve `disponible: false` y la pantalla avisa que los cambios no se guardan.
  */

@@ -125,7 +125,6 @@ export interface ItemCheck {
 
 export interface SgcDatos {
   general: MatrizSgc;
-  colchones: MatrizSgc;
   hallazgos: Hallazgo[];
   acciones: Accion[];
   recall: ItemCheck[];
@@ -133,7 +132,7 @@ export interface SgcDatos {
 }
 
 export type SeccionSgc = keyof SgcDatos;
-export const SECCIONES: SeccionSgc[] = ['general', 'colchones', 'hallazgos', 'acciones', 'recall', 'procedimientos'];
+export const SECCIONES: SeccionSgc[] = ['general', 'hallazgos', 'acciones', 'recall', 'procedimientos'];
 
 /** Foto del tablero al cierre de un mes (tabla calidad_sgc_cierres). Las secciones pueden faltar si nunca se guardaron. */
 export interface CierreSgc {

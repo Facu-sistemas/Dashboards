@@ -111,7 +111,6 @@ export function indicadores(d: Partial<SgcDatos>, hoy: string) {
   const vencidas = (d.acciones ?? []).filter((a) => situacionAccion(a, hoy).sit === 'vencida').length;
   return {
     general: d.general ? resumenMatriz(d.general).total : null,
-    colchones: d.colchones ? resumenMatriz(d.colchones).total : null,
     ncAbiertas,
     ncSin,
     vencidas,
