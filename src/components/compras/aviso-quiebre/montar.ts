@@ -234,7 +234,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       dt.innerHTML = '<td colspan="8"><div class="it ' + SEL + '">' +
         '<div>' + when(a) + nums(a, v) + '<div class="meta">' + esc(a.ori) + (a.abc ? ' · clase ' + esc(a.abc) : '') + '</div></div>' +
         '<div class="fix">' + why(a) + vivoTxt(a, v) + '</div>' +
-        '<div class="ack"><label class="hint">Estado de gestión <select class="gsel"' + (habilitado ? '' : ' disabled title="Falta crear la tabla en Supabase (docs/aviso-quiebre-gestion.sql)"') + '>' +
+        '<div class="ack"><label class="hint">Estado de gestión <select class="gsel"' + (habilitado ? '' : ' disabled title="Falta crear la tabla aviso_quiebre_gestion en Supabase"') + '>' +
           ['', 'en_gestion', 'resuelto'].map(k => '<option value="' + k + '"' + ((g ? g.estado : '') === k ? ' selected' : '') + '>' + (k ? EST[k] : 'Sin gestionar') + '</option>').join('') + '</select></label>' +
         '<input class="nt" type="text" maxlength="140" placeholder="Qué se hizo (ej: OC P02420 urgente, se cambió por X)" aria-label="Nota sobre ' + esc(a.sku) + '" value="' + esc(g ? g.nota : '') + '"' + (habilitado ? '' : ' disabled') + '>' +
         (g ? '<div class="note">' + esc(g.usuario === yo ? 'Vos' : g.usuario) + ' · ' + fd(String(g.en).slice(0,10)) + '</div>' : '') + '</div></div></td>';
@@ -286,7 +286,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
         '<div class="expl"><p>Estos insumos del aviso <b>no se encuentran en Odoo con el mismo nombre</b> (por ejemplo, porque el producto se renombró, se archivó o se reemplazó). Mientras no se confirmen, se muestran con los valores de la foto y no en vivo.</p>' +
         '<p>Para cada uno, elegí de la lista el producto de Odoo que corresponde y tocá <b>Confirmar</b>. Si ya no existe en Odoo, elegí <b>"Ya no existe / sin equivalente"</b>: deja de figurar como pendiente y sigue con los valores de la foto. Lo confirmado queda guardado y se aplica enseguida a todos.</p>' +
         '<p class="hint">Los candidatos se sugieren por parecido de nombre y pueden estar equivocados: fijate el stock y el costo antes de confirmar.</p></div>' +
-        (EQ.disponible ? '' : '<p class="msg-err" role="status">Falta crear la tabla de equivalencias en Supabase (docs/aviso-quiebre-equivalencias.sql): por ahora no se puede guardar.</p>') +
+        (EQ.disponible ? '' : '<p class="msg-err" role="status">Falta crear la tabla de equivalencias en Supabase (aviso_quiebre_equivalencias): por ahora no se puede guardar.</p>') +
         (msg ? '<p class="' + (msg.err ? 'msg-err' : '') + '" role="status">' + esc(msg.t) + '</p>' : '') +
         '<div class="tw"><table><thead><tr><th class="l">Insumo del aviso</th><th class="l">Categoría</th><th class="l">Producto de Odoo</th><th></th></tr></thead><tbody>' +
         (pend.length ? pend.map((p, i) => '<tr><td class="l" style="white-space:normal;min-width:220px">' + esc(p.sku) + '</td><td class="l">' + esc(p.categoria) + '</td><td class="l"><select data-i="' + i + '" aria-label="Producto de Odoo para ' + esc(p.sku) + '"><option value="">Elegir…</option>' + p.candidatos.map(op).join('') + '<option value="0">Ya no existe / sin equivalente</option></select></td><td><button type="button" class="btn sm" data-ok="' + i + '">Confirmar</button></td></tr>').join('') : '<tr><td colspan="4" class="l">No quedan insumos pendientes.</td></tr>') +
@@ -319,6 +319,6 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     if (SEL) $('groups').scrollIntoView({block: 'nearest', behavior: 'smooth'});
   }));
   if (opts.sinPlanN) opts.sinPlanN().then(n => { if (typeof n === 'number') $('nsp').textContent = String(n); }).catch(() => {});
-  if (!habilitado) status('El estado de gestión todavía no está habilitado (falta crear la tabla en Supabase: docs/aviso-quiebre-gestion.sql).');
+  if (!habilitado) status('El estado de gestión todavía no está habilitado (falta crear la tabla aviso_quiebre_gestion en Supabase).');
   render();
 }
