@@ -53,8 +53,9 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '<button type="button" class="lv rojo" data-l="rojo" aria-pressed="false"><span class="n">' + cuenta('rojo') + '</span><span class="t">Va a faltar</span><span class="d">Se queda sin stock antes de que pueda llegar una compra nueva. Hay que ajustar la producción o buscar un sustituto.</span></button>' +
       '<button type="button" class="lv naranja" data-l="naranja" aria-pressed="false"><span class="n">' + cuenta('naranja') + '</span><span class="t">Falta si se atrasa una entrega</span><span class="d">Depende de una orden que ya está vencida o sin fecha. Si el proveedor entrega, no falta.</span></button>' +
       '<button type="button" class="lv amarillo" data-l="amarillo" aria-pressed="false"><span class="n">' + cuenta('amarillo') + '</span><span class="t">Compra a tiempo</span><span class="d">Faltaría dentro del período de aviso, pero todavía se llega comprando. Compras emite la orden antes de la fecha indicada.</span></button>' +
+      '<button type="button" class="lv sinplan" data-l="sinplan" aria-pressed="false"><span class="n" id="avq-nsp">–</span><span class="t">Consumo sin planificar</span><span class="d">Faltas que el reabastecimiento no ve: órdenes de fabricación sin planificar (fecha 2100) que dejan al insumo en falta o bajo el mínimo.</span></button>' +
     '</div>' +
-    '<div class="filters">' +
+    '<div class="filters" id="avq-flt" hidden>' +
       '<label>Línea <select id="avq-lin"><option value="">Todas</option>' + lins.map(l => '<option>' + esc(l) + '</option>').join('') + '</select></label>' +
       '<label>Categoría <select id="avq-cat"><option value="">Todas</option>' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '</select></label>' +
       '<label>Buscar <input type="search" id="avq-q" placeholder="Insumo o proveedor"></label>' +
@@ -188,38 +189,67 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     return '<div class="when"><span class="dt">' + fd(a.quiebre) + '</span><span class="rel">' + rel + (a.nivel === 'naranja' ? ', si no entregan' : '') + '</span></div>';
   }
 
+  if (opts.sinPlanEl) $('groups').after(opts.sinPlanEl);
+  let SEL = '';              // tarjeta abierta: rojo | naranja | amarillo | sinplan | ''
+  const ABIERTOS = new Set(); // sku con el detalle desplegado
   function render(){
-    const lv = [...root.querySelectorAll('.lv[aria-pressed="true"]')].map(b => b.dataset.l);
     const lin = $('lin').value, cat = $('cat').value, q = $('q').value.trim().toUpperCase();
     const hideSeen = $('seen').checked;
-    const L = AL.filter(a => (!lv.length || lv.includes(a.nivel)) && (!lin || a.lin === lin) && (!cat || a.cat === cat) &&
-      (!q || a.sku.toUpperCase().includes(q) || String(a.prov || '').toUpperCase().includes(q)) && (!hideSeen || !mio(a.sku)));
-    $('count').textContent = L.length + ' de ' + AL.length + ' insumos';
+    const esNivel = LBL[SEL] !== undefined;
+    $('flt').hidden = !esNivel;
+    if (opts.sinPlanEl) opts.sinPlanEl.hidden = SEL !== 'sinplan';
     const G = $('groups'); G.innerHTML = '';
-    for (const l of ['rojo','naranja','amarillo']){
-      const items = L.filter(a => a.nivel === l); if (!items.length) continue;
-      const s = document.createElement('section'); s.className = 'grp';
-      s.innerHTML = '<h2>' + LBL[l] + ' <small>' + items.length + ' insumos</small></h2><div class="list"></div>';
-      const list = s.querySelector('.list');
-      for (const a of items){
-        const acks = de(a.sku), m = mio(a.sku), v = vivoDe(a);
-        const el = document.createElement('article'); el.className = 'it ' + l + (m ? ' seen' : '');
-        el.innerHTML =
-          '<div><div class="sku">' + esc(a.sku) + '</div><div class="meta">' + esc(a.cat) + ' · ' + esc(a.lin) + ' · ' + esc(a.ori) + (a.abc ? ' · clase ' + esc(a.abc) : '') + '</div></div>' +
-          '<div>' + when(a) + nums(a, v) + '</div>' +
-          '<div class="fix">' + why(a) + vivoTxt(a, v) + '</div>' +
-          '<div class="ack"><button type="button" class="btn' + (m ? ' on' : '') + '"' + (habilitado ? '' : ' disabled title="Los vistos todavía no están habilitados"') + '>' + (m ? '✓ Visto' : 'Marcar visto') + '</button>' +
-          (m ? '<input class="nt" type="text" maxlength="140" placeholder="Nota (opcional)" aria-label="Nota sobre ' + esc(a.sku) + '" value="' + esc(m.nota || '') + '">' : '') +
-          '<div class="who">' + acks.map(x => '<span class="chip" title="' + esc(x.en ? 'Visto el ' + fd(String(x.en).slice(0,10)) : '') + '">' + esc(x.usuario === yo ? 'Vos' : x.usuario) + '</span>').join('') + '</div>' +
-          acks.filter(x => x.nota).map(x => '<div class="note">' + esc(x.usuario === yo ? 'Vos' : x.usuario) + ': ' + esc(x.nota) + '</div>').join('') + '</div>';
-        el.querySelector('.btn').addEventListener('click', () => toggle(a.sku));
-        const nt = el.querySelector('.nt');
-        if (nt) nt.addEventListener('change', () => saveNote(a.sku, nt.value.trim()));
-        list.appendChild(el);
-      }
-      G.appendChild(s);
+    if (!esNivel){
+      $('count').textContent = '';
+      if (!SEL) G.innerHTML = '<p class="empty">Tocá una tarjeta para ver el detalle de esos insumos.</p>';
+      return;
     }
-    if (!L.length) G.innerHTML = '<p class="empty">No hay insumos con estos filtros.</p>';
+    const L = AL.filter(a => a.nivel === SEL && (!lin || a.lin === lin) && (!cat || a.cat === cat) &&
+      (!q || a.sku.toUpperCase().includes(q) || String(a.prov || '').toUpperCase().includes(q)) && (!hideSeen || !mio(a.sku)));
+    $('count').textContent = L.length + ' de ' + cuenta(SEL) + ' insumos';
+    if (!L.length){ G.innerHTML = '<p class="empty">No hay insumos con estos filtros.</p>'; return; }
+    const s = document.createElement('section'); s.className = 'grp';
+    s.innerHTML = '<h2>' + LBL[SEL] + ' <small>' + L.length + ' insumos</small></h2>' +
+      '<div class="tw"><table class="tb ' + SEL + '"><thead><tr>' +
+      '<th class="l" title="Insumo del aviso, con categoría, línea y origen">Insumo</th>' +
+      '<th class="l" title="Fecha de quiebre de la foto semanal">Quiebre</th>' +
+      '<th title="Stock disponible hoy en Odoo (o el de la foto si no se pudo cruzar)">Stock hoy</th>' +
+      '<th title="Lo que está por entrar según Odoo">Entrante</th>' +
+      '<th title="Lo que Odoo descuenta como salida">Saliente</th>' +
+      '<th title="Pronosticado de Odoo: stock + entrante − saliente">Pronóstico</th>' +
+      '<th title="Días que cubre el stock de hoy con el consumo semanal de la foto">Cubre (días)</th>' +
+      '<th class="l" title="Si ya lo revisaste">Visto</th></tr></thead><tbody></tbody></table></div>';
+    const tb = s.querySelector('tbody');
+    for (const a of L){
+      const acks = de(a.sku), m = mio(a.sku), v = vivoDe(a), c = cobDias(a, v), abierto = ABIERTOS.has(a.sku);
+      const tr = document.createElement('tr'); tr.className = 'fila' + (m ? ' seen' : '');
+      tr.innerHTML =
+        '<th class="l" scope="row"><button type="button" class="exp" aria-expanded="' + abierto + '"><span aria-hidden="true">' + (abierto ? '▾' : '▸') + '</span> ' + esc(a.sku) + '</button>' +
+          '<div class="meta">' + esc(a.cat) + ' · ' + esc(a.lin) + '</div></th>' +
+        '<td class="l"><b class="dt">' + fd(a.quiebre) + '</b></td>' +
+        '<td>' + nf(v ? v.disp : a.disp) + (v ? '' : ' <span class="foto">(foto)</span>') + '</td>' +
+        '<td>' + (v ? nf(v.entrante) : '–') + '</td>' +
+        '<td>' + (v ? nf(v.saliente) : '–') + '</td>' +
+        '<td class="' + (v && v.pronosticada < 0 ? 'neg' : '') + '">' + (v ? nf(v.pronosticada) : '–') + '</td>' +
+        '<td>' + (c !== null ? nf(c) : '–') + '</td>' +
+        '<td class="l">' + (m ? '✓' : '') + (acks.length ? ' <span class="foto">' + acks.length + '</span>' : '') + '</td>';
+      tb.appendChild(tr);
+      tr.querySelector('.exp').addEventListener('click', () => { if (abierto) ABIERTOS.delete(a.sku); else ABIERTOS.add(a.sku); render(); });
+      if (!abierto) continue;
+      const dt = document.createElement('tr'); dt.className = 'det';
+      dt.innerHTML = '<td colspan="8"><div class="it ' + SEL + '">' +
+        '<div>' + when(a) + nums(a, v) + '<div class="meta">' + esc(a.ori) + (a.abc ? ' · clase ' + esc(a.abc) : '') + '</div></div>' +
+        '<div class="fix">' + why(a) + vivoTxt(a, v) + '</div>' +
+        '<div class="ack"><button type="button" class="btn' + (m ? ' on' : '') + '"' + (habilitado ? '' : ' disabled title="Los vistos todavía no están habilitados"') + '>' + (m ? '✓ Visto' : 'Marcar visto') + '</button>' +
+        (m ? '<input class="nt" type="text" maxlength="140" placeholder="Nota (opcional)" aria-label="Nota sobre ' + esc(a.sku) + '" value="' + esc(m.nota || '') + '">' : '') +
+        '<div class="who">' + acks.map(x => '<span class="chip" title="' + esc(x.en ? 'Visto el ' + fd(String(x.en).slice(0,10)) : '') + '">' + esc(x.usuario === yo ? 'Vos' : x.usuario) + '</span>').join('') + '</div>' +
+        acks.filter(x => x.nota).map(x => '<div class="note">' + esc(x.usuario === yo ? 'Vos' : x.usuario) + ': ' + esc(x.nota) + '</div>').join('') + '</div></div></td>';
+      tb.appendChild(dt);
+      dt.querySelector('.btn').addEventListener('click', () => toggle(a.sku));
+      const nt = dt.querySelector('.nt');
+      if (nt) nt.addEventListener('change', () => saveNote(a.sku, nt.value.trim()));
+    }
+    G.appendChild(s);
   }
 
   /* ---- subir la versión semanal (solo editores): acepta el JSON o el HTML del artifact ---- */
@@ -288,7 +318,13 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   }
 
   ['lin','cat','q','seen'].forEach(id => $(id).addEventListener('input', render));
-  root.querySelectorAll('.lv').forEach(b => b.addEventListener('click', () => { b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true'); render(); }));
+  root.querySelectorAll('.lv').forEach(b => b.addEventListener('click', () => {
+    SEL = SEL === b.dataset.l ? '' : b.dataset.l;
+    root.querySelectorAll('.lv').forEach(x => x.setAttribute('aria-pressed', x.dataset.l === SEL ? 'true' : 'false'));
+    render();
+    if (SEL) $('groups').scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  }));
+  if (opts.sinPlanN) opts.sinPlanN().then(n => { if (typeof n === 'number') $('nsp').textContent = String(n); }).catch(() => {});
   if (!habilitado) status('Los vistos todavía no están habilitados (falta crear la tabla en Supabase).');
   render();
 }

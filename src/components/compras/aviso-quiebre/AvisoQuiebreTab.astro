@@ -11,17 +11,17 @@ import AlertasPlanificacionApp from '@/components/manufactura/AlertasPlanificaci
     </p>
   </header>
 
-  <section class="mb-8" aria-labelledby="alertas-escondido">
+  <div id="avq-root" class="avq"><p class="text-sm text-slate-400">Cargando…</p></div>
+
+  <section id="avq-sinplan" class="mb-8" hidden aria-labelledby="alertas-escondido">
     <h3 id="alertas-escondido" class="text-base font-semibold text-slate-100">Consumo sin planificar: faltas que el reabastecimiento no ve</h3>
     <p class="mb-3 mt-1 text-sm text-slate-400">
       Las órdenes de fabricación sin planificar quedan con fecha 01/01/2100, y el consumo de sus insumos también. El pronóstico de Odoo lo suma, pero las
       reglas de reabastecimiento no lo ven. Acá aparecen los insumos que quedan en falta o bajo el mínimo justamente por ese consumo. Tocá un insumo para
-      ver qué órdenes lo consumen. El número en la pestaña marca cuántos hay.
+      ver qué órdenes lo consumen.
     </p>
     <AlertasPlanificacionApp client:only="react" vista="insumos" />
   </section>
-
-  <div id="avq-root" class="avq"><p class="text-sm text-slate-400">Cargando…</p></div>
 </div>
 
 <script>
@@ -35,6 +35,8 @@ import AlertasPlanificacionApp from '@/components/manufactura/AlertasPlanificaci
     if (!j.ok) throw new Error(j.error || 'Error');
     const d = j.data;
     montarAvisoQuiebre(root, d.estado, {
+      sinPlanEl: document.getElementById('avq-sinplan'),
+      sinPlanN: () => fetch('/api/alertas-planificacion?resumen=1', { credentials: 'same-origin' }).then((x) => x.json()).then((j) => (j.ok ? j.data.insumos : null)),
       vivo: d.vivo,
       vistos: d.vistos,
       vistosDisponibles: d.vistosDisponibles,

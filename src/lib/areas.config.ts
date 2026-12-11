@@ -90,8 +90,9 @@ export const AREAS: AreaConfig[] = [
       { slug: 'compras-mp', name: 'Presupuesto y cumplimiento MP' },
       { slug: 'aviso-quiebre', name: 'Aviso de quiebre' },
       { slug: 'facturacion', name: 'Facturación' },
-      { slug: 'rotacion-gasto', name: 'Descargas' },
       { slug: 'cumplimiento-proveedores', name: 'Cumplimiento proveedores' },
+      { slug: 'compras-urgentes', name: 'Compras urgentes' },
+      { slug: 'rotacion-gasto', name: 'Descargas' },
     ],
   },
   {

@@ -1,0 +1,14 @@
+---
+import ComprasUrgentesApp from './ComprasUrgentesApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Compras urgentes e imprevistas</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Órdenes de compra que Compras marcó con Urgencia = Sí en Odoo, con el motivo que cargó el comprador. Pasá el mouse por los títulos para ver de dónde sale cada dato. Solo lectura.
+    </p>
+  </header>
+
+  <ComprasUrgentesApp client:only="react" />
+</div>

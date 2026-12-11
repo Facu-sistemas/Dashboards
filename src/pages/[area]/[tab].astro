@@ -68,6 +68,7 @@ import DistribucionChequesTab from '@/components/mejora-continua/DistribucionChe
 import PresupuestoMpTab from '@/components/compras/presupuesto-mp/PresupuestoMpTab.astro';
 import AvisoQuiebreTab from '@/components/compras/aviso-quiebre/AvisoQuiebreTab.astro';
 import CumplimientoProveedoresTab from '@/components/compras/cumplimiento-proveedores/CumplimientoProveedoresTab.astro';
+import ComprasUrgentesTab from '@/components/compras/compras-urgentes/ComprasUrgentesTab.astro';
 import FacturacionTestTab from '@/components/finanzas-test/FacturacionTestTab.astro';
 import CostosTestTab from '@/components/finanzas-test/CostosTestTab.astro';
 import CostosProductosTestTab from '@/components/finanzas-test/CostosProductosTestTab.astro';
@@ -104,6 +105,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'compras' && tabSlug === 'compras-mp' && <PresupuestoMpTab />}
   {area.slug === 'compras' && tabSlug === 'facturacion' && <FacturacionTab />}
   {area.slug === 'compras' && tabSlug === 'cumplimiento-proveedores' && <CumplimientoProveedoresTab />}
+  {area.slug === 'compras' && tabSlug === 'compras-urgentes' && <ComprasUrgentesTab />}
   {area.slug === 'comercial' && tabSlug === 'tendencia-precios' && <TendenciaPreciosTab />}
   {area.slug === 'comercial' && tabSlug === 'costos' && <CostosTab />}
   {area.slug === 'comercial' && tabSlug === 'salud-cartera' && <CarteraClientesTab />}
