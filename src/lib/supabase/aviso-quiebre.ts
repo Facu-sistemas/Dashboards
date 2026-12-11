@@ -74,3 +74,31 @@ export async function guardarEquivalenciaAviso(sku: string, productId: number | 
       : await db.from('aviso_quiebre_equivalencias').upsert({ sku, product_id: productId, actualizado_por: usuario, updated_at: new Date().toISOString() }, { onConflict: 'sku' });
   if (error) throw new Error(error.message);
 }
+
+/** Estado de gestión de un insumo (compartido). Sin fila = sin gestionar. Tabla: docs/aviso-quiebre-gestion.sql. */
+export interface Gestion {
+  sku: string;
+  estado: 'en_gestion' | 'resuelto';
+  nota: string;
+  usuario: string;
+  en: string;
+}
+
+export async function leerGestion(version: string): Promise<{ disponible: boolean; items: Gestion[] }> {
+  const { data, error } = await getSupabaseAdminClient().from('aviso_quiebre_gestion').select('sku, estado, nota, usuario, updated_at').eq('version', version);
+  if (error) {
+    console.error('[aviso-quiebre-gestion]', error.message);
+    return { disponible: false, items: [] };
+  }
+  return { disponible: true, items: (data ?? []).map((r) => ({ sku: r.sku, estado: r.estado, nota: r.nota ?? '', usuario: r.usuario, en: r.updated_at })) };
+}
+
+/** estado null = volver a "sin gestionar" (borra la fila). */
+export async function guardarGestion(version: string, sku: string, estado: 'en_gestion' | 'resuelto' | null, nota: string, usuario: string): Promise<void> {
+  const db = getSupabaseAdminClient();
+  const { error } =
+    estado === null
+      ? await db.from('aviso_quiebre_gestion').delete().eq('version', version).eq('sku', sku)
+      : await db.from('aviso_quiebre_gestion').upsert({ version, sku, estado, nota, usuario, updated_at: new Date().toISOString() }, { onConflict: 'version,sku' });
+  if (error) throw new Error(error.message);
+}

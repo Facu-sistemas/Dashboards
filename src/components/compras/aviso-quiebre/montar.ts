@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Port del artifact "Aviso de quiebre de insumos" (docs/Aviso de quiebre de insumos.html). Render vanilla sobre `root` con lo
 // que entrega /api/aviso-quiebre: foto semanal (nivel y fecha de quiebre, del plan de producción) + capa en vivo de Odoo
-// (stock de hoy y órdenes de compra pendientes). Los "vistos" van a Supabase vía /api/aviso-quiebre-vistos. No escribe en Odoo.
+// (stock de hoy y órdenes de compra pendientes). El estado de gestión va a Supabase vía /api/aviso-quiebre-gestion. No escribe en Odoo.
 export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const V = ESTADO.version, AL = ESTADO.alertas;
   const VIVO = opts.vivo && opts.vivo.porSku ? opts.vivo.porSku : null;
@@ -26,6 +26,24 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
 
   root.innerHTML =
     '<div class="wrap">' +
+    '<div class="filters"><button type="button" class="btn" id="avq-eqopen"' + (opts.puedeEditar && opts.vivo && opts.vivo.equivalencias ? '' : ' hidden') + '>Equivalencias' + (opts.vivo && opts.vivo.equivalencias ? ' (' + opts.vivo.equivalencias.pendientes.length + ' pendientes)' : '') + '</button></div>' +
+    '<section class="eqv" id="avq-eq" hidden aria-label="Equivalencias de insumos"></section>' +
+    '<div id="avq-pub"></div>' +
+    '<div class="levels" role="group" aria-label="Filtrar por nivel">' +
+      '<button type="button" class="lv rojo" data-l="rojo" aria-pressed="false"><span class="n">' + cuenta('rojo') + '</span><span class="t">Va a faltar</span><span class="sg" id="avq-sg-rojo"></span><span class="d">Se queda sin stock antes de que pueda llegar una compra nueva. Hay que ajustar la producción o buscar un sustituto.</span></button>' +
+      '<button type="button" class="lv naranja" data-l="naranja" aria-pressed="false"><span class="n">' + cuenta('naranja') + '</span><span class="t">Falta si se atrasa una entrega</span><span class="sg" id="avq-sg-naranja"></span><span class="d">Depende de una orden que ya está vencida o sin fecha. Si el proveedor entrega, no falta.</span></button>' +
+      '<button type="button" class="lv amarillo" data-l="amarillo" aria-pressed="false"><span class="n">' + cuenta('amarillo') + '</span><span class="t">Compra a tiempo</span><span class="sg" id="avq-sg-amarillo"></span><span class="d">Faltaría dentro del período de aviso, pero todavía se llega comprando. Compras emite la orden antes de la fecha indicada.</span></button>' +
+      '<button type="button" class="lv sinplan" data-l="sinplan" aria-pressed="false"><span class="n" id="avq-nsp">–</span><span class="t">Consumo sin planificar</span><span class="d">Faltas que el reabastecimiento no ve: órdenes de fabricación sin planificar (fecha 2100) que dejan al insumo en falta o bajo el mínimo.</span></button>' +
+    '</div>' +
+    '<div class="filters" id="avq-flt" hidden>' +
+      '<label>Línea <select id="avq-lin"><option value="">Todas</option>' + lins.map(l => '<option>' + esc(l) + '</option>').join('') + '</select></label>' +
+      '<label>Categoría <select id="avq-cat"><option value="">Todas</option>' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '</select></label>' +
+      '<label>Buscar <input type="search" id="avq-q" placeholder="Insumo o proveedor"></label>' +
+      '<label><input type="checkbox" id="avq-seen"> Ocultar los resueltos</label>' +
+      '<span class="count" id="avq-count"></span>' +
+    '</div>' +
+    '<p class="status" id="avq-status" hidden></p>' +
+    '<div id="avq-groups"></div>' +
     '<section class="que" aria-label="Qué estás viendo">' +
       '<h2>Qué estás viendo</h2>' +
       '<div class="dos">' +
@@ -43,27 +61,9 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
         '<li><b>Empezá por los rojos</b> ("Va a faltar"): se quedan sin stock antes de que pueda llegar una compra nueva. Después los naranjas y por último los amarillos.</li>' +
         '<li><b>Compará el stock de hoy con el de la foto.</b> En cada insumo, "stock hoy" es el de Odoo y entre paréntesis está el de la foto. Si subió, o aparece una orden nueva, la mercadería ya llegó o está llegando: el nivel puede estar más grave de lo que es. Las etiquetas "calculado en vivo" te lo marcan; no cambian el nivel, solo avisan.</li>' +
         '<li><b>Mirá las órdenes de compra.</b> Las marcadas "vencida" son las que conviene reclamar al proveedor; las "ya no figuran pendientes" se recibieron o se cerraron desde la foto.</li>' +
-        '<li><b>Marcá "Visto"</b> cuando lo hayas revisado, así Compras sabe que el aviso llegó. Podés dejar una nota corta.</li>' +
+        '<li><b>Marcá el estado de gestión</b> de cada insumo: <i>En gestión</i> cuando ya hay una compra o un cambio en marcha, <i>Resuelto</i> cuando ya no falta. Dejá una nota corta de qué se hizo. Lo ve todo el equipo, y las tarjetas cuentan cuántos siguen sin gestionar.</li>' +
       '</ol></details>' +
     '</section>' +
-    '<div class="filters"><button type="button" class="btn" id="avq-eqopen"' + (opts.puedeEditar && opts.vivo && opts.vivo.equivalencias ? '' : ' hidden') + '>Equivalencias' + (opts.vivo && opts.vivo.equivalencias ? ' (' + opts.vivo.equivalencias.pendientes.length + ' pendientes)' : '') + '</button></div>' +
-    '<section class="eqv" id="avq-eq" hidden aria-label="Equivalencias de insumos"></section>' +
-    '<div id="avq-pub"></div>' +
-    '<div class="levels" role="group" aria-label="Filtrar por nivel">' +
-      '<button type="button" class="lv rojo" data-l="rojo" aria-pressed="false"><span class="n">' + cuenta('rojo') + '</span><span class="t">Va a faltar</span><span class="d">Se queda sin stock antes de que pueda llegar una compra nueva. Hay que ajustar la producción o buscar un sustituto.</span></button>' +
-      '<button type="button" class="lv naranja" data-l="naranja" aria-pressed="false"><span class="n">' + cuenta('naranja') + '</span><span class="t">Falta si se atrasa una entrega</span><span class="d">Depende de una orden que ya está vencida o sin fecha. Si el proveedor entrega, no falta.</span></button>' +
-      '<button type="button" class="lv amarillo" data-l="amarillo" aria-pressed="false"><span class="n">' + cuenta('amarillo') + '</span><span class="t">Compra a tiempo</span><span class="d">Faltaría dentro del período de aviso, pero todavía se llega comprando. Compras emite la orden antes de la fecha indicada.</span></button>' +
-      '<button type="button" class="lv sinplan" data-l="sinplan" aria-pressed="false"><span class="n" id="avq-nsp">–</span><span class="t">Consumo sin planificar</span><span class="d">Faltas que el reabastecimiento no ve: órdenes de fabricación sin planificar (fecha 2100) que dejan al insumo en falta o bajo el mínimo.</span></button>' +
-    '</div>' +
-    '<div class="filters" id="avq-flt" hidden>' +
-      '<label>Línea <select id="avq-lin"><option value="">Todas</option>' + lins.map(l => '<option>' + esc(l) + '</option>').join('') + '</select></label>' +
-      '<label>Categoría <select id="avq-cat"><option value="">Todas</option>' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '</select></label>' +
-      '<label>Buscar <input type="search" id="avq-q" placeholder="Insumo o proveedor"></label>' +
-      '<label><input type="checkbox" id="avq-seen"> Ocultar los que ya vi</label>' +
-      '<span class="count" id="avq-count"></span>' +
-    '</div>' +
-    '<p class="status" id="avq-status" hidden></p>' +
-    '<div id="avq-groups"></div>' +
     '<section class="how"><h2>Cómo se arma este aviso</h2><ul>' +
       '<li>Fecha de quiebre = día en que el stock disponible llega a cero, descontando el consumo diario que surge del plan de producción vigente y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Viene de la foto semanal</b>: el plan de producción no se lee en vivo.</li>' +
       '<li>Rojo: aun si llegaran hoy las entregas atrasadas, el stock se termina antes de que pueda llegar una compra nueva (lead time del origen).</li>' +
@@ -71,7 +71,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '<li>Amarillo: faltaría dentro del período de aviso, pero una compra emitida antes de la fecha indicada llega a tiempo.</li>' +
       '<li>Período de aviso: ' + Object.keys(ESTADO.ventanas || {}).map(k => k + ' ' + Math.round(ESTADO.ventanas[k] / 7) + ' semanas').join(', ') + '. No incluye insumos discontinuados, consignados ni los que se consumen hasta agotar.</li>' +
       '<li><b>En vivo (Odoo)</b>: stock disponible de hoy y órdenes de compra confirmadas con unidades pendientes de recibir. Los insumos que no se pudieron cruzar con Odoo por nombre se muestran con los valores de la foto.</li>' +
-      '<li>"Visto" queda registrado con tu usuario para que Compras sepa que el aviso llegó. Podés dejar una nota corta (por ejemplo, el cambio de plan que se tomó).</li>' +
+      '<li>El estado de gestión es compartido: queda registrado con tu usuario y la fecha, y vale para la versión del aviso que está vigente.</li>' +
     '</ul></section></div>';
 
   const $ = id => root.querySelector('#avq-' + id);
@@ -101,30 +101,23 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const nRep = AL.filter(a => repuesto(a)).length, nSen = AL.filter(a => senal(a)).length;
   if (VIVO) $('sig').innerHTML = '<span class="tag">calculado en vivo</span> <b>' + nRep + '</b> con stock repuesto desde la foto · <b>' + nSen + '</b> con cobertura menor al lead time.';
 
-  /* ---- vistos ---- */
-  const habilitado = !!opts.vistosDisponibles;
-  let VISTOS = (opts.vistos || []).slice();
+  /* ---- gestión: estado compartido por insumo (sin fila = sin gestionar) ---- */
+  const habilitado = !!opts.gestionDisponible;
+  let GEST = (opts.gestion || []).slice();
   const yo = opts.yo;
-  const de = sku => VISTOS.filter(x => x.sku === sku);
-  const mio = sku => VISTOS.find(x => x.sku === sku && x.usuario === yo) || null;
+  const gDe = sku => GEST.find(x => x.sku === sku) || null;
+  const EST = {en_gestion: 'En gestión', resuelto: 'Resuelto'};
   let busy = Promise.resolve();
-  function guardar(sku, visto, nota){
+  function guardar(sku, estado, nota){
+    const g = gDe(sku);
+    GEST = GEST.filter(x => x.sku !== sku);
+    if (estado) GEST.push({sku, estado, nota, usuario: yo, en: new Date().toISOString()});
+    status(''); render();
     busy = busy.then(async () => {
-      const r = await fetch('/api/aviso-quiebre-vistos', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({version: V, sku, visto, nota})});
+      const r = await fetch('/api/aviso-quiebre-gestion', {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({version: V, sku, estado: estado || null, nota})});
       const j = await r.json().catch(() => ({}));
       if (!r.ok || !j.ok) throw new Error(j.error || 'error');
-    }).catch(() => status('No se pudo guardar el visto. Probá de nuevo en un momento.'));
-  }
-  function toggle(sku){
-    if (!habilitado) return;
-    const m = mio(sku);
-    if (m) VISTOS = VISTOS.filter(x => x !== m);
-    else VISTOS.push({sku, usuario: yo, nota: '', en: new Date().toISOString()});
-    status(''); render(); guardar(sku, !m, '');
-  }
-  function saveNote(sku, t){
-    const m = mio(sku); if (!m || (m.nota || '') === t) return;
-    m.nota = t; status(''); render(); guardar(sku, true, t);
+    }).catch(() => status('No se pudo guardar el estado. Probá de nuevo en un momento.'));
   }
 
   /* ---- señales calculadas en vivo (no reemplazan el nivel del plan) ---- */
@@ -193,6 +186,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   let SEL = '';              // tarjeta abierta: rojo | naranja | amarillo | sinplan | ''
   const ABIERTOS = new Set(); // sku con el detalle desplegado
   function render(){
+    for (const l of ['rojo','naranja','amarillo']){ const n = AL.filter(a => a.nivel === l && !gDe(a.sku)).length; const el = $('sg-' + l); if (el) el.textContent = n + ' sin gestionar'; }
     const lin = $('lin').value, cat = $('cat').value, q = $('q').value.trim().toUpperCase();
     const hideSeen = $('seen').checked;
     const esNivel = LBL[SEL] !== undefined;
@@ -205,7 +199,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       return;
     }
     const L = AL.filter(a => a.nivel === SEL && (!lin || a.lin === lin) && (!cat || a.cat === cat) &&
-      (!q || a.sku.toUpperCase().includes(q) || String(a.prov || '').toUpperCase().includes(q)) && (!hideSeen || !mio(a.sku)));
+      (!q || a.sku.toUpperCase().includes(q) || String(a.prov || '').toUpperCase().includes(q)) && (!hideSeen || !(gDe(a.sku) && gDe(a.sku).estado === 'resuelto')));
     $('count').textContent = L.length + ' de ' + cuenta(SEL) + ' insumos';
     if (!L.length){ G.innerHTML = '<p class="empty">No hay insumos con estos filtros.</p>'; return; }
     const s = document.createElement('section'); s.className = 'grp';
@@ -218,11 +212,11 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '<th title="Lo que Odoo descuenta como salida">Saliente</th>' +
       '<th title="Pronosticado de Odoo: stock + entrante − saliente">Pronóstico</th>' +
       '<th title="Días que cubre el stock de hoy con el consumo semanal de la foto">Cubre (días)</th>' +
-      '<th class="l" title="Si ya lo revisaste">Visto</th></tr></thead><tbody></tbody></table></div>';
+      '<th class="l" title="Qué se está haciendo con este insumo. Lo ve todo el equipo.">Gestión</th></tr></thead><tbody></tbody></table></div>';
     const tb = s.querySelector('tbody');
     for (const a of L){
-      const acks = de(a.sku), m = mio(a.sku), v = vivoDe(a), c = cobDias(a, v), abierto = ABIERTOS.has(a.sku);
-      const tr = document.createElement('tr'); tr.className = 'fila' + (m ? ' seen' : '');
+      const g = gDe(a.sku), v = vivoDe(a), c = cobDias(a, v), abierto = ABIERTOS.has(a.sku);
+      const tr = document.createElement('tr'); tr.className = 'fila' + (g && g.estado === 'resuelto' ? ' seen' : '');
       tr.innerHTML =
         '<th class="l" scope="row"><button type="button" class="exp" aria-expanded="' + abierto + '"><span aria-hidden="true">' + (abierto ? '▾' : '▸') + '</span> ' + esc(a.sku) + '</button>' +
           '<div class="meta">' + esc(a.cat) + ' · ' + esc(a.lin) + '</div></th>' +
@@ -232,7 +226,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
         '<td>' + (v ? nf(v.saliente) : '–') + '</td>' +
         '<td class="' + (v && v.pronosticada < 0 ? 'neg' : '') + '">' + (v ? nf(v.pronosticada) : '–') + '</td>' +
         '<td>' + (c !== null ? nf(c) : '–') + '</td>' +
-        '<td class="l">' + (m ? '✓' : '') + (acks.length ? ' <span class="foto">' + acks.length + '</span>' : '') + '</td>';
+        '<td class="l"><span class="gst ' + (g ? g.estado : 'sin') + '"' + (g ? ' title="' + esc((g.usuario === yo ? 'Vos' : g.usuario) + (g.nota ? ': ' + g.nota : '')) + '"' : '') + '>' + (g ? EST[g.estado] : 'Sin gestionar') + '</span>' + (g && g.nota ? '<div class="meta">' + esc(g.nota) + '</div>' : '') + '</td>';
       tb.appendChild(tr);
       tr.querySelector('.exp').addEventListener('click', () => { if (abierto) ABIERTOS.delete(a.sku); else ABIERTOS.add(a.sku); render(); });
       if (!abierto) continue;
@@ -240,14 +234,14 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       dt.innerHTML = '<td colspan="8"><div class="it ' + SEL + '">' +
         '<div>' + when(a) + nums(a, v) + '<div class="meta">' + esc(a.ori) + (a.abc ? ' · clase ' + esc(a.abc) : '') + '</div></div>' +
         '<div class="fix">' + why(a) + vivoTxt(a, v) + '</div>' +
-        '<div class="ack"><button type="button" class="btn' + (m ? ' on' : '') + '"' + (habilitado ? '' : ' disabled title="Los vistos todavía no están habilitados"') + '>' + (m ? '✓ Visto' : 'Marcar visto') + '</button>' +
-        (m ? '<input class="nt" type="text" maxlength="140" placeholder="Nota (opcional)" aria-label="Nota sobre ' + esc(a.sku) + '" value="' + esc(m.nota || '') + '">' : '') +
-        '<div class="who">' + acks.map(x => '<span class="chip" title="' + esc(x.en ? 'Visto el ' + fd(String(x.en).slice(0,10)) : '') + '">' + esc(x.usuario === yo ? 'Vos' : x.usuario) + '</span>').join('') + '</div>' +
-        acks.filter(x => x.nota).map(x => '<div class="note">' + esc(x.usuario === yo ? 'Vos' : x.usuario) + ': ' + esc(x.nota) + '</div>').join('') + '</div></div></td>';
+        '<div class="ack"><label class="hint">Estado de gestión <select class="gsel"' + (habilitado ? '' : ' disabled title="Falta crear la tabla en Supabase (docs/aviso-quiebre-gestion.sql)"') + '>' +
+          ['', 'en_gestion', 'resuelto'].map(k => '<option value="' + k + '"' + ((g ? g.estado : '') === k ? ' selected' : '') + '>' + (k ? EST[k] : 'Sin gestionar') + '</option>').join('') + '</select></label>' +
+        '<input class="nt" type="text" maxlength="140" placeholder="Qué se hizo (ej: OC P02420 urgente, se cambió por X)" aria-label="Nota sobre ' + esc(a.sku) + '" value="' + esc(g ? g.nota : '') + '"' + (habilitado ? '' : ' disabled') + '>' +
+        (g ? '<div class="note">' + esc(g.usuario === yo ? 'Vos' : g.usuario) + ' · ' + fd(String(g.en).slice(0,10)) + '</div>' : '') + '</div></div></td>';
       tb.appendChild(dt);
-      dt.querySelector('.btn').addEventListener('click', () => toggle(a.sku));
-      const nt = dt.querySelector('.nt');
-      if (nt) nt.addEventListener('change', () => saveNote(a.sku, nt.value.trim()));
+      const gs = dt.querySelector('.gsel'), nt = dt.querySelector('.nt');
+      gs.addEventListener('change', () => guardar(a.sku, gs.value, nt.value.trim()));
+      nt.addEventListener('change', () => { if (gs.value) guardar(a.sku, gs.value, nt.value.trim()); else if (nt.value.trim()) guardar(a.sku, 'en_gestion', nt.value.trim()); });
     }
     G.appendChild(s);
   }
@@ -325,6 +319,6 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     if (SEL) $('groups').scrollIntoView({block: 'nearest', behavior: 'smooth'});
   }));
   if (opts.sinPlanN) opts.sinPlanN().then(n => { if (typeof n === 'number') $('nsp').textContent = String(n); }).catch(() => {});
-  if (!habilitado) status('Los vistos todavía no están habilitados (falta crear la tabla en Supabase).');
+  if (!habilitado) status('El estado de gestión todavía no está habilitado (falta crear la tabla en Supabase: docs/aviso-quiebre-gestion.sql).');
   render();
 }

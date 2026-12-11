@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { ApiValidationError, handleApiRoute, jsonResponse } from '@/lib/api-helpers';
-import { guardarEstadoAviso, leerEquivalenciasAviso, leerEstadoAviso, leerVistos } from '@/lib/supabase/aviso-quiebre';
+import { guardarEstadoAviso, leerEquivalenciasAviso, leerEstadoAviso, leerGestion } from '@/lib/supabase/aviso-quiebre';
 import { getAvisoQuiebreVivo } from '@/lib/odoo/aviso-quiebre-vivo';
 import { forzarSincronizacion } from '@/lib/odoo/forzar-sync';
 import snapshot from '@/data/aviso-quiebre.json';
@@ -33,7 +33,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
         console.error('[aviso-quiebre-vivo]', e);
         return null;
       }),
-      leerVistos(estado.version),
+      leerGestion(estado.version),
     ]);
     return {
       estado,
@@ -41,8 +41,8 @@ export const GET: APIRoute = async ({ locals, url }) => {
       actualizadoPor: g?.actualizadoPor ?? null,
       actualizadoEn: g?.actualizadoEn ?? null,
       vivo,
-      vistos: vistos.vistos,
-      vistosDisponibles: vistos.disponible,
+      gestion: vistos.items,
+      gestionDisponible: vistos.disponible,
       yo: locals.usuario!.username,
       puedeEditar: editarCompras(locals.usuario),
     };
