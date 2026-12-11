@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { DehydratedState } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
@@ -94,6 +95,7 @@ function ProduccionDetalleInner() {
   const [vista, setVista] = useState<Vista>('familia');
   const [medida, setMedida] = useState<Medida>('ue');
   const [periodo, setPeriodo] = useState(periodoActual);
+  usePeriodoGerenciaDeUrl(null, setPeriodo);
   const [destacados, setDestacados] = useState(DESTACADOS_DEFAULT);
   // Se guardan las apagadas (no las prendidas) para que una categoría nueva aparezca prendida por defecto.
   const [categsExcluidas, setCategsExcluidas] = useState<Set<string>>(new Set());

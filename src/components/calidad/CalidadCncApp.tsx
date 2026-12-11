@@ -6,6 +6,7 @@ import LastUpdated from '../shared/LastUpdated';
 import Tip from '../shared/Tip';
 import { monthsBetween } from '../../lib/date';
 import type { CncData } from '../../lib/odoo/calidad-cnc';
+import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import PeriodPicker, { idxsForPeriodo, periodoActual } from '../gerencia/PeriodPicker';
 import CncPanel, { type PuntoMes } from './CncPanel';
 import { Ranking, Reparto, Semaforo, agrupar, colorDe, type ItemSemaforo } from './CncAreas';
@@ -715,6 +716,7 @@ function CalidadCncInner() {
   // Mismo selector que el resto de Gerencia General; los meses anteriores al criterio nuevo quedan deshabilitados.
   const primerIdx = Math.max(0, Number(PRIMER_MES.slice(5)) - 1);
   const [periodo, setPeriodo] = useState(periodoActual);
+  usePeriodoGerenciaDeUrl(null, setPeriodo);
   const mesesSel = useMemo(() => {
     const sel = idxsForPeriodo(periodo, nMeses).map(keyMes).filter((k) => k >= PRIMER_MES);
     return sel.length ? sel : [meses[0]!];

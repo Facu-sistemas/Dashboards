@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { DehydratedState } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
@@ -78,6 +79,7 @@ function VentasGerenciaInner() {
   const data = query.data;
   const nMeses = data?.mesesConDatos ?? 12;
   const [periodo, setPeriodo] = useState(periodoActual);
+  usePeriodoGerenciaDeUrl(setAnio, setPeriodo);
   const [medida, setMedida] = useState<Medida>('ue');
 
   const idxs = useMemo(() => idxsForPeriodo(periodo, nMeses), [periodo, nMeses]);

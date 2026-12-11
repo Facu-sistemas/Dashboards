@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useMesDeUrl } from '@/lib/mes-desde-url';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
 import { fmtFecha, SGC_UMBRAL_AMARILLO as UMBRAL_AMARILLO, SGC_UMBRAL_VERDE as UMBRAL_VERDE } from './sgc-calc';
@@ -220,6 +221,7 @@ function TablaLinea({
 export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Seguimiento; onCargar: () => void }) {
   const { meses, filas } = seguimiento;
   const [mesSel, setMesSel] = useState<string | null>(null);
+  useMesDeUrl(setMesSel);
   const [areaSel, setAreaSel] = useState<string | null>(null);
   const mes = (mesSel && meses.includes(mesSel) ? mesSel : meses[meses.length - 1]) ?? '';
   const previo = meses[meses.indexOf(mes) - 1];

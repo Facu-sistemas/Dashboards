@@ -3,6 +3,7 @@ import { Bar, BarChart, Cell, CartesianGrid, ComposedChart, Line, ReferenceLine,
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
+import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import PeriodPicker, { idxsForPeriodo, periodoActual } from './PeriodPicker';
 import AjustesInventarioSyncButton from './AjustesInventarioSyncButton';
 import AjusteMovimientosModal from './AjusteMovimientosModal';
@@ -243,6 +244,7 @@ function AjustesInner() {
   const [catAbierta, setCatAbierta] = useState<string | null>(null);
   const [movimientos, setMovimientos] = useState<{ productId: number; producto: string; uom: string; mes: string } | null>(null);
   const [per, setPer] = useState(periodoActual);
+  usePeriodoGerenciaDeUrl(setYear, setPer);
   // Filtros de producto: vacíos = se muestra todo.
   const [categorias, setCategorias] = useState<string[]>([]);
   const [productoTxt, setProductoTxt] = useState('');

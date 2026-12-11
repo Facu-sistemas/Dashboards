@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useMesDeUrl } from '@/lib/mes-desde-url';
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
@@ -110,6 +111,7 @@ function Kpi({ titulo, valor, sub, tono, tip }: { titulo: string; valor: string;
 function ProductividadInner() {
   const [vista, setVista] = useState<Vista>('planta');
   const [mes, setMes] = useState<string | null>(null);
+  useMesDeUrl(setMes);
   const [conEspumado, setConEspumado] = useState(true);
   const [abierto, setAbierto] = useState<string | null>(null);
   const tema = useChartTheme();

@@ -6,6 +6,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import Tip from '@/components/shared/Tip';
 import { AREAS } from '@/lib/areas.config';
 import { AREAS_TABLERO, INDICADORES, type AreaTablero, type Indicador } from '@/lib/tablero-central/catalogo';
+import { etiquetaPeriodo, mesesDelPeriodo, valorDelPeriodo, type Periodo } from '@/lib/tablero-central/periodo';
 import { ETIQUETA, desvio, estadoDe, formatearValor, type Estado } from '@/lib/tablero-central/semaforo';
 
 interface Meta {
@@ -199,7 +200,7 @@ interface Fila {
 /** Clave de sessionStorage que lee AreaLayout para mostrar "Volver al Tablero central" en la pestaña de detalle. */
 const CLAVE_VOLVER = 'fl-volver-tablero';
 
-function Tile({ f, serie, volverA, areasPermitidas }: { f: Fila; serie: (number | null)[] | undefined; volverA: string; areasPermitidas: string[] }) {
+function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; serie: (number | null)[] | undefined; volverA: string; areasPermitidas: string[]; mes: string; periodo: Periodo }) {
   const { ind, estado, valor } = f;
   const chip = CHIP[ind.tipo];
   const color = COL[estado];
@@ -255,7 +256,7 @@ function Tile({ f, serie, volverA, areasPermitidas }: { f: Fila; serie: (number 
     <Tip text={hoverDe(ind, valor, f.objetivo, !!ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? ''), f.detalle)} className="block h-full">
       {ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? '') ? (
         <a
-          href={ind.destino}
+          href={`${ind.destino}?mes=${mes}${periodo === 'mes' ? '' : `&periodo=${periodo}`}`}
           className="block h-full"
           aria-label={`Ver detalle de ${ind.nombre}`}
           onClick={() => {
@@ -352,6 +353,11 @@ function Contenido() {
     if (typeof window === 'undefined') return 'com';
     const a = new URLSearchParams(location.search).get('area');
     return AREAS_TABLERO.some((x) => x.id === a) ? (a as AreaTablero) : 'com';
+  });
+  const [periodo, setPeriodo] = useState<Periodo>(() => {
+    if (typeof window === 'undefined') return 'mes';
+    const p = new URLSearchParams(location.search).get('periodo');
+    return p === 'trimestre' || p === 'acumulado' ? p : 'mes';
   });
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -452,22 +458,36 @@ function Contenido() {
       const q = valorDe.get(ind.id);
       const guardado = data?.cache[`valor:${ind.id}:${mes}`];
       const r: ValorIndicador | undefined = q?.data ?? (guardado ? { ...(guardado.datos as ValorIndicador), calculadoEn: guardado.calculadoEn } : undefined);
-      const valor = r?.valor ?? null;
-      const objetivo = r?.objetivo ?? ind.objetivo;
+      let valor = r?.valor ?? null;
+      let objetivo = r?.objetivo ?? ind.objetivo;
+      let detalle = r?.detalle;
+      let cargando = !!ind.resolver && !r && (!q || q.isLoading);
+      // Trimestre / acumulado: se arman desde la serie mensual (esperan a que llegue la historia del indicador).
+      if (periodo !== 'mes' && ind.resolver && mes) {
+        const sr = series[ind.id];
+        cargando = sr === undefined;
+        const p = valorDelPeriodo(ind, mesesDelPeriodo(periodo, mes), mesesSerie, sr, objetivosSerie[ind.id]);
+        valor = p.valor;
+        objetivo = p.objetivo;
+        detalle =
+          p.valor == null
+            ? `${etiquetaPeriodo(periodo, mes)}: ningún mes del período tiene dato`
+            : `${etiquetaPeriodo(periodo, mes)}: ${p.suma ? 'suma' : 'promedio'} de ${p.conDato} de ${p.total} meses con dato${p.suma ? '' : ' (aproximación: promedio de los meses, no el cálculo sobre el total)'}`;
+      }
       return {
         ind,
         objetivo,
         codigo: `${CODIGO_AREA[ind.area]}-${String(idxArea[ind.area]).padStart(2, '0')}`,
         valor,
-        detalle: r?.detalle,
-        cargando: !!ind.resolver && !r && (!q || q.isLoading),
+        detalle,
+        cargando,
         refrescando: !!ind.resolver && !q?.data && !!guardado && !!q?.isFetching,
         calculadoEn: r?.calculadoEn,
         estado: estadoDe(ind, valor, objetivo),
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, resultados.map((r) => `${r.isFetching}${r.data?.valor ?? 'x'}${r.data?.objetivo ?? ''}${r.data?.calculadoEn ?? ''}`).join('|')]);
+  }, [data, periodo, series, objetivosSerie, mesesSerie, resultados.map((r) => `${r.isFetching}${r.data?.valor ?? 'x'}${r.data?.objetivo ?? ''}${r.data?.calculadoEn ?? ''}`).join('|')]);
 
   const cuenta = (lista: Fila[]): Cuenta => {
     const c: Cuenta = { verde: 0, amarillo: 0, rojo: 0, sinDato: 0, total: lista.length };
@@ -540,7 +560,7 @@ function Contenido() {
       {/* Cabecera: período + tendencia + anillo general, en una sola fila */}
       <header className="grid items-center gap-x-8 gap-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-5 py-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
         <div className="space-y-2">
-          <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">Tablero de indicadores · {nombreMes(data.mes)}</div>
+          <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">Tablero de indicadores · {periodo === 'mes' ? nombreMes(data.mes) : etiquetaPeriodo(periodo, data.mes)}</div>
           <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
             <span>Período</span>
             <select
@@ -568,6 +588,20 @@ function Contenido() {
                 </option>
               ))}
             </select>
+            <span role="group" aria-label="Tipo de período" className="ml-1 inline-flex overflow-hidden rounded border border-slate-700">
+              {([['mes', 'Mes'], ['trimestre', 'Trimestre'], ['acumulado', 'Acumulado']] as const).map(([k, t]) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={periodo === k}
+                  onClick={() => setPeriodo(k)}
+                  title={k === 'mes' ? 'Solo el mes elegido' : k === 'trimestre' ? 'Del primer mes del trimestre hasta el mes elegido' : 'De enero hasta el mes elegido'}
+                  className={`px-2.5 py-1 text-xs font-bold ${periodo === k ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 hover:text-slate-100'}`}
+                >
+                  {t}
+                </button>
+              ))}
+            </span>
           </div>
         </div>
 
@@ -711,7 +745,7 @@ function Contenido() {
               </div>
               <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
                 {filasSector.map((f) => (
-                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} volverA={`/tablero-central/indicadores?mes=${data.mes}&area=${areaSel}`} areasPermitidas={data.areasPermitidas} />
+                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} volverA={`/tablero-central/indicadores?mes=${data.mes}&area=${areaSel}${periodo === 'mes' ? '' : `&periodo=${periodo}`}`} mes={data.mes} periodo={periodo} areasPermitidas={data.areasPermitidas} />
                 ))}
               </div>
             </section>
