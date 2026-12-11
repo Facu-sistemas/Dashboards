@@ -183,7 +183,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   }
 
   if (opts.sinPlanEl) $('groups').after(opts.sinPlanEl);
-  let SEL = '';              // tarjeta abierta: rojo | naranja | amarillo | sinplan | ''
+  let SEL = 'rojo';              // tarjeta abierta: rojo | naranja | amarillo | sinplan | ''
   const ABIERTOS = new Set(); // sku con el detalle desplegado
   function render(){
     for (const l of ['rojo','naranja','amarillo']){ const n = AL.filter(a => a.nivel === l && !gDe(a.sku)).length; const el = $('sg-' + l); if (el) el.textContent = n + ' sin gestionar'; }
@@ -319,6 +319,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     if (SEL) $('groups').scrollIntoView({block: 'nearest', behavior: 'smooth'});
   }));
   if (opts.sinPlanN) opts.sinPlanN().then(n => { if (typeof n === 'number') $('nsp').textContent = String(n); }).catch(() => {});
+  root.querySelectorAll('.lv').forEach(x => x.setAttribute('aria-pressed', x.dataset.l === SEL ? 'true' : 'false'));
   if (!habilitado) status('El estado de gestión todavía no está habilitado (falta crear la tabla aviso_quiebre_gestion en Supabase).');
   render();
 }
