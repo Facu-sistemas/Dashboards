@@ -4,6 +4,7 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
+import { CATEGORIAS_PRODUCTO_FINAL_AJUSTES } from '@/lib/odoo/ajustes-inventario-defaults';
 import PeriodPicker, { idxsForPeriodo, periodoActual } from './PeriodPicker';
 import AjustesInventarioSyncButton from './AjustesInventarioSyncButton';
 import AjusteMovimientosModal from './AjusteMovimientosModal';
@@ -246,7 +247,7 @@ function AjustesInner() {
   const [per, setPer] = useState(periodoActual);
   usePeriodoGerenciaDeUrl(setYear, setPer);
   // Filtros de producto: vacíos = se muestra todo.
-  const [categorias, setCategorias] = useState<string[]>([]);
+  const [categorias, setCategorias] = useState<string[]>(CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
   const [productoTxt, setProductoTxt] = useState('');
   const [productId, setProductId] = useState<number | null>(null);
   const qs = new URLSearchParams({ year: String(year) });
