@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { useChartTheme } from '@/components/shared/useChartTheme';
-import { fmtFecha, UMBRAL_AMARILLO, UMBRAL_VERDE } from './sgc-calc';
-import { calcAuditoria, fmtPct2 as fmtPct, ITEMS, nombreMes, NOMBRE_S, semaforo, type NumS, type Seguimiento } from './s5-calc';
+import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
+import { fmtFecha, SGC_UMBRAL_AMARILLO as UMBRAL_AMARILLO, SGC_UMBRAL_VERDE as UMBRAL_VERDE } from './sgc-calc';
+import {
+  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, itemsDe, nombreMes, NOMBRE_S, porLinea, semaforo,
+  type ItemS5, type NumS, type Seguimiento,
+} from './s5-calc';
 import { Chip, Kpi, Section, SEM_TEXT } from './sgc-ui';
 import { PctSem } from './s5-ui';
 
-const S_LIST: NumS[] = [1, 2, 3];
+const S_3S: NumS[] = [1, 2, 3];
+const S_4S: NumS[] = [1, 2, 3, 4];
 
 function Delta({ actual, previo }: { actual: number | null | undefined; previo: number | null | undefined }) {
   if (actual == null || previo == null) return <span className="text-slate-600">—</span>;
@@ -19,19 +23,214 @@ function Delta({ actual, previo }: { actual: number | null | undefined; previo: 
   );
 }
 
-export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Seguimiento; onCargar: () => void }) {
+/** Todo lo que el resumen necesita de una línea en un mes. */
+function datosLinea(seg: Seguimiento, mes: string) {
+  const delMes = seg.filas
+    .map((f) => ({ f, p: f.meses[mes] }))
+    .filter((x) => x.p && x.p.pct !== null)
+    .sort((a, b) => b.p!.pct! - a.p!.pct!);
+  const prom = seg.promedios[mes] ?? null;
+  const promS = (s: NumS) => {
+    const v = delMes.map((x) => x.p!.porS[s]).filter((x): x is number => x !== null);
+    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+  };
+  return {
+    delMes,
+    prom,
+    promS,
+    rojas: delMes.filter((x) => semaforo(x.p!.pct) === 'rojo'),
+    mejor: delMes[0],
+    peor: delMes[delMes.length - 1],
+  };
+}
+
+const tooltipStyle = (theme: ChartTheme) => ({ background: theme.tooltipBg, border: `1px solid ${theme.tooltipBorder}`, color: theme.tooltipText, fontSize: 12 });
+
+/** Gráfico de barras por área + "Por S" + evolución de UNA línea. */
+function GraficosLinea({
+  titulo, seg, mes, sList, areaSel, setAreaSel, apilado = false,
+}: {
+  titulo: string;
+  seg: Seguimiento;
+  mes: string;
+  sList: NumS[];
+  areaSel: string | null;
+  setAreaSel: (a: string) => void;
+  /** true = el gráfico de barras a todo el ancho y "Por S" + "Evolución" lado a lado debajo (ahorra espacio cuando hay pocas áreas). */
+  apilado?: boolean;
+}) {
   const theme = useChartTheme();
-  const { meses, filas, promedios } = seguimiento;
+  const { delMes, promS } = datosLinea(seg, mes);
+  const colorSem = (pct: number | null) => (semaforo(pct) === 'verde' ? theme.secondary : semaforo(pct) === 'amarillo' ? theme.warn : theme.danger);
+  const evolucion = seg.meses.map((m) => ({ mes: nombreMes(m), pct: seg.promedios[m] == null ? null : Math.round(seg.promedios[m]! * 100) / 100 }));
+  const tt = tooltipStyle(theme);
+
+  const barras = (
+    <Section
+      title={`Cumplimiento por área · ${nombreMes(mes, true)}`}
+      subtitle={`Verde desde ${UMBRAL_VERDE}%, amarillo desde ${UMBRAL_AMARILLO}%. Tocá una barra para ver de dónde sale.`}
+    >
+      {delMes.length === 0 ? (
+        <p className="py-6 text-center text-sm text-slate-500">Sin auditorías de la {titulo} en {nombreMes(mes, true)}.</p>
+      ) : (
+        <ResponsiveContainer width="100%" height={delMes.length * 30 + 40}>
+          <BarChart data={delMes.map((x) => ({ area: x.f.area, pct: Math.round(x.p!.pct! * 100) / 100 }))} layout="vertical" margin={{ left: 8, right: 24 }}>
+            <CartesianGrid stroke={theme.grid} horizontal={false} />
+            <XAxis type="number" domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
+            <YAxis type="category" dataKey="area" width={190} stroke={theme.axisSecondary} fontSize={11} interval={0} />
+            <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Cumplimiento']} cursor={{ fill: theme.grid }} />
+            <ReferenceLine x={UMBRAL_AMARILLO} stroke={theme.warn} strokeDasharray="4 4" />
+            <ReferenceLine x={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
+            <Bar dataKey="pct" radius={[0, 4, 4, 0]} onClick={(d) => setAreaSel((d as { area: string }).area)} cursor="pointer">
+              {delMes.map((x) => (
+                <Cell key={x.f.area} fill={colorSem(x.p!.pct)} opacity={areaSel && areaSel !== x.f.area ? 0.45 : 1} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      )}
+    </Section>
+  );
+  const porS = (
+    <Section title={`Por S (promedio ${titulo})`} subtitle={`Dónde está el problema: ${sList.length === 4 ? 'selección, orden, limpieza o estandarización' : 'selección, orden o limpieza'}.`}>
+      <div className="flex flex-col gap-3">
+        {sList.map((s) => (
+          <div key={s} title={NOMBRE_S[s].hint}>
+            <div className="mb-1 flex justify-between text-sm">
+              <span className="text-slate-300">
+                {NOMBRE_S[s].corto} · {NOMBRE_S[s].nombre}
+              </span>
+              <PctSem pct={promS(s)} />
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-slate-800">
+              <div className="h-full rounded-full" style={{ width: `${promS(s) ?? 0}%`, background: colorSem(promS(s)) }} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+  const evolucionSec = (
+    <Section title="Evolución del promedio" subtitle="Un punto por mes cargado.">
+      <ResponsiveContainer width="100%" height={150}>
+        <LineChart data={evolucion} margin={{ left: -16, right: 12, top: 8 }}>
+          <CartesianGrid stroke={theme.grid} />
+          <XAxis dataKey="mes" stroke={theme.axis} fontSize={11} />
+          <YAxis domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
+          <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Promedio']} />
+          <ReferenceLine y={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
+          <Line type="monotone" dataKey="pct" stroke={theme.primary} strokeWidth={2} dot={{ r: 4 }} connectNulls />
+        </LineChart>
+      </ResponsiveContainer>
+    </Section>
+  );
+
+  if (apilado)
+    return (
+      <div className="flex flex-col gap-5">
+        {barras}
+        <div className="grid gap-5 lg:grid-cols-2">
+          {porS}
+          {evolucionSec}
+        </div>
+      </div>
+    );
+  return (
+    <div className="grid gap-5 lg:grid-cols-3">
+      <div className="lg:col-span-2">{barras}</div>
+      <div className="flex flex-col gap-5">
+        {porS}
+        {evolucionSec}
+      </div>
+    </div>
+  );
+}
+
+/** Tabla "Seguimiento por áreas" de UNA línea (la 4S suma la columna 4S). */
+function TablaLinea({
+  titulo, seg, mes, previo, sList, areaSel, setAreaSel,
+}: {
+  titulo: string;
+  seg: Seguimiento;
+  mes: string;
+  previo: string | undefined;
+  sList: NumS[];
+  areaSel: string | null;
+  setAreaSel: (a: string) => void;
+}) {
+  const { prom, promS } = datosLinea(seg, mes);
+  const { meses, filas, promedios } = seg;
+  return (
+    <Section
+      title={`Seguimiento por áreas · ${titulo}`}
+      subtitle={`Se arma sola con las auditorías cargadas. ${sList.map((s) => NOMBRE_S[s].corto).join('/')} son del mes seleccionado; subrayado, lo más flojo de cada área.`}
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-500">
+              <th className="py-2 pr-3 font-medium" title="Área de planta auditada (el Exterior es el promedio de sus sectores)">Área</th>
+              {meses.map((m) => (
+                <th key={m} className="px-2 text-right font-medium" title={`% de cumplimiento de ${nombreMes(m, true)} (última auditoría del mes)`}>{nombreMes(m)}</th>
+              ))}
+              <th className="px-2 text-right font-medium" title="Cambio contra el mes anterior">Variación</th>
+              {sList.map((s) => (
+                <th key={s} className="px-2 text-right font-medium" title={NOMBRE_S[s].hint}>{NOMBRE_S[s].corto}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {[...filas].sort((a, b) => (a.meses[mes]?.pct ?? 101) - (b.meses[mes]?.pct ?? 101)).map((f) => {
+              const p = f.meses[mes];
+              const peorS = p ? sList.reduce((m, s) => ((p.porS[s] ?? 101) < (p.porS[m] ?? 101) ? s : m), 1 as NumS) : null;
+              return (
+                <tr key={f.area} onClick={() => setAreaSel(f.area)} className={`cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40 ${areaSel === f.area ? 'bg-slate-800/60' : ''}`}>
+                  <td className="py-2 pr-3 text-slate-200">{f.area}</td>
+                  {meses.map((m) => (
+                    <td key={m} className="px-2 text-right">{f.meses[m] ? <PctSem pct={f.meses[m]?.pct ?? null} /> : <span className="text-slate-700">—</span>}</td>
+                  ))}
+                  <td className="px-2 text-right text-xs">{previo && p ? <Delta actual={p.pct} previo={f.meses[previo]?.pct} /> : <span className="text-slate-600">—</span>}</td>
+                  {sList.map((s) => (
+                    <td key={s} className={`px-2 text-right tabular-nums ${p && p.porS[s] !== null ? SEM_TEXT[semaforo(p.porS[s])] : 'text-slate-700'} ${peorS === s && p?.porS[s] != null ? 'font-semibold underline decoration-dotted' : ''}`}>
+                      {p ? fmtPct(p.porS[s]) : '—'}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="text-slate-300">
+              <td className="py-2 pr-3 font-medium">Promedio mensual</td>
+              {meses.map((m) => (
+                <td key={m} className="px-2 text-right"><PctSem pct={promedios[m] ?? null} /></td>
+              ))}
+              <td className="px-2 text-right text-xs">{previo ? <Delta actual={prom} previo={promedios[previo]} /> : '—'}</td>
+              {sList.map((s) => (
+                <td key={s} className="px-2 text-right"><PctSem pct={promS(s)} /></td>
+              ))}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </Section>
+  );
+}
+
+export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Seguimiento; onCargar: () => void }) {
+  const { meses, filas } = seguimiento;
   const [mesSel, setMesSel] = useState<string | null>(null);
   const [areaSel, setAreaSel] = useState<string | null>(null);
   const mes = (mesSel && meses.includes(mesSel) ? mesSel : meses[meses.length - 1]) ?? '';
   const previo = meses[meses.indexOf(mes) - 1];
 
-  const delMes = useMemo(
-    () => filas.map((f) => ({ f, p: f.meses[mes] })).filter((x) => x.p && x.p.pct !== null).sort((a, b) => b.p!.pct! - a.p!.pct!),
-    [filas, mes]
-  );
-  const colorSem = (pct: number | null) => (semaforo(pct) === 'verde' ? theme.secondary : semaforo(pct) === 'amarillo' ? theme.warn : theme.danger);
+  const seg3 = useMemo(() => porLinea(seguimiento, '3s'), [seguimiento]);
+  const seg4 = useMemo(() => porLinea(seguimiento, '4s'), [seguimiento]);
+  const d3 = datosLinea(seg3, mes);
+  const d4 = datosLinea(seg4, mes);
+  const prev3 = previo ? (seg3.promedios[previo] ?? null) : null;
+  const prev4 = previo ? (seg4.promedios[previo] ?? null) : null;
+  const detalle = areaSel ? filas.find((f) => f.area === areaSel)?.meses[mes] : undefined;
 
   if (!meses.length)
     return (
@@ -41,18 +240,6 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
         </p>
       </Section>
     );
-
-  const prom = promedios[mes] ?? null;
-  const rojas = delMes.filter((x) => semaforo(x.p!.pct) === 'rojo');
-  const mejor = delMes[0];
-  const peor = delMes[delMes.length - 1];
-  const promS = (s: NumS) => {
-    const v = delMes.map((x) => x.p!.porS[s]).filter((x): x is number => x !== null);
-    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-  };
-  const evolucion = meses.map((m) => ({ mes: nombreMes(m), pct: promedios[m] === null ? null : Math.round(promedios[m]! * 100) / 100 }));
-  const detalle = areaSel ? filas.find((f) => f.area === areaSel)?.meses[mes] : undefined;
-  const tt = { background: theme.tooltipBg, border: `1px solid ${theme.tooltipBorder}`, color: theme.tooltipText, fontSize: 12 };
 
   return (
     <div className="flex flex-col gap-5">
@@ -70,132 +257,40 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
         <span className="ml-auto text-xs text-slate-500">Por área vale la última auditoría del mes</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Kpi
-          label="Promedio de planta"
-          value={fmtPct(prom)}
-          sem={semaforo(prom)}
-          hint="Promedio simple del % de todas las áreas auditadas en el mes (equivale al PROMEDIO MENSUAL de la planilla)."
-          sub={previo ? <>vs {nombreMes(previo)}: <Delta actual={prom} previo={promedios[previo]} /></> : `${delMes.length} áreas auditadas`}
+          label="Línea 3S"
+          value={fmtPct(d3.prom)}
+          sem={semaforo(d3.prom)}
+          hint={`Promedio simple del % de las áreas auditadas en el mes, sin las de la Línea 4S (${AREAS_4S.join(', ')}). Se evalúa en 1S, 2S y 3S.`}
+          sub={previo ? <>vs {nombreMes(previo)}: <Delta actual={d3.prom} previo={prev3} /></> : `${d3.delMes.length} áreas auditadas`}
+        />
+        <Kpi
+          label="Línea 4S"
+          value={fmtPct(d4.prom)}
+          sem={semaforo(d4.prom)}
+          hint={`Promedio simple del % de ${AREAS_4S.join(', ')}. Estas áreas se evalúan en 1S, 2S, 3S y además 4S (Estandarización), y no cuentan en la Línea 3S.`}
+          sub={previo && prev4 !== null ? <>vs {nombreMes(previo)}: <Delta actual={d4.prom} previo={prev4} /></> : `${d4.delMes.length} áreas auditadas`}
         />
         <Kpi
           label="Áreas en rojo"
-          value={`${rojas.length} de ${delMes.length}`}
-          sem={rojas.length ? 'rojo' : 'verde'}
-          hint={`Áreas con menos de ${UMBRAL_AMARILLO}% de cumplimiento en el mes.`}
-          sub={rojas.slice(0, 2).map((x) => x.f.area).join(', ') || 'ninguna'}
+          value={`${d3.rojas.length} de ${d3.delMes.length}`}
+          sem={d3.rojas.length ? 'rojo' : 'verde'}
+          hint={`Áreas de la Línea 3S con menos de ${UMBRAL_AMARILLO}% de cumplimiento en el mes. (La Línea 4S se ve aparte, más abajo.)`}
+          sub={d3.rojas.slice(0, 2).map((x) => x.f.area).join(', ') || 'ninguna'}
         />
-        <Kpi label="Mejor área" value={fmtPct(mejor?.p!.pct ?? null)} sem={semaforo(mejor?.p!.pct ?? null)} hint="El área con mayor % del mes." sub={mejor?.f.area} />
-        <Kpi label="Peor área" value={fmtPct(peor?.p!.pct ?? null)} sem={semaforo(peor?.p!.pct ?? null)} hint="El área con menor % del mes: la primera para atacar." sub={peor?.f.area} />
+        <Kpi label="Mejor área" value={fmtPct(d3.mejor?.p!.pct ?? null)} sem={semaforo(d3.mejor?.p!.pct ?? null)} hint="El área de la Línea 3S con mayor % del mes." sub={d3.mejor?.f.area} />
+        <Kpi label="Peor área" value={fmtPct(d3.peor?.p!.pct ?? null)} sem={semaforo(d3.peor?.p!.pct ?? null)} hint="El área de la Línea 3S con menor % del mes: la primera para atacar." sub={d3.peor?.f.area} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <Section title={`Cumplimiento por área · ${nombreMes(mes, true)}`} subtitle={`Verde desde ${UMBRAL_VERDE}%, amarillo desde ${UMBRAL_AMARILLO}%. Tocá una barra para ver de dónde sale.`}>
-            <ResponsiveContainer width="100%" height={delMes.length * 30 + 40}>
-              <BarChart data={delMes.map((x) => ({ area: x.f.area, pct: Math.round(x.p!.pct! * 100) / 100 }))} layout="vertical" margin={{ left: 8, right: 24 }}>
-                <CartesianGrid stroke={theme.grid} horizontal={false} />
-                <XAxis type="number" domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
-                <YAxis type="category" dataKey="area" width={190} stroke={theme.axisSecondary} fontSize={11} interval={0} />
-                <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Cumplimiento']} cursor={{ fill: theme.grid }} />
-                <ReferenceLine x={UMBRAL_AMARILLO} stroke={theme.warn} strokeDasharray="4 4" />
-                <ReferenceLine x={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
-                <Bar dataKey="pct" radius={[0, 4, 4, 0]} onClick={(d) => setAreaSel((d as { area: string }).area)} cursor="pointer">
-                  {delMes.map((x) => (
-                    <Cell key={x.f.area} fill={colorSem(x.p!.pct)} opacity={areaSel && areaSel !== x.f.area ? 0.45 : 1} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </Section>
-        </div>
+      <h3 className="-mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Línea 3S</h3>
+      <GraficosLinea titulo="Línea 3S" seg={seg3} mes={mes} sList={S_3S} areaSel={areaSel} setAreaSel={setAreaSel} />
+      <TablaLinea titulo="Línea 3S" seg={seg3} mes={mes} previo={previo} sList={S_3S} areaSel={areaSel} setAreaSel={setAreaSel} />
 
-        <div className="flex flex-col gap-5">
-          <Section title="Por S (promedio de planta)" subtitle="Dónde está el problema: selección, orden o limpieza.">
-            <div className="flex flex-col gap-3">
-              {S_LIST.map((s) => (
-                <div key={s} title={NOMBRE_S[s].hint}>
-                  <div className="mb-1 flex justify-between text-sm">
-                    <span className="text-slate-300">
-                      {NOMBRE_S[s].corto} · {NOMBRE_S[s].nombre}
-                    </span>
-                    <PctSem pct={promS(s)} />
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-slate-800">
-                    <div className="h-full rounded-full" style={{ width: `${promS(s) ?? 0}%`, background: colorSem(promS(s)) }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Section>
-          <Section title="Evolución del promedio" subtitle="Un punto por mes cargado.">
-            <ResponsiveContainer width="100%" height={150}>
-              <LineChart data={evolucion} margin={{ left: -16, right: 12, top: 8 }}>
-                <CartesianGrid stroke={theme.grid} />
-                <XAxis dataKey="mes" stroke={theme.axis} fontSize={11} />
-                <YAxis domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
-                <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Promedio']} />
-                <ReferenceLine y={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
-                <Line type="monotone" dataKey="pct" stroke={theme.primary} strokeWidth={2} dot={{ r: 4 }} connectNulls />
-              </LineChart>
-            </ResponsiveContainer>
-          </Section>
-        </div>
-      </div>
-
-      <Section
-        title="Seguimiento por áreas"
-        subtitle="Es la hoja SEGUIMIENTO POR ÁREAS, pero se arma sola con las auditorías cargadas. 1S/2S/3S son del mes seleccionado; en rojo, lo más flojo de cada área."
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-500">
-                <th className="py-2 pr-3 font-medium" title="Área de planta auditada (el Exterior es el promedio de sus sectores)">Área</th>
-                {meses.map((m) => (
-                  <th key={m} className="px-2 text-right font-medium" title={`% de cumplimiento de ${nombreMes(m, true)} (última auditoría del mes)`}>{nombreMes(m)}</th>
-                ))}
-                <th className="px-2 text-right font-medium" title="Cambio contra el mes anterior">Variación</th>
-                {S_LIST.map((s) => (
-                  <th key={s} className="px-2 text-right font-medium" title={NOMBRE_S[s].hint}>{NOMBRE_S[s].corto}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {[...filas].sort((a, b) => (a.meses[mes]?.pct ?? 101) - (b.meses[mes]?.pct ?? 101)).map((f) => {
-                const p = f.meses[mes];
-                const peorS = p ? S_LIST.reduce((m, s) => ((p.porS[s] ?? 101) < (p.porS[m] ?? 101) ? s : m), 1 as NumS) : null;
-                return (
-                  <tr key={f.area} onClick={() => setAreaSel(f.area)} className={`cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40 ${areaSel === f.area ? 'bg-slate-800/60' : ''}`}>
-                    <td className="py-2 pr-3 text-slate-200">{f.area}</td>
-                    {meses.map((m) => (
-                      <td key={m} className="px-2 text-right">{f.meses[m] ? <PctSem pct={f.meses[m]?.pct ?? null} /> : <span className="text-slate-700">—</span>}</td>
-                    ))}
-                    <td className="px-2 text-right text-xs">{previo && p ? <Delta actual={p.pct} previo={f.meses[previo]?.pct} /> : <span className="text-slate-600">—</span>}</td>
-                    {S_LIST.map((s) => (
-                      <td key={s} className={`px-2 text-right tabular-nums ${p && p.porS[s] !== null ? SEM_TEXT[semaforo(p.porS[s])] : 'text-slate-700'} ${peorS === s && p?.porS[s] != null ? 'font-semibold underline decoration-dotted' : ''}`}>
-                        {p ? fmtPct(p.porS[s]) : '—'}
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="text-slate-300">
-                <td className="py-2 pr-3 font-medium">Promedio mensual</td>
-                {meses.map((m) => (
-                  <td key={m} className="px-2 text-right"><PctSem pct={promedios[m] ?? null} /></td>
-                ))}
-                <td className="px-2 text-right text-xs">{previo ? <Delta actual={prom} previo={promedios[previo]} /> : '—'}</td>
-                {S_LIST.map((s) => (
-                  <td key={s} className="px-2 text-right"><PctSem pct={promS(s)} /></td>
-                ))}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </Section>
+      <h3 className="-mb-2 mt-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Línea 4S</h3>
+      <p className="-mb-2 text-xs text-slate-500">{AREAS_4S.join(' · ')} — se evalúan también en 4S (Estandarización) y no entran en el promedio de la Línea 3S.</p>
+      <GraficosLinea titulo="Línea 4S" seg={seg4} mes={mes} sList={S_4S} areaSel={areaSel} setAreaSel={setAreaSel} apilado />
+      <TablaLinea titulo="Línea 4S" seg={seg4} mes={mes} previo={previo} sList={S_4S} areaSel={areaSel} setAreaSel={setAreaSel} />
 
       {areaSel && (
         <Section
@@ -208,9 +303,9 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
           ) : (
             detalle.auditorias.map((a) => {
               const r = calcAuditoria(a);
-              const items = ITEMS[a.tipo]
+              const items = itemsDe(a.tipo, a.area)
                 .map((i) => ({ i, p: a.puntajes[i.id] }))
-                .filter((x): x is { i: (typeof ITEMS)['interior'][number]; p: number } => typeof x.p === 'number')
+                .filter((x): x is { i: ItemS5; p: number } => typeof x.p === 'number')
                 .sort((x, y) => x.p - y.p);
               return (
                 <div key={a.id} className="rounded-lg border border-slate-800 p-3">

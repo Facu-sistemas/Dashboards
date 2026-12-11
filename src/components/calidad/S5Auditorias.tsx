@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { fmtFecha, hoyIso } from './sgc-calc';
 import {
-  AREAS_INTERIOR, calcAuditoria, ESCALA, fmtPct2 as fmtPct, ITEMS, NOMBRE_S, nuevoIdLocal, SECTORES_EXTERIOR, semaforo,
+  AREAS_INTERIOR, calcAuditoria, ESCALA, es4S, fmtPct2 as fmtPct, itemsDe, NOMBRE_S, nuevoIdLocal, SECTORES_EXTERIOR, semaforo,
   type Auditoria, type NumS, type TipoAuditoria,
 } from './s5-calc';
 import { btnCls, btnPrimCls, Campo, Chip, inputCls, Modal, Section, useSgcEditable } from './sgc-ui';
@@ -76,7 +76,7 @@ export default function S5Auditorias({
               <th className="pr-3 font-medium">Área / sector</th>
               <th className="pr-3 font-medium">Auditor</th>
               <th className="px-2 text-right font-medium" title="Puntos obtenidos ÷ (5 × ítems evaluados)">%</th>
-              {([1, 2, 3] as NumS[]).map((s) => <th key={s} className="px-2 text-right font-medium" title={NOMBRE_S[s].hint}>{NOMBRE_S[s].corto}</th>)}
+              {([1, 2, 3, 4] as NumS[]).map((s) => <th key={s} className="px-2 text-right font-medium" title={s === 4 ? `${NOMBRE_S[4].hint}. Las demás áreas no se evalúan en 4S (—) y su % no cambia.` : NOMBRE_S[s].hint}>{NOMBRE_S[s].corto}</th>)}
               <th className="px-2 text-right font-medium" title="Ítems con puntaje sobre el total de la planilla">Ítems</th>
             </tr>
           </thead>
@@ -90,12 +90,12 @@ export default function S5Auditorias({
                   <td className="pr-3 text-slate-200">{a.area}</td>
                   <td className="pr-3 text-slate-400">{a.auditor || '—'}</td>
                   <td className="px-2 text-right"><PctSem pct={r.pct} /></td>
-                  {([1, 2, 3] as NumS[]).map((s) => <td key={s} className="px-2 text-right text-slate-400">{fmtPct(r.porS[s])}</td>)}
+                  {([1, 2, 3, 4] as NumS[]).map((s) => <td key={s} className="px-2 text-right text-slate-400">{fmtPct(r.porS[s])}</td>)}
                   <td className="px-2 text-right text-xs text-slate-500">{r.detalle ? `${r.evaluados}/${r.total}` : 'solo %'}</td>
                 </tr>
               );
             })}
-            {!lista.length && <tr><td colSpan={8} className="py-6 text-center text-slate-500">No hay auditorías con ese filtro.</td></tr>}
+            {!lista.length && <tr><td colSpan={9} className="py-6 text-center text-slate-500">No hay auditorías con ese filtro.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -117,14 +117,17 @@ function FormAuditoria({ inicial, nueva, onClose, onGuardar, onBorrar }: { inici
   const [a, setA] = useState(inicial);
   const [soloPct, setSoloPct] = useState(inicial.manual !== null && !Object.keys(inicial.puntajes).length);
   const [guardando, setGuardando] = useState(false);
-  const items = ITEMS[a.tipo];
+  const items = itemsDe(a.tipo, a.area);
+  const con4S = es4S(a.tipo, a.area);
   const r = calcAuditoria(soloPct ? { ...a, puntajes: {} } : { ...a, manual: null });
   const setPunt = (id: string, v: number | 'na') => setA((x) => ({ ...x, puntajes: { ...x.puntajes, [id]: x.puntajes[id] === v ? undefined! : v } }));
   const listo = soloPct ? a.manual !== null : r.evaluados > 0;
 
   const guardar = async () => {
     setGuardando(true);
-    const limpio: Auditoria = soloPct ? { ...a, puntajes: {} } : { ...a, manual: null, puntajes: Object.fromEntries(Object.entries(a.puntajes).filter(([, v]) => v !== undefined)) };
+    // Solo se guardan los ítems que corresponden al área (si se cambió de un área 4S a otra, los de 4S se descartan).
+    const validos = new Set(items.map((i) => i.id));
+    const limpio: Auditoria = soloPct ? { ...a, puntajes: {} } : { ...a, manual: null, puntajes: Object.fromEntries(Object.entries(a.puntajes).filter(([k, v]) => v !== undefined && validos.has(k))) };
     await onGuardar(limpio);
     setGuardando(false);
   };
@@ -138,7 +141,7 @@ function FormAuditoria({ inicial, nueva, onClose, onGuardar, onBorrar }: { inici
           <div className="flex items-center gap-3 text-sm">
             <span className="text-slate-400">Resultado:</span>
             <Chip sem={semaforo(r.pct)}>{fmtPct(r.pct)}</Chip>
-            {!soloPct && <span className="text-xs text-slate-500">{r.evaluados}/{r.total} ítems · 1S {fmtPct(r.porS[1])} · 2S {fmtPct(r.porS[2])} · 3S {fmtPct(r.porS[3])}</span>}
+            {!soloPct && <span className="text-xs text-slate-500">{r.evaluados}/{r.total} ítems · 1S {fmtPct(r.porS[1])} · 2S {fmtPct(r.porS[2])} · 3S {fmtPct(r.porS[3])}{con4S && <> · 4S {fmtPct(r.porS[4])}</>}</span>}
           </div>
           {editable && (
             <div className="flex gap-2">
@@ -175,6 +178,7 @@ function FormAuditoria({ inicial, nueva, onClose, onGuardar, onBorrar }: { inici
         ) : (
           <div className="mt-3 flex flex-col gap-1">
             <p className="text-xs text-slate-500">Puntuá de 1 (muy mal) a 5 (excelente). "N/A" saca el ítem del cálculo. Lo que dejes sin marcar no cuenta.</p>
+            {con4S && <p className="rounded border border-brand-500/40 bg-brand-500/10 px-2 py-1 text-xs text-slate-300">Esta área es de la <b>Línea 4S</b>: además de 1S, 2S y 3S se evalúa la 4S (Estandarización) y entra en su %.</p>}
             {items.map((i, idx) => (
               <div key={i.id}>
                 {(idx === 0 || items[idx - 1]?.s !== i.s || items[idx - 1]?.grupo !== i.grupo) && (

@@ -1,8 +1,10 @@
-import { semaforo, type Semaforo } from './sgc-calc';
+import { semaforoSgc, type Semaforo } from './sgc-calc';
 
 export type TipoAuditoria = 'interior' | 'exterior';
-/** 1 = Selección (Clasificar), 2 = Orden, 3 = Limpieza. */
-export type NumS = 1 | 2 | 3;
+/** 1 = Selección (Clasificar), 2 = Orden, 3 = Limpieza, 4 = Estandarización (solo la Línea 4S). */
+export type NumS = 1 | 2 | 3 | 4;
+/** Línea 3S = el resto de la planta; Línea 4S = las áreas de AREAS_4S, que además se evalúan en la 4ª S. */
+export type Linea = '3s' | '4s';
 export type Puntaje = number | 'na';
 
 export interface Auditoria {
@@ -27,6 +29,7 @@ export const NOMBRE_S: Record<NumS, { corto: string; nombre: string; hint: strin
   1: { corto: '1S', nombre: 'Selección', hint: '1S · Seleccionar: sacar lo que no hace falta y dejar solo lo necesario' },
   2: { corto: '2S', nombre: 'Orden', hint: '2S · Ordenar: un lugar para cada cosa, identificado y demarcado' },
   3: { corto: '3S', nombre: 'Limpieza', hint: '3S · Limpiar: estado de pisos, paredes, máquinas y elementos de limpieza' },
+  4: { corto: '4S', nombre: 'Estandarización', hint: '4S · Estandarizar: que lo logrado en 1S, 2S y 3S esté definido, a la vista y se mantenga. Solo las áreas de la Línea 4S' },
 };
 
 export interface ItemS5 {
@@ -76,7 +79,29 @@ export const ITEMS_EXTERIOR: ItemS5[] = [
   it('e9', 3, 'Limpieza', 'Situación de malezas'),
   it('e10', 3, 'Limpieza', 'Situación de desagües'),
 ];
+/**
+ * Ítems de la 4ª S (Estandarización). Se agregan a la planilla interior SOLO en las áreas de AREAS_4S, así que
+ * el % de las demás áreas no cambia. Guardan su puntaje dentro de `puntajes` como cualquier otro ítem (no hace falta tocar la base).
+ * ⚠ Redacción provisoria: ajustarla con Calidad.
+ */
+export const ITEMS_4S: ItemS5[] = [
+  it('i23', 4, 'Estandarización', '¿Están definidos y a la vista los estándares de selección, orden y limpieza del sector?'),
+  it('i24', 4, 'Estandarización', '¿Hay instructivos o ayudas visuales actualizados en los puestos?'),
+  it('i25', 4, 'Estandarización', '¿Están definidos los responsables y la frecuencia de orden y limpieza de cada puesto?'),
+  it('i26', 4, 'Estandarización', '¿Se usan controles visuales (colores, marcas, carteles) de forma uniforme en todo el sector?'),
+  it('i27', 4, 'Estandarización', '¿Se hacen controles periódicos y se registran y corrigen los desvíos?'),
+];
 export const ITEMS: Record<TipoAuditoria, ItemS5[]> = { interior: ITEMS_INTERIOR, exterior: ITEMS_EXTERIOR };
+
+/**
+ * Áreas de la Línea 4S: se auditan en 1S, 2S, 3S y además 4S, y se siguen aparte (su propio promedio, gráficos y semáforo).
+ * Para sumar o sacar un área de esta línea alcanza con tocar esta lista: el formulario, los ítems y el cálculo se acomodan solos.
+ */
+export const AREAS_4S = ['Almacén', 'Depósito producto terminado', 'Carga de mercadería Logística'];
+export const es4S = (tipo: TipoAuditoria, area: string) => tipo === 'interior' && AREAS_4S.includes(area);
+export const lineaDe = (tipo: TipoAuditoria, area: string): Linea => (es4S(tipo, area) ? '4s' : '3s');
+/** Ítems de la planilla de un área: los interiores llevan los de 4S solo si el área es de la Línea 4S. */
+export const itemsDe = (tipo: TipoAuditoria, area: string): ItemS5[] => (es4S(tipo, area) ? [...ITEMS_INTERIOR, ...ITEMS_4S] : ITEMS[tipo]);
 
 /** Áreas de planta que se auditan por dentro (los nombres de la hoja "SEGUIMIENTO POR ÁREAS"). */
 export const AREAS_INTERIOR = [
@@ -122,10 +147,10 @@ export interface ResultadoAuditoria {
 const pctDe = (vals: number[]) => (vals.length ? (vals.reduce((a, b) => a + b, 0) / (5 * vals.length)) * 100 : null);
 
 /** % = puntos obtenidos / (5 × ítems evaluados). Los "No aplica" y los ítems sin cargar no suman ni restan. */
-export function calcAuditoria(a: Pick<Auditoria, 'tipo' | 'puntajes' | 'manual'>): ResultadoAuditoria {
-  const items = ITEMS[a.tipo];
+export function calcAuditoria(a: Pick<Auditoria, 'tipo' | 'area' | 'puntajes' | 'manual'>): ResultadoAuditoria {
+  const items = itemsDe(a.tipo, a.area);
   const vals: number[] = [];
-  const porS: Record<NumS, number[]> = { 1: [], 2: [], 3: [] };
+  const porS: Record<NumS, number[]> = { 1: [], 2: [], 3: [], 4: [] };
   for (const i of items) {
     const p = a.puntajes[i.id];
     if (typeof p === 'number' && p >= 1 && p <= 5) {
@@ -134,8 +159,8 @@ export function calcAuditoria(a: Pick<Auditoria, 'tipo' | 'puntajes' | 'manual'>
     }
   }
   if (!vals.length)
-    return { pct: a.manual, porS: { 1: null, 2: null, 3: null }, evaluados: 0, total: items.length, detalle: false };
-  return { pct: pctDe(vals), porS: { 1: pctDe(porS[1]), 2: pctDe(porS[2]), 3: pctDe(porS[3]) }, evaluados: vals.length, total: items.length, detalle: true };
+    return { pct: a.manual, porS: { 1: null, 2: null, 3: null, 4: null }, evaluados: 0, total: items.length, detalle: false };
+  return { pct: pctDe(vals), porS: { 1: pctDe(porS[1]), 2: pctDe(porS[2]), 3: pctDe(porS[3]), 4: pctDe(porS[4]) }, evaluados: vals.length, total: items.length, detalle: true };
 }
 
 export const mesDe = (fecha: string) => fecha.slice(0, 7);
@@ -154,8 +179,8 @@ export interface PuntoArea {
 export interface Seguimiento {
   meses: string[];
   /** área → mes → valor del mes. */
-  filas: { area: string; tipo: TipoAuditoria; meses: Record<string, PuntoArea> }[];
-  /** mes → promedio de todas las áreas auditadas ese mes. */
+  filas: { area: string; tipo: TipoAuditoria; linea: Linea; meses: Record<string, PuntoArea> }[];
+  /** mes → promedio de todas las áreas auditadas ese mes (de las dos líneas juntas; para ver cada una, usar porLinea). */
   promedios: Record<string, number | null>;
 }
 
@@ -182,7 +207,7 @@ export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
       const r = calcAuditoria(u);
       mm[mes] = { pct: r.pct, porS: r.porS, auditorias: [u] };
     }
-    filas.push({ area, tipo: 'interior', meses: mm });
+    filas.push({ area, tipo: 'interior', linea: lineaDe('interior', area), meses: mm });
   }
   const mmExt: Record<string, PuntoArea> = {};
   for (const mes of meses) {
@@ -192,17 +217,27 @@ export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
     const rs = porSector.map(calcAuditoria);
     mmExt[mes] = {
       pct: prom(rs.map((r) => r.pct)),
-      porS: { 1: prom(rs.map((r) => r.porS[1])), 2: prom(rs.map((r) => r.porS[2])), 3: prom(rs.map((r) => r.porS[3])) },
+      porS: { 1: prom(rs.map((r) => r.porS[1])), 2: prom(rs.map((r) => r.porS[2])), 3: prom(rs.map((r) => r.porS[3])), 4: null },
       auditorias: porSector,
     };
   }
-  filas.push({ area: AREA_EXTERIOR, tipo: 'exterior', meses: mmExt });
+  filas.push({ area: AREA_EXTERIOR, tipo: 'exterior', linea: '3s', meses: mmExt });
   const promedios: Record<string, number | null> = {};
   for (const mes of meses) promedios[mes] = prom(filas.map((f) => f.meses[mes]?.pct ?? null));
   return { meses, filas: filas.filter((f) => Object.keys(f.meses).length), promedios };
 }
 
-export { semaforo };
+/** Una línea del seguimiento: solo sus áreas, con su propio promedio mensual. */
+export function porLinea(seg: Seguimiento, linea: Linea): Seguimiento {
+  const filas = seg.filas.filter((f) => f.linea === linea);
+  const meses = seg.meses.filter((m) => filas.some((f) => f.meses[m]));
+  const promedios: Record<string, number | null> = {};
+  for (const m of meses) promedios[m] = prom(filas.map((f) => f.meses[m]?.pct ?? null));
+  return { meses, filas, promedios };
+}
+
+/** Mismo semáforo que el SGC ISO 9001: rojo hasta 84%, amarillo 85–89%, verde desde 90%. */
+export const semaforo = semaforoSgc;
 export type { Semaforo };
 
 export function nuevoIdLocal(): string {
