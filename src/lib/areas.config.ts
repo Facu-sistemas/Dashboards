@@ -220,7 +220,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'avance-carga', name: 'Avance de carga' },
       { slug: 'despachos', name: 'Pendientes de despacho' },
       { slug: 'cumplimiento', name: 'Cumplimiento de entrega' },
-      { slug: 'mapa-destinos', name: 'Mapa de destinos' },
+      { slug: 'kanban', name: 'Kanban' },
       { slug: 'entregas', name: 'Entregas' },
       { slug: 'costos-logisticos', name: 'Costos logísticos' },
       { slug: 'rotacion-stock', name: 'Rotación de stock' },
@@ -267,6 +267,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'diagrama-er', name: 'Diagrama ER' },
       { slug: 'encuesta-ia', name: 'Encuesta IA' },
       { slug: 'uso-base-datos', name: 'Uso de la base de datos' },
+      { slug: 'mapa-destinos', name: 'Mapa de destinos' },
     ],
   },
   {
