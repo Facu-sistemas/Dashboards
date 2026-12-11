@@ -6,10 +6,10 @@ import { COLCHONES_CATEG_IDS, getArgentinaTodayIso } from './oee';
 /**
  * Kanban de colchones (réplica de la página KANBAN del Power BI "Odoo.pbix"). Solo lectura.
  *
- * Fuente de qué es Kanban y de su color de block: la hoja ConfigKanban de Google Sheets (columnas Producto, EsKanban, ColorBlock),
- * igual que el Power BI. Odoo es la contraparte para comparar: en teoría Kanban = producto de colchón SIN la ruta "Reabastecer
- * sobre pedido (MTO)", y el color del block sale de la lista de materiales (se baja hasta el componente "<COLOR> PLACA …"; el color
- * del nombre de la placa es el del block; bases y resortes no tienen placa). Las diferencias se informan en `comparacion`.
+ * Qué es Kanban lo decide Odoo: producto de colchón activo y vendible SIN la ruta "Reabastecer sobre pedido (MTO)". Tildar o
+ * destildar MTO en el producto lo suma o lo saca del tablero (hasta 5 min de caché). El color del block sale de la hoja
+ * ConfigKanban de Google Sheets (columna ColorBlock) y, si falta, de la lista de materiales (se baja hasta el componente
+ * "<COLOR> PLACA …"; bases y resortes no tienen placa). La hoja ya no manda: queda de apoyo y las diferencias van en `comparacion`.
  *
  * Fórmulas (idénticas a las medidas de ()MedidasKanban del Power BI):
  *  - Pronóstico real = stock a mano + producción planificada (MO con fecha, no canceladas ni terminadas) − pendiente de entrega (saliente).
@@ -288,7 +288,8 @@ async function cargarKanban(): Promise<KanbanData> {
     context: { active_test: false },
   });
   const mto = new Set(rutas.filter((r) => /MTO|sobre pedido/i.test(r.name)).map((r) => r.id));
-  const hoja = await leerConfigHoja();
+  // Si la hoja no responde, el tablero sigue andando con el color de la lista de materiales.
+  const hoja = await leerConfigHoja().catch(() => new Map<string, ConfigHoja>());
   const todos = await searchReadAll<ProdRow>({
     model: 'product.product',
     domain: [['categ_id', 'in', COLCHONES_CATEG_IDS], ['sale_ok', '=', true]],
@@ -297,7 +298,8 @@ async function cargarKanban(): Promise<KanbanData> {
   // La categoría genérica "Colchones" (id 5) solo tiene un producto de prueba: no entra.
   const candidatos = todos.filter((p) => p.categ_id[0] !== 5);
   const tieneMto = (p: ProdRow) => p.route_ids.some((r) => mto.has(r));
-  const prods = candidatos.filter((p) => hoja.get(clave(sinCodigo(p.display_name)))?.esKanban === true);
+  // Odoo manda: Kanban = colchón activo y vendible SIN la ruta MTO. La hoja queda solo como apoyo (color) y para la comparación.
+  const prods = candidatos.filter((p) => !tieneMto(p));
   const ids = prods.map((p) => p.id);
   const idSet = new Set(ids);
 
@@ -527,4 +529,4 @@ async function cargarKanban(): Promise<KanbanData> {
   };
 }
 
-export const getKanbanData = () => withTtlCache('logistica-kanban-v2', TTL_MS, cargarKanban);
+export const getKanbanData = () => withTtlCache('logistica-kanban-v3', TTL_MS, cargarKanban);

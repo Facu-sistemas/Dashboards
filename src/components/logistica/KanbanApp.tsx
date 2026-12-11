@@ -140,7 +140,7 @@ function Inner() {
       {d && (
         <>
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-            <Kpi label="Productos Kanban" valor={n0.format(productos.length)} hint={`Productos que la hoja ConfigKanban marca como Kanban y existen en Odoo, con el filtro de color aplicado. La hoja marca ${n0.format(d.kanbanEnHoja)}; según Odoo (sin MTO) serían ${n0.format(d.kanbanSegunOdoo)}. Ver la comparación al final.`} />
+            <Kpi label="Productos Kanban" valor={n0.format(productos.length)} hint={`Colchones, bases y resortes activos y vendibles de Odoo SIN la ruta MTO, con el filtro de color aplicado. La hoja ConfigKanban marca ${n0.format(d.kanbanEnHoja)} (solo de apoyo). Ver la comparación al final.`} />
             <Kpi label="Rojo" valor={n0.format(cuenta('Rojo'))} color={COLOR_ESTADO.Rojo} hint={TEXTO_ESTADO.Rojo} />
             <Kpi label="Amarillo" valor={n0.format(cuenta('Amarillo'))} color={COLOR_ESTADO.Amarillo} hint={TEXTO_ESTADO.Amarillo} />
             <Kpi label="Verde" valor={n0.format(cuenta('Verde'))} color={COLOR_ESTADO.Verde} hint={TEXTO_ESTADO.Verde} />
@@ -275,7 +275,7 @@ function Inner() {
             <h3 className="mb-1 text-sm font-medium text-slate-200">Comparación: hoja ConfigKanban vs. Odoo</h3>
             <p className="mb-3 text-xs text-slate-500">
               La hoja marca {n0.format(d.kanbanEnHoja)} productos como Kanban; con el criterio de Odoo (colchones activos y vendibles sin la ruta MTO) serían {n0.format(d.kanbanSegunOdoo)}.
-              {d.comparacion.length === 0 ? ' Coinciden todos.' : ' Para que coincidan hay que corregir uno de los dos lados en cada caso de abajo; el tablero usa la hoja.'}
+              {d.comparacion.length === 0 ? ' Coinciden todos.' : ' El tablero usa Odoo: para que la hoja coincida, corregila en cada caso de abajo.'}
             </p>
             {ORDEN_DIF.map((tipo) => {
               const filas = d.comparacion.filter((x) => x.tipo === tipo);
