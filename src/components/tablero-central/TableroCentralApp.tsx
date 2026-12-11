@@ -224,7 +224,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
           {f.cargando ? 'Calculando…' : ETIQUETA[estado]}
         </span>
       </div>
-      <span className="text-[15px] font-bold leading-snug text-slate-100">{ind.nombre}</span>
+      <span className="min-h-[2.6rem] text-[15px] font-bold leading-snug text-slate-100">{ind.nombre}</span>
       {f.cargando ? (
         <div className="mt-auto flex animate-pulse items-end justify-between gap-3" aria-busy="true" aria-label="Calculando">
           <div className="space-y-2">
@@ -234,28 +234,35 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
           <div className="h-8 w-[110px] rounded bg-slate-800/60" />
         </div>
       ) : (
-        <div className="mt-auto flex items-end justify-between gap-3">
-          <div className="min-w-0 shrink">
+        <div className="mt-auto flex flex-col">
+          <div className="flex min-h-8 items-center justify-between gap-3">
             <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: valor == null ? 'rgb(var(--slate-600))' : color }}>
               {valor == null ? '—' : formatearValor(ind, valor)}
             </div>
-            <div className="mt-1.5 text-xs font-semibold text-slate-500">
+            <Linea puntos={serie} color={color} />
+          </div>
+          <div className="min-w-0">
+
+            <div className="mt-1.5 h-4 whitespace-nowrap text-xs font-semibold text-slate-500">
               Objetivo {formatearValor(ind, f.objetivo)}
               {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, f.objetivo)}</span>}
             </div>
-            {f.secundario && valor != null && (
-              <div className="mt-1 text-xs font-semibold text-slate-400" title={f.secundario.ayuda}>
-                {f.secundario.etiqueta} <span className="font-bold tabular-nums text-slate-200">{f.secundario.texto}</span>
-              </div>
-            )}
-            {(f.refrescando || f.calculadoEn) && (
-              <div className="mt-1 flex items-center gap-1 text-[10px] text-slate-600" title={f.calculadoEn ? `Calculado el ${new Date(f.calculadoEn).toLocaleString('es-AR')}` : undefined}>
-                {f.refrescando && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />}
-                {f.refrescando ? `actualizando… (dato de ${f.calculadoEn ? haceCuanto(f.calculadoEn) : 'antes'})` : `actualizado ${haceCuanto(f.calculadoEn!)}`}
-              </div>
-            )}
+            {/* Renglón reservado aunque el indicador no tenga dato secundario, para que todas las cards queden alineadas. */}
+            <div className="mt-1 h-4 whitespace-nowrap text-xs font-semibold text-slate-400" title={f.secundario?.ayuda}>
+              {f.secundario && valor != null && (
+                <>
+                  {f.secundario.etiqueta} <span className="font-bold tabular-nums text-slate-200">{f.secundario.texto}</span>
+                </>
+              )}
+            </div>
+            <div
+              className="mt-1 flex h-3.5 items-center gap-1 whitespace-nowrap text-[10px] text-slate-600"
+              title={f.calculadoEn ? `Calculado el ${new Date(f.calculadoEn).toLocaleString('es-AR')}${f.refrescando ? ' (actualizando…)' : ''}` : undefined}
+            >
+              {f.refrescando && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />}
+              {f.refrescando ? 'actualizando…' : f.calculadoEn ? `actualizado ${haceCuanto(f.calculadoEn)}` : ''}
+            </div>
           </div>
-          <Linea puntos={serie} color={color} />
         </div>
       )}
     </div>
