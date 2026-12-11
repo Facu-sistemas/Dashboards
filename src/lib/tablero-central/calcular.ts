@@ -24,3 +24,26 @@ export async function calcularMes(mes: string): Promise<ValoresMes> {
   );
   return out;
 }
+
+/** Recalcula solo algunos indicadores del mes (para refrescar fotos viejas sin tocar el resto). Los que fallan quedan fuera del resultado. */
+export async function calcularIndicadores(mes: string, ids: string[]): Promise<{ valores: ValoresMes; fallidos: string[] }> {
+  const valores: ValoresMes = {};
+  const fallidos: string[] = [];
+  await Promise.all(
+    ids.map(async (id) => {
+      const ind = INDICADORES.find((i) => i.id === id);
+      const fn = ind?.resolver ? RESOLVERS[ind.resolver] : undefined;
+      if (!fn) {
+        fallidos.push(id);
+        return;
+      }
+      try {
+        valores[id] = await fn({ mes });
+      } catch (err) {
+        console.error(`[tablero-central] ${id}`, err);
+        fallidos.push(id);
+      }
+    }),
+  );
+  return { valores, fallidos };
+}

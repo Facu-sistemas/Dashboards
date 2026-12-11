@@ -3,7 +3,8 @@ import { withTtlCache } from '@/lib/cache';
 import { monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
 import { numeroAR } from './rentabilidad/planilla-google';
-import { parseCsv } from '@/lib/rrhh-sheet';
+import { fechaIso, GID_PLANILLA, leerPestanaPlanilla } from './logistica-planilla';
+import { getFacturacionGerencia } from './facturacion-gerencia';
 
 /**
  * Eficiencia de carga REAL de camiones (la del Power BI de logística): m³ efectivamente despachados en cada camión ÷ la
@@ -24,10 +25,7 @@ import { parseCsv } from '@/lib/rrhh-sheet';
  *   la fecha de la carga). Validado contra Power BI: cargas del 1 al 9/12/2026 = 1.796,90 m³ en 21 camiones = 93,98 %.
  */
 
-const SHEET_ID = '1S1MWqVv5pXdlEqaCT085xIBWUc_arDQpXxlOYMLtvyQ';
-const GID = { cargas: '0', pedidos: '1416148520', ajustes: '485396458', camiones: '1550715869' } as const;
 const DESTINO = 'Partners/Customers';
-const SHEET_TTL_MS = 5 * 60_000;
 const MES_ABIERTO_TTL_MS = 2 * 60_000;
 const MES_CERRADO_TTL_MS = 6 * 60 * 60_000;
 const CHUNK = 400;
@@ -61,26 +59,6 @@ export interface CargaRealMes {
   porCarga: CargaCamion[];
   /** Patentes de camiones del mes sin capacidad en la pestaña CAMIONES (suman m³ pero no capacidad). */
   sinCapacidad: string[];
-}
-
-async function leerPestana(gid: string): Promise<Record<string, string>[]> {
-  return withTtlCache(`logistica:carga-real:sheet:${gid}`, SHEET_TTL_MS, async () => {
-    const res = await fetch(`https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=${gid}`);
-    if (!res.ok) throw new Error(`No se pudo leer la planilla de cargas (Google respondió ${res.status}). ¿Sigue compartida con "cualquiera con el enlace"?`);
-    const text = await res.text();
-    if (text.trimStart().startsWith('<')) throw new Error('Google no devolvió datos de la planilla de cargas: revisá que siga compartida con "cualquiera con el enlace".');
-    const [head, ...rows] = parseCsv(text);
-    const cols = (head ?? []).map((h) => h.trim());
-    return rows
-      .filter((r) => r.some((c) => c.trim() !== ''))
-      .map((r) => Object.fromEntries(cols.map((c, i) => [c, (r[i] ?? '').trim()]).filter(([c]) => c !== '')));
-  });
-}
-
-/** "10/12/2026" → "2026-12-10"; null si no es una fecha. */
-function fechaIso(s: string | undefined): string | null {
-  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec((s ?? '').trim());
-  return m ? `${m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}` : null;
 }
 
 interface MoveRow extends Record<string, unknown> {
@@ -135,10 +113,10 @@ async function compute(mes: string): Promise<CargaRealMes> {
   }
   const { start, endExclusive } = monthBounds(mes);
   const [cargasRows, pedidosRows, ajustesRows, camionesRows] = await Promise.all([
-    leerPestana(GID.cargas),
-    leerPestana(GID.pedidos),
-    leerPestana(GID.ajustes),
-    leerPestana(GID.camiones),
+    leerPestanaPlanilla(GID_PLANILLA.cargas),
+    leerPestanaPlanilla(GID_PLANILLA.pedidos),
+    leerPestanaPlanilla(GID_PLANILLA.ajustes),
+    leerPestanaPlanilla(GID_PLANILLA.camiones),
   ]);
 
   const cargas = cargasRows
@@ -189,4 +167,57 @@ async function compute(mes: string): Promise<CargaRealMes> {
   const m3 = porCarga.reduce((a, c) => a + c.m3, 0);
   const capacidad = porCarga.reduce((a, c) => a + (c.capacidad ?? 0), 0);
   return { mes, futuro: false, camiones: porCarga.length, m3, capacidad, pct: capacidad > 0 ? (m3 / capacidad) * 100 : null, porCarga, sinCapacidad: [...sinCapacidad] };
+}
+
+/** Eficiencia de carga de un período (meses de un mismo año): suma m³ y capacidad de todos los camiones, más la facturación en unidades para el seguimiento. */
+export interface CargaRealPeriodo {
+  year: number;
+  /** Índices de mes (0-11) del período, ambos incluidos. */
+  desde: number;
+  hasta: number;
+  camiones: number;
+  m3: number;
+  capacidad: number;
+  pct: number | null;
+  porCarga: CargaCamion[];
+  sinCapacidad: string[];
+  facturacion: {
+    colchones: { real: number; objetivo: number };
+    sillonesUE: { real: number; objetivo: number };
+  };
+}
+
+export async function getCargaRealPeriodo(year: number, desde: number, hasta: number): Promise<CargaRealPeriodo> {
+  const hoyMes = getArgentinaTodayIso().slice(0, 7);
+  const meses: string[] = [];
+  for (let i = desde; i <= hasta; i++) {
+    const mes = `${year}-${String(i + 1).padStart(2, '0')}`;
+    if (mes <= hoyMes) meses.push(mes);
+  }
+  const resultados: CargaRealMes[] = [];
+  for (let i = 0; i < meses.length; i += 3) resultados.push(...(await Promise.all(meses.slice(i, i + 3).map(getCargaRealMes))));
+  const fact = await getFacturacionGerencia(year);
+  const suma = (arr: number[] | undefined) => {
+    let t = 0;
+    for (let i = desde; i <= hasta; i++) t += arr?.[i] ?? 0;
+    return t;
+  };
+  const porCarga = resultados.flatMap((r) => r.porCarga);
+  const m3 = porCarga.reduce((a, c) => a + c.m3, 0);
+  const capacidad = porCarga.reduce((a, c) => a + (c.capacidad ?? 0), 0);
+  return {
+    year,
+    desde,
+    hasta,
+    camiones: porCarga.length,
+    m3,
+    capacidad,
+    pct: capacidad > 0 ? (m3 / capacidad) * 100 : null,
+    porCarga,
+    sinCapacidad: [...new Set(resultados.flatMap((r) => r.sinCapacidad))],
+    facturacion: {
+      colchones: { real: suma(fact.real.colchonesCant), objetivo: suma(fact.objetivo.colchones) },
+      sillonesUE: { real: suma(fact.real.sillonesUE), objetivo: suma(fact.objetivo.sillones) },
+    },
+  };
 }

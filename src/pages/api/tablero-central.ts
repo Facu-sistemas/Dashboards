@@ -5,10 +5,10 @@ import { hoyArgentina, mesDe } from '@/lib/calidad-sgc-mes';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
 import { proximoCierre } from '@/lib/tablero-central/proximo-cierre';
 import { RESOLVERS } from '@/lib/tablero-central/resolvers';
-import { calcularMes, type ValoresMes } from '@/lib/tablero-central/calcular';
+import { calcularIndicadores, calcularMes, type ValoresMes } from '@/lib/tablero-central/calcular';
 import { withTtlCache } from '@/lib/cache';
-import { guardarCierreTablero, leerCierresTablero } from '@/lib/supabase/tablero-central';
-import { claveSerie, claveValor, guardarCache, leerCacheDelMes } from '@/lib/supabase/tablero-central-cache';
+import { actualizarIndicadoresCierre, guardarCierreTablero, leerCierresTablero } from '@/lib/supabase/tablero-central';
+import { borrarCacheIndicadores, claveSerie, claveValor, guardarCache, leerCacheDelMes } from '@/lib/supabase/tablero-central-cache';
 
 export const prerender = false;
 
@@ -100,9 +100,11 @@ export const GET: APIRoute = async (context) => {
   });
 };
 
-const bodySchema = z.object({ mes: z.string().regex(MES) });
+const bodySchema = z.object({ mes: z.string().regex(MES), indicadores: z.array(z.string()).min(1).optional() });
 
 // POST /api/tablero-central { mes } — guarda a mano la foto del mes (solo el dev). Reemplaza la anterior si existía.
+// POST ... { mes, indicadores: ['id', ...] } — recalcula SOLO esos indicadores y los mezcla en la foto ya guardada del mes (no crea
+// fotos ni toca los demás indicadores ni quién/cuándo la cerró). Sirve para corregir fotos viejas cuando cambia una fórmula.
 export const POST: APIRoute = async (context) => {
   if (context.locals.usuario?.rol !== 'dev') return jsonResponse({ ok: false, error: 'Solo el dev puede guardar fotos del tablero' }, { status: 403 });
   return handleApiRoute(async () => {
@@ -114,6 +116,26 @@ export const POST: APIRoute = async (context) => {
     }
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) throw new ApiValidationError('Mes inválido');
+    if (parsed.data.indicadores) {
+      const ids = parsed.data.indicadores;
+      const invalido = ids.find((id) => !INDICADORES.some((i) => i.id === id));
+      if (invalido) throw new ApiValidationError(`Indicador inválido: ${invalido}`);
+      const { valores, fallidos } = await calcularIndicadores(parsed.data.mes, ids);
+      // Un cálculo que falló (o devolvió el aviso de error) no pisa lo que ya había en la foto.
+      for (const [id, r] of Object.entries(valores)) if (r.detalle === ERROR_CALCULO) {
+        delete valores[id];
+        fallidos.push(id);
+      }
+      const antes = Object.keys(valores).length ? await actualizarIndicadoresCierre(parsed.data.mes, valores) : null;
+      if (antes === null) return { mes: parsed.data.mes, sinFoto: Object.keys(valores).length > 0, actualizados: [], fallidos };
+      await borrarCacheIndicadores(Object.keys(valores));
+      return {
+        mes: parsed.data.mes,
+        sinFoto: false,
+        fallidos,
+        actualizados: Object.keys(valores).map((id) => ({ id, antes: antes[id], despues: valores[id] })),
+      };
+    }
     const datos = await calcularMes(parsed.data.mes);
     await guardarCierreTablero(parsed.data.mes, datos, { usuario: context.locals.usuario!.username, automatico: false });
     return { mes: parsed.data.mes };

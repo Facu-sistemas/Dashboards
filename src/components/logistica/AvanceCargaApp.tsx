@@ -1,9 +1,11 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
+import PeriodPicker, { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
+import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 
 interface CargaDia {
   fecha: string;
@@ -52,14 +54,27 @@ interface CargaCamion {
 }
 
 interface CargaRealMes {
-  mes: string;
-  futuro: boolean;
+  year: number;
+  desde: number;
+  hasta: number;
   camiones: number;
   m3: number;
   capacidad: number;
   pct: number | null;
   porCarga: CargaCamion[];
   sinCapacidad: string[];
+  facturacion: {
+    colchones: { real: number; objetivo: number };
+    sillonesUE: { real: number; objetivo: number };
+  };
+}
+
+const MESES_CORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+/** "T4 2026 (oct–dic)", "nov 2026" o "Acumulado 2026 (ene–nov)", según el período elegido. */
+function etiquetaPeriodo(per: string, year: number, desde: number, hasta: number): string {
+  if (per.startsWith('M')) return `${MESES_CORTO[desde]} ${year}`;
+  const rango = desde === hasta ? MESES_CORTO[desde] : `${MESES_CORTO[desde]}–${MESES_CORTO[hasta]}`;
+  return per === 'ACU' ? `Acumulado ${year} (${rango})` : `${per} ${year} (${rango})`;
 }
 
 const REFRESH_MS = 2 * 60 * 1000;
@@ -159,7 +174,7 @@ const HINT_EFICIENCIA =
   'Los camiones se cuentan por la fecha de la carga.';
 
 function CamionesTabla({ real }: { real: CargaRealMes }) {
-  if (real.porCarga.length === 0) return <p className="text-sm text-slate-400">Todavía no hay cargas registradas en la planilla para este mes.</p>;
+  if (real.porCarga.length === 0) return <p className="text-sm text-slate-400">Todavía no hay cargas registradas en la planilla para este período.</p>;
   const th = 'px-2 py-2 text-left font-semibold';
   const td = 'px-2 py-1.5';
   return (
@@ -214,8 +229,16 @@ function CamionesTabla({ real }: { real: CargaRealMes }) {
 }
 
 function Inner() {
+  const thisYear = new Date().getFullYear();
+  const [year, setYear] = useState(thisYear);
+  const [per, setPer] = useState(periodoActual);
+  usePeriodoGerenciaDeUrl(setYear, setPer);
+  const nMeses = year === thisYear ? new Date().getMonth() + 1 : 12;
+  const idxs = idxsForPeriodo(per, nMeses);
+  const desde = idxs.length ? idxs[0]! : 0;
+  const hasta = idxs.length ? idxs[idxs.length - 1]! : 0;
   const query = useApiQuery<CargaLogisticaResult>(['logistica-carga'], '/api/logistica-carga');
-  const realQuery = useApiQuery<CargaRealMes>(['logistica-carga-real'], '/api/logistica-carga-real');
+  const realQuery = useApiQuery<CargaRealMes>(['logistica-carga-real', year, desde, hasta], `/api/logistica-carga-real?year=${year}&desde=${desde}&hasta=${hasta}`);
   const { refetch } = query;
   const { refetch: refetchReal } = realQuery;
   useEffect(() => {
@@ -245,8 +268,8 @@ function Inner() {
   const delta = d.m3Hoy - d.objetivoAEstaHora;
   const estado = !d.esDiaHabil ? 'DÍA NO HÁBIL' : delta >= 0 ? 'ADELANTADO' : 'ATRASADO';
   const estadoClass = !d.esDiaHabil ? 'text-slate-400' : delta >= 0 ? 'text-status-green' : 'text-status-red';
-  const col = d.facturacion.colchones;
-  const sil = d.facturacion.sillonesUE;
+  const col = real?.facturacion.colchones ?? d.facturacion.colchones;
+  const sil = real?.facturacion.sillonesUE ?? d.facturacion.sillonesUE;
   const pct = (r: number, o: number) => (o > 0 ? (r / o) * 100 : null);
   const eficienciaReal = real?.pct ?? null;
   const brecha = eficienciaReal === null ? null : eficienciaReal - d.eficienciaObjetivoPct;
@@ -315,10 +338,13 @@ function Inner() {
       </section>
 
       <section>
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Resultado mensual acumulado</h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Resultado del período · {etiquetaPeriodo(per, year, desde, hasta)}</h3>
+          <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
+        </div>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <MensualCard
-            label="Eficiencia de carga del mes"
+            label="Eficiencia de carga"
             desc="m³ en camiones / capacidad de los camiones"
             hint={HINT_EFICIENCIA}
             pct={eficienciaReal}
@@ -343,9 +369,9 @@ function Inner() {
       </section>
 
       <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">
-        <h3 className="text-base font-semibold text-slate-100">Camiones del mes</h3>
+        <h3 className="text-base font-semibold text-slate-100">Camiones del período · {etiquetaPeriodo(per, year, desde, hasta)}</h3>
         <p className="mb-3 text-xs text-slate-400">
-          Detalle de la eficiencia de carga: cada fila es un camión de la planilla REGISTRO DE CARGAS, con los m³ que Odoo registra como entregados en sus remitos.
+          Detalle de la eficiencia de carga del período elegido: cada fila es un camión de la planilla REGISTRO DE CARGAS, con los m³ que Odoo registra como entregados en sus remitos.
           {real && real.sinCapacidad.length > 0 && (
             <span className="text-status-red"> Sin capacidad en la pestaña CAMIONES: {real.sinCapacidad.join(', ')} (suman m³ pero no capacidad).</span>
           )}
@@ -360,7 +386,7 @@ function Inner() {
       </section>
 
       <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">
-        <h3 className="text-base font-semibold text-slate-100">m³ cargados por día</h3>
+        <h3 className="text-base font-semibold text-slate-100">m³ cargados por día · mes en curso</h3>
         <p className="mb-3 text-xs text-slate-400">
           Acumulado del mes: {n0.format(d.m3Mes)} m³ de {n0.format(d.capacidadAcumulada)} m³ de capacidad · objetivo mensual {n0.format(d.objetivoMensualM3)} m³ en {d.diasHabilesMes} días hábiles
         </p>

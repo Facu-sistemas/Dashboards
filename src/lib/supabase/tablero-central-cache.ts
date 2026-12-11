@@ -34,3 +34,14 @@ export async function guardarCache(clave: string, datos: unknown): Promise<strin
   if (error) console.error('[tablero-central-cache]', error.message);
   return calculadoEn;
 }
+
+/** Borra la caché (valores y series de todos los meses) de esos indicadores: la próxima apertura los recalcula. */
+export async function borrarCacheIndicadores(ids: string[]): Promise<void> {
+  const db = getSupabaseAdminClient();
+  for (const id of ids) {
+    for (const prefijo of ['valor', 'serie']) {
+      const { error } = await db.from('tablero_central_cache').delete().like('clave', `${prefijo}:${id}:%`);
+      if (error) console.error('[tablero-central-cache]', error.message);
+    }
+  }
+}
