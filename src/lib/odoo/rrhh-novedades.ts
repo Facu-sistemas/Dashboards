@@ -44,6 +44,8 @@ export const MARCA_MINIMA_HS = 0.25;
  * salida" ese día y "entrada" el siguiente.
  */
 export const JORNADA_MAXIMA_HS = 16;
+/** Una entrada que llega a menos de esto de una salida del mismo empleado es un rebote del kiosco, no una nueva jornada. */
+const REBOTE_KIOSCO_MS = 3 * 60 * 1000;
 
 /** Horario habitual de planta, en minutos desde las 00:00 (6:00 a 14:18). */
 const ENTRADA_HABITUAL_MIN = 6 * 60;
@@ -273,6 +275,15 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
     const dia = fechaArgentina(a.check_in);
     // Partida: la cerró la fichada de otro día (cruza la medianoche o dura más que una jornada). En planta no hay turnos nocturnos.
     if (a.check_out && (a.worked_hours > JORNADA_MAXIMA_HS || fechaArgentina(a.check_out) !== fechaArgentina(a.check_in))) {
+      // Fichaje doble: el kiosco abrió una entrada a segundos de una salida real del mismo empleado y quedó colgada hasta el día siguiente.
+      // No es una jornada ni una falta de salida: se ignora (la salida real ya está en la fichada anterior).
+      const entrada = Date.parse(`${a.check_in.replace(' ', 'T')}Z`);
+      const rebote = attendance.some((o) => {
+        if (o === a || !o.check_out || !o.employee_id || o.employee_id[0] !== empId) return false;
+        const gap = entrada - Date.parse(`${o.check_out.replace(' ', 'T')}Z`);
+        return gap >= 0 && gap <= REBOTE_KIOSCO_MS;
+      });
+      if (rebote) continue;
       // Ese día queda como entrada sin salida; la "salida" fue en realidad la entrada del día en que se cerró.
       partidas.set(`${empId}|${dia}`, a.worked_hours);
       agregar(empId, dia, { ...a, check_out: false, worked_hours: 0 });

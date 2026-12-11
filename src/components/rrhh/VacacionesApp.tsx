@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type { DehydratedState } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
@@ -24,9 +25,28 @@ const FILTRO_OPTIONS: { value: FiltroAnomalia; label: string }[] = [
 
 function VacacionesInner() {
   const query = useApiQuery<RrhhVacacionesResult>(RRHH_VACACIONES_QUERY_KEY, '/api/rrhh-vacaciones');
-  const [filtro, setFiltro] = useState<FiltroAnomalia>('anomalias');
+  const [filtro, setFiltro] = useState<FiltroAnomalia>('todas');
   const [departamento, setDepartamento] = useState<string>('');
   const [busqueda, setBusqueda] = useState('');
+
+  // "Sincronizar con Odoo": vuelve a leer todo de Odoo en el momento, sin el cache corto del servidor. No escribe en Odoo.
+  const queryClient = useQueryClient();
+  const [sincronizando, setSincronizando] = useState(false);
+  const [errorSync, setErrorSync] = useState<string | null>(null);
+  async function sincronizar() {
+    setSincronizando(true);
+    setErrorSync(null);
+    try {
+      const res = await fetch('/api/rrhh-vacaciones?refresh=1', { headers: { Accept: 'application/json' } });
+      const json = (await res.json()) as { ok: boolean; data?: RrhhVacacionesResult; error?: string };
+      if (!res.ok || !json.ok || !json.data) throw new Error(json.error ?? 'No se pudo sincronizar con Odoo.');
+      queryClient.setQueryData(RRHH_VACACIONES_QUERY_KEY, json.data);
+    } catch (err) {
+      setErrorSync(err instanceof Error ? err.message : 'No se pudo sincronizar con Odoo.');
+    } finally {
+      setSincronizando(false);
+    }
+  }
 
   const data = query.data;
   const departamentos = useMemo(() => {
@@ -63,8 +83,8 @@ function VacacionesInner() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
-        <div className="flex flex-wrap items-end gap-6">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
+        <div className="contents">
           <label className="flex flex-col gap-1 text-sm text-slate-300">
             Anomalía
             <select
@@ -107,8 +127,22 @@ function VacacionesInner() {
             />
           </label>
         </div>
-        <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+        <div className="ml-auto flex items-end gap-3">
+          <button
+            type="button"
+            onClick={sincronizar}
+            disabled={sincronizando}
+            title="Vuelve a leer las vacaciones de Odoo en este momento (por ejemplo, después de cargar una asignación). No escribe nada en Odoo."
+            className="inline-flex items-center gap-1.5 rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-200 transition-colors hover:border-brand-500 hover:text-brand-300 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <span aria-hidden className={sincronizando ? 'inline-block animate-spin' : 'inline-block'}>⟳</span>
+            {sincronizando ? 'Sincronizando…' : 'Sincronizar con Odoo'}
+          </button>
+          <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+        </div>
       </div>
+
+      {errorSync && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{errorSync}</p>}
 
       {query.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">

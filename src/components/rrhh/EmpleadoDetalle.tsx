@@ -4,7 +4,36 @@ import { formatAntiguedad, formatDias, formatFechaHora, formatFechaIso, formatHo
 interface Props {
   row: EmpleadoVacacionesRow;
   today: string;
-  colSpan: number;
+}
+
+interface Pieza {
+  name: string;
+  desde: string;
+  hasta: string | null;
+  total: number;
+  usado: number;
+}
+
+/** Reparte las licencias entre las asignaciones igual que `saldoVigente` (la que vence antes y cubre la fecha, primero). */
+function repartir(row: EmpleadoVacacionesRow): { piezas: Pieza[]; sinCubrir: number } {
+  const piezas = row.asignaciones
+    .map((a) => ({ name: a.name, desde: a.dateFrom ? a.dateFrom.slice(0, 10) : '0000-00-00', hasta: a.dateTo ? a.dateTo.slice(0, 10) : null, total: a.numberOfDays, usado: 0 }))
+    .sort((a, b) => (a.hasta ?? '9999-99-99').localeCompare(b.hasta ?? '9999-99-99') || a.desde.localeCompare(b.desde));
+  let sinCubrir = 0;
+  for (const l of [...row.licenciasTomadas].sort((a, b) => a.dateFrom.localeCompare(b.dateFrom))) {
+    const dia = l.dateFrom.slice(0, 10);
+    let falta = l.numberOfDays;
+    for (const p of piezas) {
+      if (falta <= 0) break;
+      const resto = p.total - p.usado;
+      if (p.desde > dia || (p.hasta ?? '9999-99-99') < dia || resto <= 0) continue;
+      const usa = Math.min(resto, falta);
+      p.usado += usa;
+      falta -= usa;
+    }
+    sinCubrir += Math.max(0, falta);
+  }
+  return { piezas: piezas.sort((a, b) => b.desde.localeCompare(a.desde)), sinCubrir };
 }
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -16,13 +45,15 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function EmpleadoDetalle({ row, today, colSpan }: Props) {
+export default function EmpleadoDetalle({ row, today }: Props) {
+  const { piezas, sinCubrir } = repartir(row);
+  const hoy = today.slice(0, 10);
   const anioPasado = String(Number(today.slice(0, 4)) - 1);
   const licenciasAnioPasado = row.licenciasTomadas.filter((l) => l.dateFrom.startsWith(anioPasado));
 
   return (
-    <tr className="bg-slate-950/60">
-      <td colSpan={colSpan} className="p-4">
+    <div className="border-t border-slate-800 bg-slate-950/60 p-4">
+      <div>
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <section>
             <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Contrato</h4>
@@ -79,20 +110,39 @@ export default function EmpleadoDetalle({ row, today, colSpan }: Props) {
                   </ul>
                 )}
               </div>
-              <div>
-                <p className="mb-1 text-slate-500">Asignaciones validadas ({row.asignaciones.length})</p>
+              <div className="rounded-lg border border-slate-800 p-3">
+                <p className="mb-1 flex justify-between font-medium text-slate-300">
+                  <span>Saldo por asignación</span>
+                  <span className={row.vacacionesSaldo < 0 ? 'text-red-400' : 'text-slate-100'} title="Mismo saldo que la columna Saldo de la lista.">
+                    Saldo: {formatDias(row.vacacionesSaldo)} d
+                  </span>
+                </p>
                 {row.asignaciones.length === 0 ? (
                   <p className="text-slate-600">Sin asignaciones cargadas.</p>
                 ) : (
-                  <ul className="flex flex-col gap-1">
-                    {row.asignaciones.map((a, i) => (
-                      <li key={i} className="flex justify-between gap-2 text-slate-300">
-                        <span className="truncate">{a.name}</span>
-                        <span className="shrink-0 text-slate-400">
-                          {formatDias(a.numberOfDays)} d{a.dateTo ? ` · vence ${formatFechaIso(a.dateTo)}` : ''}
-                        </span>
+                  <ul className="flex flex-col gap-1.5">
+                    {piezas.map((p, i) => {
+                      const resto = p.total - p.usado;
+                      const vencida = p.hasta !== null && p.hasta < hoy;
+                      return (
+                        <li key={i} className={`flex justify-between gap-2 ${vencida ? 'text-slate-500' : 'text-slate-300'}`} title={p.name}>
+                          <span>
+                            {p.desde === '0000-00-00' ? 'Sin fecha' : formatFechaIso(p.desde)}: asignados {formatDias(p.total)} d
+                            {p.hasta ? ` · vence ${formatFechaIso(p.hasta)}` : ''}
+                            {vencida ? ' (vencida)' : ''}
+                          </span>
+                          <span className="shrink-0 text-slate-400">
+                            − {formatDias(p.usado)} usados = <span className={resto < 0 ? 'text-red-400' : 'text-slate-100'}>{formatDias(resto)} d</span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                    {sinCubrir > 0 && (
+                      <li className="flex justify-between gap-2 text-red-400">
+                        <span>Licencias sin asignación que las cubra</span>
+                        <span className="shrink-0">− {formatDias(sinCubrir)} d</span>
                       </li>
-                    ))}
+                    )}
                   </ul>
                 )}
               </div>
@@ -116,7 +166,7 @@ export default function EmpleadoDetalle({ row, today, colSpan }: Props) {
             </div>
           </section>
         </div>
-      </td>
-    </tr>
+      </div>
+    </div>
   );
 }

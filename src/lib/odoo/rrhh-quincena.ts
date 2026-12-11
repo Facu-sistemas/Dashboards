@@ -341,8 +341,18 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
   const fichadasPorDia = new Map<number, Map<string, number>>();
   const ultimaSalidaPorDia = new Map<string, string>();
   const primeraEntradaPorDia = new Map<string, string>();
+  // Rebote del kiosco: una entrada a segundos de una salida del mismo empleado (quedó abierta hasta el día siguiente): no es jornada.
+  const salidasPorEmpleado = new Map<number, number[]>();
+  for (const a of attendance) {
+    if (!a.employee_id || !a.check_out) continue;
+    const l = salidasPorEmpleado.get(a.employee_id[0]) ?? [];
+    l.push(Date.parse(`${a.check_out.replace(' ', 'T')}Z`));
+    salidasPorEmpleado.set(a.employee_id[0], l);
+  }
   for (const a of attendance) {
     if (!a.employee_id) continue;
+    const entradaMs = Date.parse(`${a.check_in.replace(' ', 'T')}Z`);
+    if ((salidasPorEmpleado.get(a.employee_id[0]) ?? []).some((s) => entradaMs - s >= 0 && entradaMs - s <= 3 * 60 * 1000)) continue;
     const dia = fechaArgentina(a.check_in);
     const porDia = fichadasPorDia.get(a.employee_id[0]) ?? new Map<string, number>();
     porDia.set(dia, (porDia.get(dia) ?? 0) + a.worked_hours);
