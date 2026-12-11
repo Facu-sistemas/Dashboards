@@ -126,3 +126,6 @@
 .avq .gst.en_gestion{background:var(--yel-bg);color:var(--yel)}
 .avq .gst.resuelto{background:var(--ok-bg);color:var(--ok)}
 .avq .gsel{max-width:100%}
+
+.avq .btn.sync{display:inline-flex;align-items:center;gap:6px}
+.avq .btn.sync svg{flex:none}

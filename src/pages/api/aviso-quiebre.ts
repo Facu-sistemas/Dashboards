@@ -19,7 +19,7 @@ const NIVELES = ['rojo', 'naranja', 'amarillo'];
 export const GET: APIRoute = async ({ locals, url }) => {
   if (!verCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Sin permiso' }, { status: 403 });
   return handleApiRoute(async () => {
-    if (url.searchParams.get('forzar') === '1') forzarSincronizacion(['base-insumos', 'aviso-quiebre-ocs:']);
+    if (url.searchParams.get('forzar') === '1') forzarSincronizacion(['base-insumos', 'aviso-quiebre-ocs:', 'aviso-quiebre-consumos:', 'aviso-quiebre-lead:', 'search_read::']);
     const g = await leerEstadoAviso();
     const estado = (g ? g.datos : snapshot) as typeof snapshot;
     const eq = await leerEquivalenciasAviso();

@@ -23,8 +23,10 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     const v = VIVO ? VIVO[f.sku] || null : null;
     if (!v) return Object.assign({}, f, {foto: f, dyn: false});
     const consOdoo = v.consSem > 0;
-    const r = calcularAviso({hoy: HOY, stock: v.disp, consSem: consOdoo ? v.consSem : f.cons_sem, leadDias: f.lead_dias, ventanaDias: (ESTADO.ventanas || {})[f.ori] || 28, ocs: v.ocs});
-    return Object.assign({}, f, {foto: f, dyn: true, cons_sem: consOdoo ? v.consSem : f.cons_sem, consOdoo, nivel: r.nivel || 'ok', quiebre: r.quiebre, repone: r.repone, compra_llega: r.compraLlega, emitir_antes: r.emitirAntes, atrasado: r.atrasadas, proximas: r.proximas});
+    const leadOdoo = v.leadDias !== null && v.leadN >= 3;
+    const lead = leadOdoo ? v.leadDias : f.lead_dias;
+    const r = calcularAviso({hoy: HOY, stock: v.disp, consSem: consOdoo ? v.consSem : f.cons_sem, leadDias: lead, ventanaDias: (ESTADO.ventanas || {})[f.ori] || 28, ocs: v.ocs});
+    return Object.assign({}, f, {foto: f, dyn: true, cons_sem: consOdoo ? v.consSem : f.cons_sem, consOdoo, lead_dias: lead, leadOdoo, nivel: r.nivel || 'ok', quiebre: r.quiebre, repone: r.repone, compra_llega: r.compraLlega, emitir_antes: r.emitirAntes, atrasado: r.atrasadas, proximas: r.proximas});
   });
   const AL = TODOS.filter(a => a.nivel !== 'ok');
   const FUERA = TODOS.filter(a => a.nivel === 'ok');
@@ -38,6 +40,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
 
   root.innerHTML =
     '<div class="wrap">' +
+    '<div class="filters"><button type="button" class="btn sync" id="avq-sync" title="Vuelve a leer Odoo ahora (stock, órdenes de compra, consumo y lead time), sin esperar la actualización automática"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg> <span id="avq-synctxt">Forzar sincronización</span></button><span class="hint" id="avq-synchora">' + (HORA ? 'Última lectura de Odoo: ' + HORA : '') + '</span></div>' +
     '<div class="filters"><button type="button" class="btn" id="avq-eqopen"' + (opts.puedeEditar && opts.vivo && opts.vivo.equivalencias ? '' : ' hidden') + '>Equivalencias' + (opts.vivo && opts.vivo.equivalencias ? ' (' + opts.vivo.equivalencias.pendientes.length + ' pendientes)' : '') + '</button></div>' +
     '<section class="eqv" id="avq-eq" hidden aria-label="Equivalencias de insumos"></section>' +
     '<div id="avq-pub"></div>' +
@@ -64,8 +67,8 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
           '<p>De acá salen solo el <b>lead time</b> y el <b>período de aviso</b> de cada insumo (y el consumo semanal solo si Odoo no tiene consumo de ese insumo). Es el plan de esa semana: <b>no se lee de Odoo</b> y no cambia hasta que Compras suba la versión nueva del plan.</p>' +
           (EDAD > 7 ? '<p class="aviso-vieja">Esta foto tiene más de una semana: el lead time y el período de aviso pueden estar desactualizados. Pedí la versión nueva del plan.</p>' : '') + '</div>' +
         '<div class="col"><span class="tag">En vivo</span><b>' + (VIVO ? 'Odoo, leído hoy a las ' + HORA : 'Odoo no respondió') + '</b>' +
-          '<p>Lo que se lee de Odoo <b>hoy</b>: stock disponible, entrante, costo y órdenes de compra pendientes. Con eso se <b>recalculan el nivel y la fecha de quiebre</b>. Se refresca solo cada 5 minutos, o ahora con el botón.</p>' +
-          '<div class="filters"><button type="button" class="btn" id="avq-sync" title="Vuelve a leer Odoo ahora, sin esperar la actualización automática">Actualizar ahora</button></div></div>' +
+          '<p>Lo que se lee de Odoo <b>hoy</b>: stock disponible, entrante, costo y órdenes de compra pendientes. Con eso se <b>recalculan el nivel y la fecha de quiebre</b>. Se refresca solo cada 5 minutos, o al momento con el botón <b>Forzar sincronización</b>.</p>' +
+          '</div>' +
       '</div>' +
       '<p class="live" id="avq-live"></p>' +
       '<p class="live" id="avq-sig"></p>' +
@@ -106,9 +109,9 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const syncBtn = $('sync');
   if (!opts.sincronizar) syncBtn.hidden = true;
   else syncBtn.addEventListener('click', async () => {
-    syncBtn.disabled = true; syncBtn.textContent = 'Actualizando…';
+    syncBtn.disabled = true; $('synctxt').textContent = 'Sincronizando…';
     try { await opts.sincronizar(); }
-    catch (e) { syncBtn.disabled = false; syncBtn.textContent = 'Actualizar ahora'; status('No se pudo actualizar desde Odoo. Probá de nuevo en un momento.'); }
+    catch (e) { syncBtn.disabled = false; $('synctxt').textContent = 'Forzar sincronización'; status('No se pudo sincronizar con Odoo. Probá de nuevo en un momento.'); }
   });
   const nRep = AL.filter(a => repuesto(a)).length, nSen = AL.filter(a => senal(a)).length;
   if (VIVO) $('sig').innerHTML = '<span class="tag">calculado en vivo</span> <b>' + nRep + '</b> con stock repuesto desde la foto · <b>' + nSen + '</b> con cobertura menor al lead time.';
@@ -181,7 +184,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     return '<div class="vv"><span class="tag">en vivo</span> ' + partes.join(' ') + '</div>' + sen;
   }
   function nums(a, v){
-    const cons = ' · consumo ' + nf(a.cons_sem) + '/sem <span class="foto">(' + (a.consOdoo ? 'Odoo, 180 días' : 'foto') + ')</span>' + (v && v.sinPlanificar > 0 ? ' · sin planificar ' + nf(v.sinPlanificar) : '');
+    const cons = ' · consumo ' + nf(a.cons_sem) + '/sem <span class="foto">(' + (a.consOdoo ? 'Odoo, 180 días' : 'foto') + ')</span>' + (v && v.sinPlanificar > 0 ? ' · sin planificar ' + nf(v.sinPlanificar) : '') + ' · lead time ' + a.lead_dias + ' d <span class="foto">(' + (a.leadOdoo ? 'Odoo, ' + v.leadN + ' recepciones' : 'foto') + ')</span>';
     if (!v) return '<div class="nums">stock ' + nf(a.disp) + ' <span class="foto">(foto)</span>' + cons + '</div>';
     const cambio = Math.abs(v.disp - a.disp) > 0.05;
     const c = cobDias(a, v);

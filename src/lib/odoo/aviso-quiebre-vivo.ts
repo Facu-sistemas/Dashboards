@@ -29,6 +29,10 @@ export interface InsumoVivo {
   consSem: number;
   /** Consumo de órdenes de fabricación sin planificar (fecha 2100) todavía pendiente, en la unidad del producto. */
   sinPlanificar: number;
+  /** Lead time real: días entre confirmar la orden de compra y recibir (percentil 80 del último año), o null si hay menos de 3 recepciones. */
+  leadDias: number | null;
+  /** Cantidad de recepciones con las que se calculó `leadDias`. */
+  leadN: number;
 }
 
 export interface Candidato {
@@ -120,6 +124,61 @@ export async function ocsPendientes(ids: number[]): Promise<Map<number, OcViva[]
 }
 
 const DIAS_CONSUMO = 180;
+const MIN_RECEPCIONES_LEAD = 3;
+
+/**
+ * Lead time real por producto: para cada línea de orden de compra confirmada en el último año, días entre la confirmación
+ * de la orden y la primera recepción (remito de entrada validado). Se toma el percentil 80 (criterio prudente: 8 de cada 10
+ * compras llegaron en ese plazo o antes). El "plazo de entrega" de la ficha del proveedor no se usa: está cargado en 0 o 1 día.
+ */
+async function leadTimes(ids: number[]): Promise<Map<number, { dias: number; n: number }>> {
+  return withTtlCache('aviso-quiebre-lead:' + ids.slice().sort((a, b) => a - b).join(','), 60 * 60 * 1000, async () => {
+    type L = { id: number; product_id: [number, string]; order_id: [number, string] };
+    const desde = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+    const lineas: L[] = [];
+    for (let i = 0; i < ids.length; i += 300) {
+      lineas.push(...(await searchReadAll<L>({
+        model: 'purchase.order.line',
+        domain: [['product_id', 'in', ids.slice(i, i + 300)], ['order_id.state', 'in', ['purchase', 'done']], ['order_id.date_approve', '>=', desde]],
+        fields: ['product_id', 'order_id'],
+      })));
+    }
+    const ordenIds = [...new Set(lineas.map((l) => l.order_id[0]))];
+    const aprobada = new Map<number, string>();
+    for (let i = 0; i < ordenIds.length; i += 300) {
+      const os = await searchReadAll<{ id: number; date_approve: string | false }>({ model: 'purchase.order', domain: [['id', 'in', ordenIds.slice(i, i + 300)]], fields: ['date_approve'] });
+      for (const o of os) if (o.date_approve) aprobada.set(o.id, o.date_approve);
+    }
+    const primera = new Map<number, string>();
+    const lineaIds = lineas.map((l) => l.id);
+    for (let i = 0; i < lineaIds.length; i += 300) {
+      const ms = await searchReadAll<{ purchase_line_id: [number, string]; date: string }>({
+        model: 'stock.move',
+        domain: [['purchase_line_id', 'in', lineaIds.slice(i, i + 300)], ['state', '=', 'done'], ['picking_code', '=', 'incoming']],
+        fields: ['purchase_line_id', 'date'],
+      });
+      for (const m of ms) {
+        const k = m.purchase_line_id[0];
+        if (!primera.has(k) || m.date < primera.get(k)!) primera.set(k, m.date);
+      }
+    }
+    const t = (x: string) => Date.parse(x.replace(' ', 'T') + 'Z');
+    const dias = new Map<number, number[]>();
+    for (const l of lineas) {
+      const r = primera.get(l.id), a = aprobada.get(l.order_id[0]);
+      if (!r || !a) continue;
+      const d = Math.max(0, Math.round((t(r) - t(a)) / 864e5));
+      dias.set(l.product_id[0], [...(dias.get(l.product_id[0]) ?? []), d]);
+    }
+    const out = new Map<number, { dias: number; n: number }>();
+    for (const [pid, v] of dias) {
+      if (v.length < MIN_RECEPCIONES_LEAD) continue;
+      const s = v.slice().sort((a, b) => a - b);
+      out.set(pid, { dias: s[Math.min(s.length - 1, Math.floor(s.length * 0.8))]!, n: s.length });
+    }
+    return out;
+  });
+}
 const ESTADOS_ABIERTOS = ['confirmed', 'assigned', 'partially_available', 'waiting'];
 
 /** Consumo en órdenes de fabricación por producto: histórico (hechos de los últimos 180 días) y pendiente sin planificar (fecha 2100). */
@@ -180,6 +239,7 @@ export async function getAvisoQuiebreVivo(
   const ocs = await ocsPendientes(idsCruzados);
   // Si la lectura de consumos falla, el aviso sigue con el consumo de la foto.
   const cons = await consumos(idsCruzados).catch(() => null);
+  const lead = await leadTimes(idsCruzados).catch(() => null);
   const porSku: Record<string, InsumoVivo> = {};
   for (const [sku, { i, como }] of cruce) {
     porSku[sku] = {
@@ -188,6 +248,8 @@ export async function getAvisoQuiebreVivo(
       ocs: ocs.get(i.productId) ?? [],
       consSem: cons ? r2(((cons.hist.get(i.productId) ?? 0) / DIAS_CONSUMO) * 7) : 0,
       sinPlanificar: cons ? r2(cons.sinPlan.get(i.productId) ?? 0) : 0,
+      leadDias: lead?.get(i.productId)?.dias ?? null,
+      leadN: lead?.get(i.productId)?.n ?? 0,
     };
   }
   const vals = [...cruce.values()];
