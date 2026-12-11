@@ -37,6 +37,8 @@ export interface ItemS5 {
   s: NumS;
   grupo: string;
   texto: string;
+  /** Qué significa cada puntaje (1 a 5) en este criterio, si la planilla lo define. */
+  escala?: [string, string, string, string, string];
 }
 const it = (id: string, s: NumS, grupo: string, texto: string): ItemS5 => ({ id, s, grupo, texto });
 
@@ -80,16 +82,56 @@ export const ITEMS_EXTERIOR: ItemS5[] = [
   it('e10', 3, 'Limpieza', 'Situación de desagües'),
 ];
 /**
- * Ítems de la 4ª S (Estandarización). Se agregan a la planilla interior SOLO en las áreas de AREAS_4S, así que
- * el % de las demás áreas no cambia. Guardan su puntaje dentro de `puntajes` como cualquier otro ítem (no hace falta tocar la base).
- * ⚠ Redacción provisoria: ajustarla con Calidad.
+ * Criterios de la 4ª S (Estandarización), de la hoja "Criterios Estandarizar" de la planilla de Calidad (4 criterios → 20 puntos máximo).
+ * Se agregan a la planilla interior SOLO en las áreas de AREAS_4S, así que el % de las demás áreas no cambia.
+ * Guardan su puntaje dentro de `puntajes` como cualquier otro ítem (no hace falta tocar la base).
+ * `escala` = qué significa cada puntaje (1 a 5) en ese criterio.
  */
 export const ITEMS_4S: ItemS5[] = [
-  it('i23', 4, 'Estandarización', '¿Están definidos y a la vista los estándares de selección, orden y limpieza del sector?'),
-  it('i24', 4, 'Estandarización', '¿Hay instructivos o ayudas visuales actualizados en los puestos?'),
-  it('i25', 4, 'Estandarización', '¿Están definidos los responsables y la frecuencia de orden y limpieza de cada puesto?'),
-  it('i26', 4, 'Estandarización', '¿Se usan controles visuales (colores, marcas, carteles) de forma uniforme en todo el sector?'),
-  it('i27', 4, 'Estandarización', '¿Se hacen controles periódicos y se registran y corrigen los desvíos?'),
+  {
+    id: 'i23', s: 4, grupo: 'Estandarización',
+    texto: 'Estandarización de la clasificación: clasificación, demarcación e identificación (áreas, productos, pisos, estanterías, cajones, etc.). ¿Los estándares son claros, visuales y están disponibles? ¿Se determinan responsables?',
+    escala: [
+      'Están establecidos los criterios de clasificación e identificación de materiales.',
+      'Se han establecido los procedimientos de clasificación (criterio, ejecutantes, responsables, aprobaciones, etc.) y acciones a tomar, y son conocidos por todos los involucrados. Documentados.',
+      'Se aplican los procedimientos en forma habitual.',
+      'Se aplican los procedimientos en forma habitual. Están accesibles y visibles para todos.',
+      'Se han introducido mejoras en los procedimientos y están documentadas e implementadas.',
+    ],
+  },
+  {
+    id: 'i24', s: 4, grupo: 'Estandarización',
+    texto: 'Estandarización del orden: ¿existen planes estandarizados de limpieza, plan de acción, plan de mantenimiento y lubricación a intervalos definidos? ¿Se ven y se comprueban para su uso?',
+    escala: [
+      'Están establecidos los criterios para ordenamiento de elementos.',
+      'Se han establecido los procedimientos de ordenamiento (criterio, ejecutantes, responsables, aprobaciones, etc.) y acciones a tomar, y son conocidos por todos los involucrados. Documentados.',
+      'Se aplican los procedimientos en forma habitual. Se han fijado estándares de orden (fotos del lugar ordenado).',
+      'Se aplican los procedimientos en forma habitual. Están accesibles y visibles para todos. Se han fijado estándares de orden (fotos del lugar ordenado).',
+      'Se han introducido mejoras en los procedimientos y están documentadas e implementadas.',
+    ],
+  },
+  {
+    id: 'i25', s: 4, grupo: 'Estandarización',
+    texto: 'Procedimiento de limpieza: ¿existen check-list o listas breves para la operación? ¿Estas instrucciones contienen peligros o reglas de conducta en situaciones imprevistas?',
+    escala: [
+      'Están establecidos los estándares de limpieza y documentados (fotos).',
+      'Se han establecido los procedimientos de limpieza (frecuencia, horario, ejecutantes, responsables, manejo de residuos, etc.) y son conocidos por todos los involucrados. Documentados.',
+      'Se aplican los procedimientos en forma habitual. Están accesibles y visibles para todos. Se ha desarrollado manual de limpieza.',
+      'Se aplican los procedimientos en forma habitual. Están accesibles y visibles para todos. Se ha desarrollado manual de limpieza. Se implementan planillas de control.',
+      'Se han introducido mejoras en los procedimientos y están documentadas e implementadas.',
+    ],
+  },
+  {
+    id: 'i26', s: 4, grupo: 'Estandarización',
+    texto: '¿Están actualizados tableros, anuncios e indicadores? ¿Hay indicadores de implementación de 5S? ¿Existen formularios estandarizados (por ejemplo, planes de inspección, planes de acción, informes)?',
+    escala: [
+      'No hay planes de acción, indicadores ni tableros de nada.',
+      'Hay indicadores que son llevados por personal externo o el responsable del sector. No hay indicadores de implementación de 5S. Puede haber planes de acciones e informes sin cumplimiento.',
+      'Hay indicadores llevados por personal externo o el responsable del sector (hay planes de acciones e informes). Hay indicadores de implementación de 5S. Hay tablero visible, se actualiza con poca frecuencia.',
+      'Hay indicadores llevados por personal externo o el responsable del sector, planes de acciones e informes. Hay indicadores de implementación de 5S. Hay tablero visible y ACTUALIZADO.',
+      'Hay tableros con indicadores de gestión y de implementación de 5S y anuncios actualizados. Hay tablero visible. Participan los empleados mensualmente.',
+    ],
+  },
 ];
 export const ITEMS: Record<TipoAuditoria, ItemS5[]> = { interior: ITEMS_INTERIOR, exterior: ITEMS_EXTERIOR };
 

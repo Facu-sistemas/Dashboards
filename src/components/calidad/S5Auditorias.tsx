@@ -187,12 +187,17 @@ function FormAuditoria({ inicial, nueva, onClose, onGuardar, onBorrar }: { inici
                   </h4>
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 py-1.5">
-                  <p className="min-w-0 flex-1 basis-60 text-sm text-slate-200">{i.texto}</p>
+                  <div className="min-w-0 flex-1 basis-60">
+                    <p className="text-sm text-slate-200">{i.texto}</p>
+                    {i.escala && typeof a.puntajes[i.id] === 'number' && (
+                      <p className="mt-0.5 text-xs text-slate-500">{a.puntajes[i.id]} · {i.escala[(a.puntajes[i.id] as number) - 1]}</p>
+                    )}
+                  </div>
                   <div className="flex gap-1">
                     {ESCALA.map((e) => {
                       const on = a.puntajes[i.id] === e.v;
                       return (
-                        <button key={e.v} type="button" title={e.hint} onClick={() => setPunt(i.id, e.v)}
+                        <button key={e.v} type="button" title={i.escala ? `${e.hint}: ${i.escala[e.v - 1]}` : e.hint} onClick={() => setPunt(i.id, e.v)}
                           className={`h-7 w-7 rounded text-xs font-semibold transition ${on ? (e.v <= 2 ? 'bg-status-red text-white' : e.v === 3 ? 'bg-status-yellow text-slate-950' : 'bg-status-green text-white') : 'border border-slate-700 text-slate-400 hover:bg-slate-800'}`}>
                           {e.v}
                         </button>
