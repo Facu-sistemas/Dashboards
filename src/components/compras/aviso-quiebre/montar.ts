@@ -2,8 +2,9 @@
 // Port del artifact "Aviso de quiebre de insumos" (docs/Aviso de quiebre de insumos.html). Render vanilla sobre `root` con lo
 // que entrega /api/aviso-quiebre: foto semanal (nivel y fecha de quiebre, del plan de producción) + capa en vivo de Odoo
 // (stock de hoy y órdenes de compra pendientes). El estado de gestión va a Supabase vía /api/aviso-quiebre-gestion. No escribe en Odoo.
+import { calcularAviso } from '@/lib/aviso-quiebre-calc';
 export function montarAvisoQuiebre(root, ESTADO, opts = {}){
-  const V = ESTADO.version, AL = ESTADO.alertas;
+  const V = ESTADO.version;
   const VIVO = opts.vivo && opts.vivo.porSku ? opts.vivo.porSku : null;
   const RES = opts.vivo && opts.vivo.resumen ? opts.vivo.resumen : null;
   const MES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
@@ -16,8 +17,18 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const EDAD = Math.max(0, Math.round((pd(HOY) - pd(V)) / 864e5));
   const HORA = opts.vivo && opts.vivo.leidoEn ? new Date(opts.vivo.leidoEn).toLocaleTimeString('es-AR', {timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit'}) : '';
   const vivoDe = a => (VIVO ? VIVO[a.sku] || null : null);
+  /* Nivel y fecha de quiebre recalculados con el stock y las OC de hoy. De la foto solo se usan consumo semanal, lead time y período de aviso.
+     Los insumos sin cruce con Odoo quedan con los valores de la foto. a.foto guarda la foto original. */
+  const TODOS = ESTADO.alertas.map(f => {
+    const v = VIVO ? VIVO[f.sku] || null : null;
+    if (!v) return Object.assign({}, f, {foto: f, dyn: false});
+    const r = calcularAviso({hoy: HOY, stock: v.disp, consSem: f.cons_sem, leadDias: f.lead_dias, ventanaDias: (ESTADO.ventanas || {})[f.ori] || 28, ocs: v.ocs});
+    return Object.assign({}, f, {foto: f, dyn: true, nivel: r.nivel || 'ok', quiebre: r.quiebre, repone: r.repone, compra_llega: r.compraLlega, emitir_antes: r.emitirAntes, atrasado: r.atrasadas, proximas: r.proximas});
+  });
+  const AL = TODOS.filter(a => a.nivel !== 'ok');
+  const FUERA = TODOS.filter(a => a.nivel === 'ok');
   const fU = x => Number(x).toLocaleString('es-AR', {maximumFractionDigits: 0});
-  const NVIVO = VIVO ? AL.filter(a => vivoDe(a)).length : 0;
+  const NVIVO = VIVO ? TODOS.filter(a => a.dyn).length : 0;
   const NEQ = RES ? RES.pendientes : 0;
   const LBL = {rojo: 'Va a faltar', naranja: 'Falta si se atrasa una entrega', amarillo: 'Compra a tiempo'};
   const cats = [...new Set(AL.map(a => a.cat))].sort();
@@ -49,10 +60,10 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '<div class="dos">' +
         '<div class="col"><span class="tag foto">Foto semanal</span><b>Plan de producción del ' + fd(V) + ' ' + pd(V).getFullYear() + '</b>' +
           '<span class="edad' + (EDAD > 7 ? ' vieja' : '') + '">' + (EDAD <= 0 ? 'de hoy' : 'de hace ' + EDAD + (EDAD === 1 ? ' día' : ' días')) + '</span>' +
-          '<p>De acá salen el <b>nivel</b> (rojo, naranja, amarillo) y la <b>fecha de quiebre</b> de cada insumo. Es el plan de esa semana: <b>no se lee de Odoo</b> y no cambia hasta que Compras suba la versión nueva del plan.</p>' +
-          (EDAD > 7 ? '<p class="aviso-vieja">Esta foto tiene más de una semana: los niveles pueden estar desactualizados. Pedí la versión nueva del plan.</p>' : '') + '</div>' +
+          '<p>De acá salen solo el <b>consumo semanal</b>, el <b>lead time</b> y el <b>período de aviso</b> de cada insumo. Es el plan de esa semana: <b>no se lee de Odoo</b> y no cambia hasta que Compras suba la versión nueva del plan.</p>' +
+          (EDAD > 7 ? '<p class="aviso-vieja">Esta foto tiene más de una semana: el consumo semanal puede estar desactualizado y con él las fechas de quiebre. Pedí la versión nueva del plan.</p>' : '') + '</div>' +
         '<div class="col"><span class="tag">En vivo</span><b>' + (VIVO ? 'Odoo, leído hoy a las ' + HORA : 'Odoo no respondió') + '</b>' +
-          '<p>Lo que se lee de Odoo <b>hoy</b>: stock disponible, entrante, costo y órdenes de compra pendientes. Se refresca solo cada 5 minutos, o ahora con el botón.</p>' +
+          '<p>Lo que se lee de Odoo <b>hoy</b>: stock disponible, entrante, costo y órdenes de compra pendientes. Con eso se <b>recalculan el nivel y la fecha de quiebre</b>. Se refresca solo cada 5 minutos, o ahora con el botón.</p>' +
           '<div class="filters"><button type="button" class="btn" id="avq-sync" title="Vuelve a leer Odoo ahora, sin esperar la actualización automática">Actualizar ahora</button></div></div>' +
       '</div>' +
       '<p class="live" id="avq-live"></p>' +
@@ -65,12 +76,12 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '</ol></details>' +
     '</section>' +
     '<section class="how"><h2>Cómo se arma este aviso</h2><ul>' +
-      '<li>Fecha de quiebre = día en que el stock disponible llega a cero, descontando el consumo diario que surge del plan de producción vigente y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Viene de la foto semanal</b>: el plan de producción no se lee en vivo.</li>' +
-      '<li>Rojo: aun si llegaran hoy las entregas atrasadas, el stock se termina antes de que pueda llegar una compra nueva (lead time del origen).</li>' +
-      '<li>Naranja: el quiebre se evita solo si el proveedor entrega lo que ya está atrasado; la fecha mostrada es la del quiebre si no entrega.</li>' +
+      '<li>Fecha de quiebre = día en que el stock disponible llega a cero, descontando el consumo diario (consumo semanal de la foto / 7) y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Se recalcula en vivo</b> con el stock y las órdenes de hoy; el consumo semanal viene de la foto.</li>' +
+      '<li>Rojo: aun si llegaran hoy las entregas atrasadas, el stock se termina antes de que pueda llegar una compra nueva (lead time del origen). Se recalcula en vivo.</li>' +
+      '<li>Naranja: hay órdenes atrasadas y, sin ellas, faltaría dentro del período de aviso; se evita solo si el proveedor entrega. La fecha mostrada es la del quiebre si no entrega.</li>' +
       '<li>Amarillo: faltaría dentro del período de aviso, pero una compra emitida antes de la fecha indicada llega a tiempo.</li>' +
       '<li>Período de aviso: ' + Object.keys(ESTADO.ventanas || {}).map(k => k + ' ' + Math.round(ESTADO.ventanas[k] / 7) + ' semanas').join(', ') + '. No incluye insumos discontinuados, consignados ni los que se consumen hasta agotar.</li>' +
-      '<li><b>En vivo (Odoo)</b>: stock disponible de hoy y órdenes de compra confirmadas con unidades pendientes de recibir. Los insumos que no se pudieron cruzar con Odoo por nombre se muestran con los valores de la foto.</li>' +
+      '<li><b>En vivo (Odoo)</b>: stock disponible de hoy y órdenes de compra confirmadas con unidades pendientes de recibir. Los insumos que no se pudieron cruzar con Odoo por nombre se muestran con el nivel y los valores de la foto.</li>' +
       '<li>El estado de gestión es compartido: queda registrado con tu usuario y la fecha, y vale para la versión del aviso que está vigente.</li>' +
     '</ul></section></div>';
 
@@ -86,8 +97,8 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     const resto = [];
     if (RES.sinEquivalente) resto.push(RES.sinEquivalente + ' marcados "ya no existe en Odoo"');
     if (RES.pendientes) resto.push(RES.pendientes + ' sin cruzar todavía' + (opts.puedeEditar ? ' (ver Equivalencias)' : ''));
-    liveEl.innerHTML = '<span class="dot"></span> <b>En vivo con Odoo: ' + NVIVO + ' de ' + AL.length + ' insumos</b> (' + det.join(', ') + '; leído a las ' + hora + '). ' +
-      (resto.length ? 'Los otros ' + (AL.length - NVIVO) + ' (' + resto.join(', ') + ') quedan con los valores de la foto del ' + fd(V) + '.' : '');
+    liveEl.innerHTML = '<span class="dot"></span> <b>En vivo con Odoo: ' + NVIVO + ' de ' + TODOS.length + ' insumos</b> (' + det.join(', ') + '; leído a las ' + hora + '). ' + (FUERA.length ? '<b>' + FUERA.length + ' salieron del aviso</b> porque con el stock de hoy ya no faltan dentro del período de aviso. ' : '') +
+      (resto.length ? 'Los otros ' + (TODOS.length - NVIVO) + ' (' + resto.join(', ') + ') quedan con los valores de la foto del ' + fd(V) + '.' : '');
   } else {
     liveEl.innerHTML = 'No se pudo leer Odoo en este momento: se muestran los valores de la foto del ' + fd(V) + '.';
   }
@@ -157,12 +168,13 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       const tarde = !o.fecha || o.fecha < HOY;
       return '<span class="oc">' + esc(o.orden) + '</span> ' + esc(o.prov) + ', ' + (o.fecha ? fd(o.fecha) : 'sin fecha') + (tarde ? ' <span class="tarde">(vencida)</span>' : '') + ': ' + nf(o.u) + ' u';
     }).join('; ') + '.');
-    const fotoOcs = a.atrasado.concat(a.proximas).filter(o => o.orden);
+    const fotoOcs = a.foto.atrasado.concat(a.foto.proximas).filter(o => o.orden);
     const ya = fotoOcs.filter(o => !v.ocs.some(x => x.orden === o.orden));
     if (ya.length) partes.push('<b>Ya no figuran pendientes</b> (se recibieron o se cerraron): ' + ya.map(o => '<span class="oc">' + esc(o.orden) + '</span>').join(', ') + '.');
     const nuevas = v.ocs.filter(x => !fotoOcs.some(o => o.orden === x.orden));
     if (nuevas.length) partes.push('<b>Nuevas desde la foto:</b> ' + nuevas.map(o => '<span class="oc">' + esc(o.orden) + '</span>').join(', ') + '.');
     let sen = '';
+    if (a.dyn && a.foto.nivel !== a.nivel) sen += '<div class="sig"><span class="tag">calculado en vivo</span> <b>El nivel cambió desde la foto</b>: era <b>' + LBL[a.foto.nivel] + '</b> y con el stock y las órdenes de hoy es <b>' + LBL[a.nivel] + '</b>.</div>';
     if (repuesto(a)) sen += '<div class="sig ok"><span class="tag">calculado en vivo</span> <b>Stock repuesto desde la foto</b>: de ' + nf(a.disp) + ' a ' + nf(v.disp) + ' u. El nivel de arriba sigue siendo el del plan de la foto.</div>';
     if (senal(a)) sen += '<div class="sig mal"><span class="tag">calculado en vivo</span> <b>Cobertura de ' + nf(cobDias(a, v)) + ' días, menor al lead time de ' + a.lead_dias + ' días</b> (stock de hoy / consumo semanal de la foto). Señal adicional: no cambia el nivel.</div>';
     return '<div class="vv"><span class="tag">en vivo</span> ' + partes.join(' ') + '</div>' + sen;
@@ -177,8 +189,14 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       (a.costo && Math.abs(v.costo - a.costo) / a.costo > 0.05 ? ' <span class="foto">(foto: $ ' + fU(a.costo) + ')</span>' : '') + '</div>';
   }
   function when(a){
-    const d = days(a.quiebre);
-    const rel = a.disp <= 0 ? 'sin stock en la foto' : (d <= 0 ? 'ese día' : 'a ' + d + (d === 1 ? ' día' : ' días') + ' de la foto');
+    let rel;
+    if (a.dyn){
+      const d = Math.round((pd(a.quiebre) - pd(HOY)) / 864e5);
+      rel = (v => v && v.disp <= 0)(vivoDe(a)) ? 'sin stock hoy' : (d <= 0 ? 'hoy' : 'en ' + d + (d === 1 ? ' día' : ' días'));
+    } else {
+      const d = days(a.quiebre);
+      rel = a.disp <= 0 ? 'sin stock en la foto' : (d <= 0 ? 'ese día' : 'a ' + d + (d === 1 ? ' día' : ' días') + ' de la foto');
+    }
     return '<div class="when"><span class="dt">' + fd(a.quiebre) + '</span><span class="rel">' + rel + (a.nivel === 'naranja' ? ', si no entregan' : '') + '</span></div>';
   }
 
