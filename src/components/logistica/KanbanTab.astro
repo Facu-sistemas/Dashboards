@@ -6,9 +6,10 @@ import KanbanApp from './KanbanApp';
   <header class="mb-6">
     <h2 class="text-lg font-semibold text-slate-100">Kanban</h2>
     <p class="mt-1 text-sm text-slate-400">
-      Reposición por Kanban de colchones, bases y resortes: los productos que NO tienen tildada la ruta "Reabastecer sobre pedido (MTO)" en Odoo.
+      Reposición por Kanban de colchones, bases y resortes. Qué productos son Kanban y el color de su block de poliéter salen de la hoja
+      ConfigKanban de Google Sheets; abajo se compara contra Odoo (Kanban = sin la ruta MTO, color = la placa de la lista de materiales).
       Cada barra es el pronóstico real (stock + producción planificada − pendiente de entrega) y la línea punteada es el nivel máximo; el color
-      indica si hay que fabricar. El color del block de poliéter sale de la lista de materiales (el color del nombre de la placa). Solo lectura.
+      indica si hay que fabricar. Solo lectura.
     </p>
   </header>
 

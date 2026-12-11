@@ -4,7 +4,7 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
-import type { EstadoKanban, KanbanData, KanbanOp, KanbanProducto } from '@/lib/odoo/kanban';
+import type { EstadoKanban, KanbanData, KanbanOp, KanbanProducto, TipoDiferencia } from '@/lib/odoo/kanban';
 
 /** Mismos colores que la medida "Color Kanban (Cap)" del Power BI. */
 const COLOR_ESTADO: Record<EstadoKanban, string> = { Rojo: '#FF0000', Amarillo: '#FFD700', Verde: '#32CD32', Lila: '#800080' };
@@ -14,6 +14,15 @@ const TEXTO_ESTADO: Record<EstadoKanban, string> = {
   Verde: 'En rango: entre el punto de pedido y el nivel máximo',
   Lila: 'Sobrestock: por encima del nivel máximo',
 };
+const TITULO_DIF: Record<TipoDiferencia, string> = {
+  'hoja-kanban-odoo-mto': 'La hoja dice Kanban, pero Odoo tiene MTO tildado',
+  'odoo-sin-mto-hoja-no-kanban': 'Odoo sin MTO, pero la hoja dice que no es Kanban',
+  'odoo-sin-mto-fuera-de-hoja': 'Odoo sin MTO, pero no está en la hoja',
+  'hoja-kanban-no-existe-en-odoo': 'La hoja dice Kanban, pero no se encuentra en Odoo',
+  'nombre-distinto': 'Nombre escrito distinto en la hoja y en Odoo',
+  'color-distinto': 'Color de block distinto entre la hoja y la lista de materiales',
+};
+const ORDEN_DIF: TipoDiferencia[] = ['hoja-kanban-odoo-mto', 'odoo-sin-mto-hoja-no-kanban', 'odoo-sin-mto-fuera-de-hoja', 'hoja-kanban-no-existe-en-odoo', 'nombre-distinto', 'color-distinto'];
 const ESTADO_OP: Record<string, string> = { draft: 'Borrador', confirmed: 'Confirmado', progress: 'En progreso', to_close: 'Para cerrar' };
 
 const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
@@ -102,7 +111,7 @@ function Inner() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           className="flex flex-wrap items-center gap-2 text-sm"
-          title="Color del block de poliéter con el que se hace la espuma. Sale de la lista de materiales: se baja hasta el componente '<COLOR> PLACA …' y ese color es el del block. Bases y resortes van por categoría. Sin ninguno marcado se ven todos."
+          title="Color del block de poliéter con el que se hace la espuma. Sale de la columna ColorBlock de la hoja ConfigKanban (si falta, de la placa de la lista de materiales). Sin ninguno marcado se ven todos."
         >
           <button
             type="button"
@@ -131,7 +140,7 @@ function Inner() {
       {d && (
         <>
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-6">
-            <Kpi label="Productos Kanban" valor={n0.format(productos.length)} hint="Productos de colchón activos y vendibles sin la ruta MTO tildada en Odoo, con el filtro de color aplicado." />
+            <Kpi label="Productos Kanban" valor={n0.format(productos.length)} hint={`Productos que la hoja ConfigKanban marca como Kanban y existen en Odoo, con el filtro de color aplicado. La hoja marca ${n0.format(d.kanbanEnHoja)}; según Odoo (sin MTO) serían ${n0.format(d.kanbanSegunOdoo)}. Ver la comparación al final.`} />
             <Kpi label="Rojo" valor={n0.format(cuenta('Rojo'))} color={COLOR_ESTADO.Rojo} hint={TEXTO_ESTADO.Rojo} />
             <Kpi label="Amarillo" valor={n0.format(cuenta('Amarillo'))} color={COLOR_ESTADO.Amarillo} hint={TEXTO_ESTADO.Amarillo} />
             <Kpi label="Verde" valor={n0.format(cuenta('Verde'))} color={COLOR_ESTADO.Verde} hint={TEXTO_ESTADO.Verde} />
@@ -205,7 +214,7 @@ function Inner() {
                 <thead className="sticky top-0 bg-slate-900 text-xs text-slate-400">
                   <tr className="border-b border-slate-800">
                     <th className={th}>Producto</th>
-                    <th className={th} title="Color del block de poliéter. Se obtiene de la lista de materiales (color del nombre de la placa). Si el producto no tiene lista, se toma el del mismo modelo.">Color</th>
+                    <th className={th} title="Color del block de poliéter, de la columna ColorBlock de la hoja ConfigKanban. Pasá el mouse por el color de cada fila para ver la placa de la lista de materiales.">Color</th>
                     <th className={thR} title="Cantidad a mano en Odoo (qty_available).">Stock</th>
                     <th className={thR} title="Cantidad en órdenes de fabricación con fecha planificada, no canceladas ni terminadas.">Planificado</th>
                     <th className={thR} title="Cantidad saliente: pedidos confirmados todavía no entregados (outgoing_qty de Odoo).">Pend. entrega</th>
@@ -223,7 +232,7 @@ function Inner() {
                   {productos.map((p) => (
                     <tr key={p.id} className="border-b border-slate-800/60 text-slate-300">
                       <td className={td}>{p.nombre}</td>
-                      <td className={`${td} whitespace-nowrap`} title={`Origen del color: ${p.origenColor}${p.placa ? ` (${p.placa})` : ''}`}>
+                      <td className={`${td} whitespace-nowrap`} title={`Origen del color: ${p.origenColor}. Lista de materiales de Odoo: ${p.colorLista ?? 'sin placa'}${p.placa ? ` (${p.placa})` : ''}`}>
                         {p.color}
                       </td>
                       <td className={tdR}>{n0.format(p.stock)}</td>
@@ -261,6 +270,35 @@ function Inner() {
               vacio="No hay órdenes sin planificar."
             />
           </div>
+
+          <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+            <h3 className="mb-1 text-sm font-medium text-slate-200">Comparación: hoja ConfigKanban vs. Odoo</h3>
+            <p className="mb-3 text-xs text-slate-500">
+              La hoja marca {n0.format(d.kanbanEnHoja)} productos como Kanban; con el criterio de Odoo (colchones activos y vendibles sin la ruta MTO) serían {n0.format(d.kanbanSegunOdoo)}.
+              {d.comparacion.length === 0 ? ' Coinciden todos.' : ' Para que coincidan hay que corregir uno de los dos lados en cada caso de abajo; el tablero usa la hoja.'}
+            </p>
+            {ORDEN_DIF.map((tipo) => {
+              const filas = d.comparacion.filter((x) => x.tipo === tipo);
+              if (!filas.length) return null;
+              return (
+                <div key={tipo} className="mb-4 last:mb-0">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    {TITULO_DIF[tipo]} <span className="font-normal normal-case text-slate-500">({filas.length})</span>
+                  </p>
+                  <table className="w-full text-sm">
+                    <tbody>
+                      {filas.map((f) => (
+                        <tr key={`${tipo}-${f.producto}`} className="border-b border-slate-800/60 text-slate-300">
+                          <td className={`${td} w-1/3`}>{f.producto}</td>
+                          <td className={`${td} text-slate-400`}>{f.nombreHoja ? `En la hoja: ${f.nombreHoja}. ` : ''}{f.detalle}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })}
+          </section>
         </>
       )}
     </div>

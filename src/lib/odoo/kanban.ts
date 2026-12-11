@@ -6,11 +6,10 @@ import { COLCHONES_CATEG_IDS, getArgentinaTodayIso } from './oee';
 /**
  * Kanban de colchones (réplica de la página KANBAN del Power BI "Odoo.pbix"). Solo lectura.
  *
- * Qué es Kanban: producto de colchón (espumas, bases, resortes, EPS) que NO tiene tildada la ruta "Reabastecer sobre pedido (MTO)"
- * en Odoo. El Power BI lo tomaba a mano de la hoja ConfigKanban de Google Sheets; acá sale directo de Odoo.
- *
- * Color del block de poliéter: se entra a la lista de materiales del producto y se baja hasta el componente "<COLOR> PLACA …"
- * (la placa de espuma); el color del nombre de la placa es el color del block. Bases y resortes no tienen placa: van por categoría.
+ * Fuente de qué es Kanban y de su color de block: la hoja ConfigKanban de Google Sheets (columnas Producto, EsKanban, ColorBlock),
+ * igual que el Power BI. Odoo es la contraparte para comparar: en teoría Kanban = producto de colchón SIN la ruta "Reabastecer
+ * sobre pedido (MTO)", y el color del block sale de la lista de materiales (se baja hasta el componente "<COLOR> PLACA …"; el color
+ * del nombre de la placa es el del block; bases y resortes no tienen placa). Las diferencias se informan en `comparacion`.
  *
  * Fórmulas (idénticas a las medidas de ()MedidasKanban del Power BI):
  *  - Pronóstico real = stock a mano + producción planificada (MO con fecha, no canceladas ni terminadas) − pendiente de entrega (saliente).
@@ -22,6 +21,8 @@ import { COLCHONES_CATEG_IDS, getArgentinaTodayIso } from './oee';
  *  - Estado: pronóstico ≤ seguridad rojo, ≤ punto de pedido amarillo, ≤ máximo verde, más que eso lila.
  */
 
+/** Hoja de Google con la configuración (pestaña ConfigKanban). Tiene que estar compartida por enlace (así la lee también el Power BI). */
+const HOJA_ID = '1S1MWqVv5pXdlEqaCT085xIBWUc_arDQpXxlOYMLtvyQ';
 const CUSTOMERS = 'Partners/Customers';
 const SIN_AGENDAR = '2100-01-01';
 const VENTANA_DEMANDA = 90;
@@ -34,7 +35,7 @@ const TTL_MS = 5 * 60_000;
 const ARG_UTC_OFFSET_H = 3;
 
 export type EstadoKanban = 'Rojo' | 'Amarillo' | 'Verde' | 'Lila';
-export type OrigenColor = 'lista de materiales' | 'mismo modelo' | 'categoría' | 'sin dato';
+export type OrigenColor = 'hoja' | 'lista de materiales' | 'mismo modelo' | 'categoría' | 'sin dato';
 
 export interface KanbanProducto {
   id: number;
@@ -45,6 +46,8 @@ export interface KanbanProducto {
   origenColor: OrigenColor;
   /** Nombre de la placa de la que salió el color (para auditar). */
   placa: string | null;
+  /** Color que da la lista de materiales de Odoo (para comparar con la hoja). */
+  colorLista: string | null;
   stock: number;
   saliente: number;
   planificada: number;
@@ -72,7 +75,28 @@ export interface KanbanOp {
   estado: string;
 }
 
+export type TipoDiferencia =
+  | 'hoja-kanban-odoo-mto'
+  | 'odoo-sin-mto-hoja-no-kanban'
+  | 'odoo-sin-mto-fuera-de-hoja'
+  | 'hoja-kanban-no-existe-en-odoo'
+  | 'nombre-distinto'
+  | 'color-distinto';
+
+export interface KanbanDiferencia {
+  tipo: TipoDiferencia;
+  producto: string;
+  /** Cómo figura en la hoja, si es distinto. */
+  nombreHoja: string | null;
+  detalle: string;
+}
+
 export interface KanbanData {
+  /** Productos que la hoja marca Kanban (aunque no existan en Odoo). */
+  kanbanEnHoja: number;
+  /** Productos de colchón activos y vendibles de Odoo sin la ruta MTO. */
+  kanbanSegunOdoo: number;
+  comparacion: KanbanDiferencia[];
   hoy: string;
   factorCapacidad: number;
   capacidadKanban: number;
@@ -131,6 +155,66 @@ export function colorDePlaca(nombre: string): string | null {
   if (!m) return null;
   const c = m[1]!.trim().toUpperCase();
   return c === 'VERDE' ? 'VERDE CLARO' : c;
+}
+
+/** Para cruzar la hoja con Odoo aunque cambien espacios o ceros a la izquierda ("BASE OLIMPO 080X190" = "BASE OLIMPO 80X190"). */
+const clave = (n: string) => n.toUpperCase().replace(/\s+/g, '').replace(/(^|[^0-9])0+(?=[0-9])/g, '$1');
+
+interface ConfigHoja {
+  nombre: string;
+  esKanban: boolean;
+  colorBlock: string;
+}
+
+function parseCsv(t: string): string[][] {
+  const rows: string[][] = [];
+  let r: string[] = [];
+  let c = '';
+  let q = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i]!;
+    if (q) {
+      if (ch === '"') {
+        if (t[i + 1] === '"') {
+          c += '"';
+          i++;
+        } else q = false;
+      } else c += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',') {
+      r.push(c);
+      c = '';
+    } else if (ch === '\n') {
+      r.push(c);
+      rows.push(r);
+      r = [];
+      c = '';
+    } else if (ch !== '\r') c += ch;
+  }
+  if (c || r.length) {
+    r.push(c);
+    rows.push(r);
+  }
+  return rows;
+}
+
+/** Lee la pestaña ConfigKanban. Si un producto está repetido gana el primero (el Power BI también quita duplicados). */
+async function leerConfigHoja(): Promise<Map<string, ConfigHoja>> {
+  const res = await fetch(`https://docs.google.com/spreadsheets/d/${HOJA_ID}/gviz/tq?tqx=out:csv&sheet=ConfigKanban`, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`No se pudo leer la hoja ConfigKanban (HTTP ${res.status}). ¿Sigue compartida por enlace?`);
+  const filas = parseCsv(await res.text());
+  const cab = filas[0]?.map((x) => x.trim().toLowerCase()) ?? [];
+  const iP = cab.indexOf('producto');
+  const iK = cab.indexOf('eskanban');
+  const iC = cab.indexOf('colorblock');
+  if (iP < 0 || iK < 0 || iC < 0) throw new Error('La hoja ConfigKanban no tiene las columnas Producto, EsKanban y ColorBlock.');
+  const out = new Map<string, ConfigHoja>();
+  for (const f of filas.slice(1)) {
+    const nombre = f[iP]?.trim();
+    if (!nombre || out.has(clave(nombre))) continue;
+    out.set(clave(nombre), { nombre, esKanban: Number(f[iK]) === 1, colorBlock: (f[iC] ?? '').trim().toUpperCase() || '-' });
+  }
+  return out;
 }
 
 function desvioPoblacional(v: number[]): number | null {
@@ -204,13 +288,16 @@ async function cargarKanban(): Promise<KanbanData> {
     context: { active_test: false },
   });
   const mto = new Set(rutas.filter((r) => /MTO|sobre pedido/i.test(r.name)).map((r) => r.id));
+  const hoja = await leerConfigHoja();
   const todos = await searchReadAll<ProdRow>({
     model: 'product.product',
     domain: [['categ_id', 'in', COLCHONES_CATEG_IDS], ['sale_ok', '=', true]],
     fields: ['display_name', 'categ_id', 'route_ids', 'qty_available', 'outgoing_qty', 'product_tmpl_id', 'sale_ok'],
   });
   // La categoría genérica "Colchones" (id 5) solo tiene un producto de prueba: no entra.
-  const prods = todos.filter((p) => p.categ_id[0] !== 5 && !p.route_ids.some((r) => mto.has(r)));
+  const candidatos = todos.filter((p) => p.categ_id[0] !== 5);
+  const tieneMto = (p: ProdRow) => p.route_ids.some((r) => mto.has(r));
+  const prods = candidatos.filter((p) => hoja.get(clave(sinCodigo(p.display_name)))?.esKanban === true);
   const ids = prods.map((p) => p.id);
   const idSet = new Set(ids);
 
@@ -316,9 +403,13 @@ async function cargarKanban(): Promise<KanbanData> {
     let origenColor: OrigenColor = 'sin dato';
     let placa: string | null = null;
     const h = porLista.get(p.id);
-    if (h) {
+    const cfg = hoja.get(clave(sinCodigo(p.display_name)));
+    if (h) placa = h.placa;
+    if (cfg && cfg.colorBlock !== '-') {
+      color = cfg.colorBlock;
+      origenColor = 'hoja';
+    } else if (h) {
       color = h.color;
-      placa = h.placa;
       origenColor = 'lista de materiales';
     } else if (cat.includes('Bases')) {
       color = 'BASE';
@@ -360,6 +451,7 @@ async function cargarKanban(): Promise<KanbanData> {
       color,
       origenColor,
       placa,
+      colorLista: h?.color ?? null,
       stock: r1(p.qty_available),
       saliente: r1(p.outgoing_qty),
       planificada: r1(plan),
@@ -391,7 +483,39 @@ async function cargarKanban(): Promise<KanbanData> {
   // Las que no son Kanban solo interesan sin planificar (lo que el Power BI llama fecha 2100).
   const opsNoKanban = mosPend.filter((m) => !esKanban.has(m.product_id[0])).map(aOp).filter((o) => o.fechaPlanificada === null);
 
+  // 8) Comparación hoja ConfigKanban vs. Odoo (Kanban = sin MTO).
+  const comparacion: KanbanDiferencia[] = [];
+  const clavesOdoo = new Set(candidatos.map((p) => clave(sinCodigo(p.display_name))));
+  for (const p of candidatos) {
+    const nombre = sinCodigo(p.display_name);
+    const cfg = hoja.get(clave(nombre));
+    const conMto = tieneMto(p);
+    if (cfg?.esKanban && cfg.nombre.toUpperCase().replace(/\s+/g, ' ') !== nombre.toUpperCase().replace(/\s+/g, ' ')) {
+      comparacion.push({ tipo: 'nombre-distinto', producto: nombre, nombreHoja: cfg.nombre, detalle: 'Está en la hoja con otro nombre (espacios o ceros). El Power BI no los cruzaba; acá sí.' });
+    }
+    if (cfg?.esKanban && conMto) {
+      comparacion.push({ tipo: 'hoja-kanban-odoo-mto', producto: nombre, nombreHoja: null, detalle: 'La hoja lo marca Kanban pero en Odoo tiene tildada la ruta MTO.' });
+    } else if (!conMto && cfg && !cfg.esKanban) {
+      comparacion.push({ tipo: 'odoo-sin-mto-hoja-no-kanban', producto: nombre, nombreHoja: null, detalle: 'En Odoo no tiene MTO (sería Kanban) pero la hoja lo marca como no Kanban.' });
+    } else if (!conMto && !cfg) {
+      comparacion.push({ tipo: 'odoo-sin-mto-fuera-de-hoja', producto: nombre, nombreHoja: null, detalle: 'En Odoo no tiene MTO (sería Kanban) pero no figura en la hoja.' });
+    }
+  }
+  for (const c of hoja.values()) {
+    if (c.esKanban && !clavesOdoo.has(clave(c.nombre))) {
+      comparacion.push({ tipo: 'hoja-kanban-no-existe-en-odoo', producto: c.nombre, nombreHoja: null, detalle: 'La hoja lo marca Kanban pero no hay un producto activo y vendible con ese nombre en Odoo.' });
+    }
+  }
+  for (const p of productos) {
+    if (p.origenColor === 'hoja' && p.colorLista && p.colorLista !== p.color) {
+      comparacion.push({ tipo: 'color-distinto', producto: p.nombre, nombreHoja: null, detalle: `La hoja dice ${p.color} y la lista de materiales da ${p.colorLista} (${p.placa}).` });
+    }
+  }
+
   return {
+    kanbanEnHoja: [...hoja.values()].filter((c) => c.esKanban).length,
+    kanbanSegunOdoo: candidatos.filter((p) => !tieneMto(p)).length,
+    comparacion,
     hoy,
     factorCapacidad: Math.round(factor * 1000) / 1000,
     capacidadKanban: CAPACIDAD_DEPOSITO * PORCENTAJE_KANBAN,
@@ -403,4 +527,4 @@ async function cargarKanban(): Promise<KanbanData> {
   };
 }
 
-export const getKanbanData = () => withTtlCache('logistica-kanban', TTL_MS, cargarKanban);
+export const getKanbanData = () => withTtlCache('logistica-kanban-v2', TTL_MS, cargarKanban);
