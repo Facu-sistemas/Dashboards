@@ -51,7 +51,7 @@
   --font-sans: 'Manrope Variable', 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
-/* El estilo opcional "Legacy" (industrial) vive entero en estilo-legacy.css y solo se activa con <html data-estilo="legacy">. */
+/* El estilo opcional "Legacy" (industrial) vive entero en estilo-industrial.css y solo se activa con <html data-estilo="v1|v2">. */
 
 /* Solarized Light (https://ethanschoonover.com/solarized/) mapped onto the
  * same role scale: base3/base2 for backgrounds, base01/base00/base0/base1
@@ -99,7 +99,7 @@
 }
 
 /* ---- Refresh visual (prototipo): atmósfera, números tabulares y relieve ---- */
-:root:not([data-estilo='legacy']) body {
+:root:not([data-estilo]) body {
   font-variant-numeric: tabular-nums;
 }
 /* El resplandor vive en <html> (cubre todo el viewport, sin cortes por la altura del body). */
@@ -111,29 +111,29 @@ html {
    */
   overflow-anchor: none;
 }
-:root:not([data-estilo='legacy']) {
+:root:not([data-estilo]) {
   background-image:
     radial-gradient(70rem 40rem at 8% -15%, rgb(var(--brand-500) / 0.12), transparent 70%),
     radial-gradient(55rem 34rem at 100% -10%, rgb(var(--accent-teal) / 0.07), transparent 70%);
   background-repeat: no-repeat;
   background-attachment: fixed;
 }
-:root[data-theme='light']:not([data-estilo='legacy']) {
+:root[data-theme='light']:not([data-estilo]) {
   background-image:
     radial-gradient(70rem 40rem at 8% -15%, rgb(var(--brand-500) / 0.05), transparent 70%),
     radial-gradient(55rem 34rem at 100% -10%, rgb(var(--accent-teal) / 0.035), transparent 70%);
 }
-:root:not([data-estilo='legacy']) :is(h1, h2, h3) {
+:root:not([data-estilo]) :is(h1, h2, h3) {
   letter-spacing: -0.015em;
 }
 /* Superficies tipo card: filo de luz arriba y sombra suave (distinto por tema). */
-:root:not([data-theme='light']):not([data-estilo='legacy']) [class*='bg-slate-900'][class*='border-slate-800'] {
+:root:not([data-theme='light']):not([data-estilo]) [class*='bg-slate-900'][class*='border-slate-800'] {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.045),
     0 1px 2px rgb(0 0 0 / 0.35),
     0 8px 24px -12px rgb(0 0 0 / 0.5);
 }
-:root[data-theme='light']:not([data-estilo='legacy']) [class*='bg-slate-900'][class*='border-slate-800'] {
+:root[data-theme='light']:not([data-estilo]) [class*='bg-slate-900'][class*='border-slate-800'] {
   box-shadow:
     0 1px 2px rgb(88 110 117 / 0.1),
     0 8px 24px -14px rgb(88 110 117 / 0.25);

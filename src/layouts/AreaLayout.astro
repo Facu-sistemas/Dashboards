@@ -37,7 +37,7 @@ if (!tab) throw new Error(`Unknown tab "${tabSlug}" for area "${areaSlug}"`);
       <div class="relative">
         <TabsNav area={area} activeTabSlug={tabSlug} />
         <span
-          class="pointer-events-none absolute bottom-2 right-0 hidden translate-x-6 text-sm font-semibold text-slate-300 opacity-0 transition-all duration-500 ease-out group-data-[compact=true]:translate-x-0 group-data-[compact=true]:opacity-100 sm:block"
+          class="pointer-events-none absolute bottom-2 right-0 hidden -translate-x-32 text-sm font-semibold text-slate-300 opacity-0 transition-all duration-500 ease-out group-data-[compact=true]:-translate-x-40 group-data-[compact=true]:opacity-100 sm:block"
           aria-hidden="true"
         >
           {area.name}

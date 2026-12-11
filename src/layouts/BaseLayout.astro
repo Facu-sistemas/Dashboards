@@ -2,7 +2,7 @@
 // Manrope servida desde el propio sitio (antes Google Fonts: CSS bloqueante + 2 conexiones extra a otros dominios, lo que más pesa en el celular).
 import '@fontsource-variable/manrope';
 import '@/styles/global.css';
-// Estilo opcional "Legacy" (industrial): fuentes propias y hoja de estilo. El CSS solo aplica con <html data-estilo="legacy">;
+// Estilos opcionales v1 (industrial), v2 (plano técnico) y v3 (liquid glass): fuentes propias y hoja de estilo. El CSS solo aplica con <html data-estilo="v1|v2|v3">;
 // los archivos de fuente se bajan únicamente si algún texto las usa, o sea, solo con el estilo activo.
 import '@fontsource/barlow/400.css';
 import '@fontsource/barlow/500.css';
@@ -12,7 +12,7 @@ import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
-import '@/styles/estilo-legacy.css';
+import '@/styles/estilo-industrial.css';
 import manropeLatin from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url';
 import ScrollToTop from '@/components/nav/ScrollToTop.astro';
 import Analytics from '@vercel/analytics/astro';
@@ -66,8 +66,13 @@ const manifest = ruta.startsWith('/fichaje')
       try {
         const stored = localStorage.getItem('theme');
         if (stored === 'light') document.documentElement.setAttribute('data-theme', 'light');
-        // Estilo visual opcional (eje aparte del claro/oscuro): 'legacy' = la web como era antes del refresh del 11/11.
-        if (localStorage.getItem('estilo') === 'legacy') document.documentElement.setAttribute('data-estilo', 'legacy');
+        // Estilo visual opcional (eje aparte del claro/oscuro): v1 industrial, v2 plano técnico, v3 liquid glass. 'legacy' era el nombre viejo de v1.
+        const estilo = localStorage.getItem('estilo');
+        if (estilo === 'v1' || estilo === 'v2' || estilo === 'v3') document.documentElement.setAttribute('data-estilo', estilo);
+        else if (estilo === 'legacy') {
+          document.documentElement.setAttribute('data-estilo', 'v1');
+          localStorage.setItem('estilo', 'v1');
+        }
       } catch {
         // localStorage can throw in locked-down contexts (private mode,
         // disabled storage) — default theme (dark) is still correct.
@@ -134,22 +139,13 @@ const manifest = ruta.startsWith('/fichaje')
                 </svg>
                 <span data-theme-label>Tema</span>
               </button>
-              <button
-                type="button"
-                id="estilo-legacy-toggle"
-                role="switch"
-                aria-checked="false"
-                title="Estilo industrial: esquinas rectas, bordes gruesos, sombras duras y letra condensada. Opcional; solo cambia en este navegador."
-                class="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-slate-800 hover:text-brand-400"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-4 w-4 shrink-0">
-                  <path d="M12 8v4l3 2" /><circle cx="12" cy="12" r="9" />
-                </svg>
-                <span class="flex-1">Estilo Legacy</span>
-                <span id="estilo-legacy-pista" class="relative h-4 w-7 shrink-0 rounded-full bg-slate-700 transition-colors">
-                  <span id="estilo-legacy-bolita" class="absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-slate-300 transition-transform"></span>
-                </span>
-              </button>
+              <div class="px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">Estilo</div>
+              <div class="mx-1.5 mb-1.5 flex overflow-hidden rounded-xl border border-slate-700 text-xs" role="group" aria-label="Estilo visual" title="Normal es la web de siempre; V1 es industrial (bordes gruesos, sombras duras), V2 plano técnico (líneas finas y grilla) y V3 liquid glass (vidrio y aurora). Solo cambia en este navegador.">
+                <button type="button" data-estilo-op="" aria-pressed="false" class="flex-1 px-2 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">Normal</button>
+                <button type="button" data-estilo-op="v1" aria-pressed="false" class="flex-1 border-l border-slate-700 px-2 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V1</button>
+                <button type="button" data-estilo-op="v2" aria-pressed="false" class="flex-1 border-l border-slate-700 px-2 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V2</button>
+                <button type="button" data-estilo-op="v3" aria-pressed="false" class="flex-1 border-l border-slate-700 px-2 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V3</button>
+              </div>
               <div class="my-1 h-px bg-slate-800"></div>
               <button
                 id="logout-button"
@@ -196,32 +192,33 @@ const manifest = ruta.startsWith('/fichaje')
           });
         }
 
-        // Estilo Legacy: interruptor opcional, se guarda por navegador (localStorage) igual que el tema.
-        const legacyBtn = document.getElementById('estilo-legacy-toggle');
-        if (legacyBtn) {
-          const pista = document.getElementById('estilo-legacy-pista');
-          const bolita = document.getElementById('estilo-legacy-bolita');
+        // Estilo visual opcional (v1 industrial / v2 plano técnico): se guarda por navegador (localStorage) igual que el tema.
+        const opciones = document.querySelectorAll("[data-estilo-op]");
+        if (opciones.length) {
           const pintar = () => {
-            const on = document.documentElement.getAttribute('data-estilo') === 'legacy';
-            legacyBtn.setAttribute('aria-checked', String(on));
-            pista.classList.toggle('bg-brand-500', on);
-            pista.classList.toggle('bg-slate-700', !on);
-            bolita.classList.toggle('translate-x-3', on);
+            const actual = document.documentElement.getAttribute("data-estilo") || "";
+            opciones.forEach((b) => {
+              const on = b.getAttribute("data-estilo-op") === actual;
+              b.setAttribute("aria-pressed", String(on));
+              b.classList.toggle("bg-slate-100", on);
+              b.classList.toggle("text-slate-900", on);
+              b.classList.toggle("text-slate-300", !on);
+            });
           };
-          legacyBtn.addEventListener('click', () => {
-            const on = document.documentElement.getAttribute('data-estilo') !== 'legacy';
-            if (on) document.documentElement.setAttribute('data-estilo', 'legacy');
-            else document.documentElement.removeAttribute('data-estilo');
+          opciones.forEach((b) => b.addEventListener("click", () => {
+            const v = b.getAttribute("data-estilo-op");
+            if (v) document.documentElement.setAttribute("data-estilo", v);
+            else document.documentElement.removeAttribute("data-estilo");
             try {
-              if (on) localStorage.setItem('estilo', 'legacy');
-              else localStorage.removeItem('estilo');
+              if (v) localStorage.setItem("estilo", v);
+              else localStorage.removeItem("estilo");
             } catch {
               // best-effort persistence only
             }
             pintar();
             // Los gráficos releen sus colores/fuentes al oír este evento (mismo que el cambio de tema).
-            window.dispatchEvent(new CustomEvent('themechange', { detail: { theme: document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark' } }));
-          });
+            window.dispatchEvent(new CustomEvent("themechange", { detail: { theme: document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark" } }));
+          }));
           pintar();
         }
 
