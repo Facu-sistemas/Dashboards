@@ -40,6 +40,7 @@ const ENTREGA_ORDEN: Record<EntregaEstado, number> = { pending: 0, started: 1, p
 
 const fmt = (n: number) => n.toLocaleString('es-AR');
 const fmtMonto = (n: number) => n.toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
+const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0) + '%';
 const fmtFecha = (iso: string) => iso.split('-').reverse().join('/');
 
 const maxAnt = desp ? Math.max(1, ...desp.antiguedad.map((b) => b.count)) : 1;
@@ -106,6 +107,11 @@ const searchClass =
                 <span class="text-xs font-normal text-slate-500">(+{fmt(Math.round(desp.colchonesPorAprobar))} pendientes de aprobación)</span>
               )}
             </p>
+            <p class="mt-3 text-base text-slate-300" title="Por producto: el menor entre lo pendiente de entregar y el stock físico a mano. Stock total = todo el stock a mano de las categorías de colchones (incluye Bases), con o sin pedido.">
+              <span class="font-medium text-slate-200">{fmt(Math.round(desp.colchonesFabricados))}</span> ya fabricados ({pct(desp.colchonesFabricados, desp.colchonesPendientes)}) ·
+              faltan fabricar <span class="font-medium text-slate-200">{fmt(Math.round(Math.max(0, desp.colchonesPendientes - desp.colchonesFabricados)))}</span> ·
+              stock total <span class="font-medium text-slate-200">{fmt(Math.round(desp.stockColchones))}</span>
+            </p>
           </div>
           <div class="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <p class="text-xs text-slate-400">Sillones pendientes</p>
@@ -114,6 +120,11 @@ const searchClass =
               {desp.sillonesEqPorAprobar > 0 && (
                 <span class="text-xs font-normal text-slate-500">(+{fmt(Math.round(desp.sillonesEqPorAprobar))} pendientes de aprobación)</span>
               )}
+            </p>
+            <p class="mt-3 text-base text-slate-300" title="Por producto: el menor entre lo pendiente de entregar y el stock físico a mano, en unidades equivalentes (UE). Stock total = todo el stock a mano de las categorías de sillones, con o sin pedido.">
+              <span class="font-medium text-slate-200">{fmt(Math.round(desp.sillonesEqFabricados))}</span> UE ya fabricadas ({pct(desp.sillonesEqFabricados, desp.sillonesEqPendientes)}) ·
+              faltan fabricar <span class="font-medium text-slate-200">{fmt(Math.round(Math.max(0, desp.sillonesEqPendientes - desp.sillonesEqFabricados)))}</span> ·
+              stock total <span class="font-medium text-slate-200">{fmt(Math.round(desp.stockSillonesEq))}</span> UE
             </p>
           </div>
         </section>

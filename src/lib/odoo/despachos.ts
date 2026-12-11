@@ -36,6 +36,12 @@ export interface DespachosData {
   /** Parte de los totales anteriores que corresponde a pedidos "Pendiente de aprobación" (todavía sin WH/PICK). */
   colchonesPorAprobar: number;
   sillonesEqPorAprobar: number;
+  /** Del pendiente de ventas, cuánto ya está fabricado (stock físico a mano, tope = lo pendiente por producto). */
+  colchonesFabricados: number;
+  sillonesEqFabricados: number;
+  /** Stock físico total (a mano) de cada categoría, haya pendiente o no. Sillones en UE. */
+  stockColchones: number;
+  stockSillonesEq: number;
   antiguedad: DespachosAntiguedadBucket[];
   despachados30d: number;
   despachadosMensual: { month: string; count: number }[];
@@ -110,11 +116,17 @@ async function getPendienteVentas() {
     context: { active_test: false },
   });
   const productById = new Map(products.map((p) => [p.id, p]));
-  const out = { colchones: 0, sillonesEq: 0, colchonesPorAprobar: 0, sillonesEqPorAprobar: 0 };
+  const out = {
+    colchones: 0, sillonesEq: 0, colchonesPorAprobar: 0, sillonesEqPorAprobar: 0,
+    colchonesFabricados: 0, sillonesEqFabricados: 0, stockColchones: 0, stockSillonesEq: 0,
+  };
+  const pendientePorProducto = new Map<number, number>();
   for (const r of rows) {
-    const prod = r.product_id ? productById.get((r.product_id as [number, string])[0]) : undefined;
-    if (!prod) continue;
+    const pid = r.product_id ? (r.product_id as [number, string])[0] : undefined;
+    const prod = pid !== undefined ? productById.get(pid) : undefined;
+    if (!prod || pid === undefined) continue;
     const qty = Number(r.qty_to_deliver) || 0;
+    pendientePorProducto.set(pid, (pendientePorProducto.get(pid) ?? 0) + qty);
     const porAprobar = r.state === 'pending_approval';
     if (COLCHONES_CATEG_IDS.includes(prod.categ_id[0])) {
       out.colchones += qty;
@@ -123,6 +135,27 @@ async function getPendienteVentas() {
       const ue = qty * (prod.x_studio_equivalente_produccion || 0);
       out.sillonesEq += ue;
       if (porAprobar) out.sillonesEqPorAprobar += ue;
+    }
+  }
+
+  // Stock físico a mano de todos los productos de ambas categorías.
+  const stock = await searchReadAll<ProductRow & { qty_available: number }>({
+    model: 'product.product',
+    domain: [['categ_id', 'in', [...COLCHONES_CATEG_IDS, ...LIVING_CATEG_IDS]], ['qty_available', '>', 0]],
+    fields: ['x_studio_equivalente_produccion', 'categ_id', 'qty_available'],
+    context: { active_test: false },
+  });
+  for (const p of stock) {
+    const esColchon = COLCHONES_CATEG_IDS.includes(p.categ_id[0]);
+    const peso = esColchon ? 1 : p.x_studio_equivalente_produccion || 0;
+    const aMano = p.qty_available;
+    const cubierto = Math.min(pendientePorProducto.get(p.id) ?? 0, aMano) * peso;
+    if (esColchon) {
+      out.stockColchones += aMano;
+      out.colchonesFabricados += cubierto;
+    } else {
+      out.stockSillonesEq += aMano * peso;
+      out.sillonesEqFabricados += cubierto;
     }
   }
   return out;
@@ -222,6 +255,10 @@ export async function getDespachosData(): Promise<DespachosData> {
     sillonesEqPendientes: ventas.sillonesEq,
     colchonesPorAprobar: ventas.colchonesPorAprobar,
     sillonesEqPorAprobar: ventas.sillonesEqPorAprobar,
+    colchonesFabricados: ventas.colchonesFabricados,
+    sillonesEqFabricados: ventas.sillonesEqFabricados,
+    stockColchones: ventas.stockColchones,
+    stockSillonesEq: ventas.stockSillonesEq,
     antiguedad,
     despachados30d,
     despachadosMensual: mensual,
