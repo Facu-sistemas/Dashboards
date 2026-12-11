@@ -38,6 +38,30 @@ interface CargaLogisticaResult {
   conversion: { m3PorColchon: number; m3PorUeSillon: number; mesesBase: string[] };
 }
 
+interface CargaCamion {
+  id: string;
+  fecha: string;
+  zona: string;
+  patente: string;
+  m3: number;
+  ajusteM3: number;
+  capacidad: number | null;
+  pct: number | null;
+  remitos: number;
+  remitosSinDespachar: number;
+}
+
+interface CargaRealMes {
+  mes: string;
+  futuro: boolean;
+  camiones: number;
+  m3: number;
+  capacidad: number;
+  pct: number | null;
+  porCarga: CargaCamion[];
+  sinCapacidad: string[];
+}
+
 const REFRESH_MS = 2 * 60 * 1000;
 const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
@@ -79,9 +103,9 @@ function colorPct(pct: number | null): string {
   return 'rgb(var(--status-red))';
 }
 
-function MensualCard({ label, desc, pct, left, right }: { label: string; desc: string; pct: number | null; left: string; right: string }) {
+function MensualCard({ label, desc, pct, left, right, hint }: { label: string; desc: string; pct: number | null; left: string; right: string; hint?: string }) {
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+    <div className="rounded-lg border border-slate-800 bg-slate-900 p-4" title={hint}>
       <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
       <p className="text-xs text-slate-500">{desc}</p>
       <p className="mt-3 text-4xl font-semibold text-slate-100">{pct === null ? '—' : `${n1.format(pct)}%`}</p>
@@ -127,16 +151,84 @@ function DiarioChart({ data }: { data: CargaLogisticaResult }) {
   );
 }
 
+const fmtFecha = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
+
+const HINT_EFICIENCIA =
+  'Eficiencia real de carga (la del Power BI de logística): m³ despachados en los camiones del mes ÷ capacidad máxima de esos camiones.\n' +
+  'Qué remito va en qué camión sale de la planilla REGISTRO DE CARGAS (pestañas CARGAS y PedidosPorCarga); los m³ salen de Odoo (remitos a clientes en estado Hecho × volumen del producto) más los ajustes de AJUSTES CARGAS. La capacidad sale de la pestaña CAMIONES.\n' +
+  'Los camiones se cuentan por la fecha de la carga.';
+
+function CamionesTabla({ real }: { real: CargaRealMes }) {
+  if (real.porCarga.length === 0) return <p className="text-sm text-slate-400">Todavía no hay cargas registradas en la planilla para este mes.</p>;
+  const th = 'px-2 py-2 text-left font-semibold';
+  const td = 'px-2 py-1.5';
+  return (
+    <div className="max-h-[28rem] overflow-auto">
+      <table className="w-full text-sm">
+        <thead className="sticky top-0 bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+          <tr>
+            <th className={th}>Fecha</th>
+            <th className={th}>Carga</th>
+            <th className={th}>Zona</th>
+            <th className={th}>Patente</th>
+            <th className={`${th} text-right`} title="m³ de los remitos de la carga entregados a clientes en Odoo, más el ajuste de la planilla">m³</th>
+            <th className={`${th} text-right`} title="Capacidad máxima del camión (pestaña CAMIONES de la planilla)">Capacidad</th>
+            <th className={`${th} text-right`} title="m³ ÷ capacidad del camión">%</th>
+            <th className={`${th} text-right`} title="Remitos de la planilla asignados a la carga. Entre paréntesis, los que Odoo todavía no tiene hechos con destino cliente">Remitos</th>
+          </tr>
+        </thead>
+        <tbody>
+          {real.porCarga.map((c) => (
+            <tr key={c.id} className="border-t border-slate-800 text-slate-200">
+              <td className={td}>{fmtFecha(c.fecha)}</td>
+              <td className={td}>{c.id}</td>
+              <td className={td}>{c.zona}</td>
+              <td className={td}>{c.patente}</td>
+              <td className={`${td} text-right`} title={c.ajusteM3 !== 0 ? `Incluye un ajuste de ${n2.format(c.ajusteM3)} m³ de AJUSTES CARGAS` : undefined}>
+                {n2.format(c.m3)}
+                {c.ajusteM3 !== 0 && <span className="text-status-yellow">*</span>}
+              </td>
+              <td className={`${td} text-right`}>{c.capacidad === null ? <span className="text-status-red">sin dato</span> : n2.format(c.capacidad)}</td>
+              <td className={`${td} text-right font-semibold`} style={{ color: colorPct(c.pct) }}>
+                {c.pct === null ? '—' : `${n1.format(c.pct)}%`}
+              </td>
+              <td className={`${td} text-right ${c.remitosSinDespachar > 0 ? 'text-status-yellow' : ''}`}>
+                {c.remitos}
+                {c.remitosSinDespachar > 0 && ` (${c.remitosSinDespachar})`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="border-t border-slate-700 font-semibold text-slate-100">
+            <td className={td} colSpan={4}>Total · {real.camiones} camiones</td>
+            <td className={`${td} text-right`}>{n2.format(real.m3)}</td>
+            <td className={`${td} text-right`}>{n2.format(real.capacidad)}</td>
+            <td className={`${td} text-right`}>{real.pct === null ? '—' : `${n1.format(real.pct)}%`}</td>
+            <td className={td} />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
 function Inner() {
   const query = useApiQuery<CargaLogisticaResult>(['logistica-carga'], '/api/logistica-carga');
+  const realQuery = useApiQuery<CargaRealMes>(['logistica-carga-real'], '/api/logistica-carga-real');
   const { refetch } = query;
+  const { refetch: refetchReal } = realQuery;
   useEffect(() => {
     // Con la pestaña oculta no se consulta (cada consulta es una invocación en Vercel).
     const id = setInterval(() => {
-      if (!document.hidden) void refetch();
+      if (!document.hidden) {
+        void refetch();
+        void refetchReal();
+      }
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [refetch]);
+  }, [refetch, refetchReal]);
+  const real = realQuery.data;
 
   const d = query.data;
   if (query.isError && !d) {
@@ -156,7 +248,8 @@ function Inner() {
   const col = d.facturacion.colchones;
   const sil = d.facturacion.sillonesUE;
   const pct = (r: number, o: number) => (o > 0 ? (r / o) * 100 : null);
-  const brecha = d.eficienciaPct === null ? null : d.eficienciaPct - d.eficienciaObjetivoPct;
+  const eficienciaReal = real?.pct ?? null;
+  const brecha = eficienciaReal === null ? null : eficienciaReal - d.eficienciaObjetivoPct;
 
   return (
     <div className="flex flex-col gap-6">
@@ -225,10 +318,11 @@ function Inner() {
         <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Resultado mensual acumulado</h3>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <MensualCard
-            label="Eficiencia de m³ del mes"
-            desc="m³ cargados / capacidad KPI acumulada"
-            pct={d.eficienciaPct}
-            left={`Objetivo: ${d.eficienciaObjetivoPct}%`}
+            label="Eficiencia de carga del mes"
+            desc="m³ en camiones / capacidad de los camiones"
+            hint={HINT_EFICIENCIA}
+            pct={eficienciaReal}
+            left={real ? `${n0.format(real.m3)} m³ en ${real.camiones} camiones · objetivo ${d.eficienciaObjetivoPct}%` : 'Cargando…'}
             right={brecha === null ? '' : `Brecha: ${brecha >= 0 ? '+' : '−'}${n1.format(Math.abs(brecha))} pp`}
           />
           <MensualCard
@@ -246,6 +340,23 @@ function Inner() {
             right={`Objetivo: ${n0.format(sil.objetivo)} eq.`}
           />
         </div>
+      </section>
+
+      <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+        <h3 className="text-base font-semibold text-slate-100">Camiones del mes</h3>
+        <p className="mb-3 text-xs text-slate-400">
+          Detalle de la eficiencia de carga: cada fila es un camión de la planilla REGISTRO DE CARGAS, con los m³ que Odoo registra como entregados en sus remitos.
+          {real && real.sinCapacidad.length > 0 && (
+            <span className="text-status-red"> Sin capacidad en la pestaña CAMIONES: {real.sinCapacidad.join(', ')} (suman m³ pero no capacidad).</span>
+          )}
+        </p>
+        {realQuery.isError && !real ? (
+          <p className="text-sm text-red-300">No se pudo cargar la eficiencia real: {(realQuery.error as Error).message}</p>
+        ) : real ? (
+          <CamionesTabla real={real} />
+        ) : (
+          <div className="h-40 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
+        )}
       </section>
 
       <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">
