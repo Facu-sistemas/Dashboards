@@ -129,3 +129,9 @@
 
 .avq .btn.sync{display:inline-flex;align-items:center;gap:6px}
 .avq .btn.sync svg{flex:none}
+
+/* Barra de acciones: sincronizar, equivalencias y subir versión en una sola línea; la hora de lectura va a la derecha */
+.avq .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.avq .bar #avq-pub{display:inline-flex;align-items:center;gap:8px}
+.avq .bar .barhora{margin-left:auto}
+@media (max-width:820px){.avq .bar .barhora{margin-left:0;flex-basis:100%}}

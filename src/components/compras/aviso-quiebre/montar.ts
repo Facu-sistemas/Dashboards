@@ -40,10 +40,11 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
 
   root.innerHTML =
     '<div class="wrap">' +
-    '<div class="filters"><button type="button" class="btn sync" id="avq-sync" title="Vuelve a leer Odoo ahora (stock, órdenes de compra, consumo y lead time), sin esperar la actualización automática"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg> <span id="avq-synctxt">Forzar sincronización</span></button><span class="hint" id="avq-synchora">' + (HORA ? 'Última lectura de Odoo: ' + HORA : '') + '</span></div>' +
-    '<div class="filters"><button type="button" class="btn" id="avq-eqopen"' + (opts.puedeEditar && opts.vivo && opts.vivo.equivalencias ? '' : ' hidden') + '>Equivalencias' + (opts.vivo && opts.vivo.equivalencias ? ' (' + opts.vivo.equivalencias.pendientes.length + ' pendientes)' : '') + '</button></div>' +
+    '<div class="bar"><button type="button" class="btn sync" id="avq-sync" title="Vuelve a leer Odoo ahora (stock, órdenes de compra, consumo y lead time), sin esperar la actualización automática"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg> <span id="avq-synctxt">Forzar sincronización</span></button>' +
+      '<button type="button" class="btn" id="avq-eqopen"' + (opts.puedeEditar && opts.vivo && opts.vivo.equivalencias ? '' : ' hidden') + '>Equivalencias' + (opts.vivo && opts.vivo.equivalencias ? ' (' + opts.vivo.equivalencias.pendientes.length + ' pendientes)' : '') + '</button>' +
+      '<span id="avq-pub"></span>' +
+      '<span class="hint barhora" id="avq-synchora">' + (HORA ? 'Última lectura de Odoo: ' + HORA : '') + '</span></div>' +
     '<section class="eqv" id="avq-eq" hidden aria-label="Equivalencias de insumos"></section>' +
-    '<div id="avq-pub"></div>' +
     '<div class="levels" role="group" aria-label="Filtrar por nivel">' +
       '<button type="button" class="lv rojo" data-l="rojo" aria-pressed="false"><span class="n">' + cuenta('rojo') + '</span><span class="t">Va a faltar</span><span class="sg" id="avq-sg-rojo"></span><span class="d">Se queda sin stock antes de que pueda llegar una compra nueva. Hay que ajustar la producción o buscar un sustituto.</span></button>' +
       '<button type="button" class="lv naranja" data-l="naranja" aria-pressed="false"><span class="n">' + cuenta('naranja') + '</span><span class="t">Falta si se atrasa una entrega</span><span class="sg" id="avq-sg-naranja"></span><span class="d">Depende de una orden que ya está vencida o sin fecha. Si el proveedor entrega, no falta.</span></button>' +
@@ -271,7 +272,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   /* ---- subir la versión semanal (solo editores): acepta el JSON o el HTML del artifact ---- */
   if (opts.puedeEditar && opts.publicar){
     const pub = $('pub');
-    pub.innerHTML = '<label class="btn pubbtn">Subir versión nueva <input type="file" accept=".json,.html,application/json,text/html" hidden></label> <span class="hint" id="avq-pubmsg">Aceptá el .json o el .html del aviso semanal. Reemplaza la foto para todos.</span>';
+    pub.innerHTML = '<label class="btn pubbtn" title="Aceptá el .json o el .html del aviso semanal. Reemplaza la foto para todos.">Subir versión nueva <input type="file" accept=".json,.html,application/json,text/html" hidden></label> <span class="hint" id="avq-pubmsg"></span>';
     pub.querySelector('input').addEventListener('change', async e => {
       const f = e.target.files[0]; if (!f) return;
       const msg = $('pubmsg');
