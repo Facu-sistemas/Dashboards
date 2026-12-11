@@ -6,7 +6,7 @@ import { TOLERANCIA_INDICE_MIX } from './resolvers/calculos-comercial';
  * (ver ./resolvers) con los datos que ya tiene la web. Sin resolver = "Sin dato" hasta que se conecte.
  */
 export type TipoIndicador = 'q' | 'c' | 'd';
-export type AreaTablero = 'com' | 'prod' | 'adm';
+export type AreaTablero = 'com' | 'log' | 'prod' | 'adm';
 
 export interface Indicador {
   id: string;
@@ -39,6 +39,7 @@ export const AREAS_TABLERO: { id: AreaTablero; nombre: string }[] = [
   { id: 'com', nombre: 'Comercial' },
   { id: 'prod', nombre: 'Producción' },
   { id: 'adm', nombre: 'Administración' },
+  { id: 'log', nombre: 'Logística' },
 ];
 
 export const INDICADORES: Indicador[] = [
@@ -104,26 +105,6 @@ export const INDICADORES: Indicador[] = [
     resolver: "indiceMixConstante",
   },
   {
-    id: 'salud-cliente',
-    area: 'com',
-    sector: "Ventas",
-    tipo: 'd',
-    nombre: "Salud de cliente",
-    descripcion: "Índice de salud de la cartera (ISC): clientes activos, nuevos y dormidos ponderados por categoría",
-    unidad: "%",
-    decimales: 1,
-    objetivo: 80,
-    direccion: '+',
-    tolerancia: 0.05,
-    acumulado: false,
-    formula: "Puntaje de cada cliente según su categoría (A, B, C) y su estado (activo, nuevo, dormido; el perdido no suma) / máximo posible × 100, al fin de cada mes. Activo = compró en los últimos 90 días por más de $1.000.000; dormido desde 180 días. Objetivo: el de la pestaña (80%)",
-    frecuencia: "Mensual",
-    responsable: "Gerente Comercial",
-    fuenteDato: "Comercial > Salud de la Cartera: pedidos confirmados de Odoo, con los parámetros por defecto de esa pestaña",
-    destino: "/comercial/salud-cartera",
-    resolver: "saludCartera",
-  },
-  {
     id: 'plan-venta',
     area: 'com',
     sector: "Ventas",
@@ -185,7 +166,7 @@ export const INDICADORES: Indicador[] = [
   },
   {
     id: 'dif-inventario-pf',
-    area: 'com',
+    area: 'log',
     sector: "Logística",
     tipo: 'q',
     nombre: "Diferencias de inventario de producto final",
@@ -205,7 +186,7 @@ export const INDICADORES: Indicador[] = [
   },
   {
     id: 'costo-logistico',
-    area: 'com',
+    area: 'log',
     sector: "Logística",
     tipo: 'c',
     nombre: "Costo logístico total vs facturación",
@@ -225,7 +206,7 @@ export const INDICADORES: Indicador[] = [
   },
   {
     id: 'costo-m3',
-    area: 'com',
+    area: 'log',
     sector: "Logística",
     tipo: 'c',
     nombre: "Costo por m³ vs ideal",
@@ -245,7 +226,7 @@ export const INDICADORES: Indicador[] = [
   },
   {
     id: 'costo-km',
-    area: 'com',
+    area: 'log',
     sector: "Logística",
     tipo: 'c',
     nombre: "Costo por km recorrido vs ideal",
@@ -265,7 +246,7 @@ export const INDICADORES: Indicador[] = [
   },
   {
     id: 'stock-rotacion',
-    area: 'com',
+    area: 'log',
     sector: "Logística",
     tipo: 'd',
     nombre: "Stock valorizado por rotación",
@@ -285,7 +266,7 @@ export const INDICADORES: Indicador[] = [
   },
   {
     id: 'despachos-a-tiempo',
-    area: 'com',
+    area: 'log',
     sector: "Logística",
     tipo: 'd',
     nombre: "Despachos a tiempo",
@@ -302,26 +283,6 @@ export const INDICADORES: Indicador[] = [
     fuenteDato: "Logística > Cumplimiento de entrega (remitos de salida de Odoo)",
     destino: "/logistica/cumplimiento",
     resolver: "despachosATiempo",
-  },
-  {
-    id: "clientes-al-dia",
-    area: "com",
-    sector: "Ventas",
-    tipo: "d",
-    nombre: "Clientes al día",
-    descripcion: "Clientes activos sin deuda vencida ni reclamos abiertos",
-    unidad: "%",
-    decimales: 1,
-    objetivo: 85,
-    direccion: "+",
-    tolerancia: 0.05,
-    acumulado: false,
-    formula: "Clientes activos (compraron en los últimos 90 días) sin deuda vencida ni ticket de soporte abierto / clientes activos × 100. Es una foto de hoy: Odoo no guarda la deuda vencida mes a mes",
-    frecuencia: "Mensual",
-    responsable: "Gerente Comercial",
-    fuenteDato: "Odoo: pedidos confirmados, deuda a cobrar vencida y tickets de soporte abiertos",
-    destino: "/comercial/clientes-activos",
-    resolver: "saludCliente",
   },
   {
     id: "clientes-activos-meta",
@@ -342,26 +303,6 @@ export const INDICADORES: Indicador[] = [
     fuenteDato: "Comercial > Salud de la Cartera: pedidos confirmados de Odoo (objetivo principal de la pestaña)",
     destino: "/comercial/salud-cartera",
     resolver: "clientesActivosMeta",
-  },
-  {
-    id: "reventa-objetivo",
-    area: "com",
-    sector: "Ventas",
-    tipo: "d",
-    nombre: "Reventa vs objetivo",
-    descripcion: "Reventa vendida en $ contra el consensuado del mes",
-    unidad: "%",
-    decimales: 1,
-    objetivo: 100,
-    direccion: "+",
-    tolerancia: 0.15,
-    acumulado: false,
-    formula: "Reventa en $ de los pedidos confirmados (con todos los subrubros) / objetivo consensuado de reventa × 100, prorrateado por días hábiles si el mes está en curso. Alerta desde 85%, como en Gerencia General",
-    frecuencia: "Mensual",
-    responsable: "Gerente Comercial",
-    fuenteDato: "Gerencia General > Ventas: pedidos de Odoo; objetivo de la hoja Facturacion($) del tablero de gestión de Odoo, fila Consensuado Reventa $",
-    destino: "/gerencia-general/ventas",
-    resolver: "reventaObjetivo",
   },
   {
     id: 'scrap',
