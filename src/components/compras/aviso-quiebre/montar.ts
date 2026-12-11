@@ -22,8 +22,9 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const TODOS = ESTADO.alertas.map(f => {
     const v = VIVO ? VIVO[f.sku] || null : null;
     if (!v) return Object.assign({}, f, {foto: f, dyn: false});
-    const r = calcularAviso({hoy: HOY, stock: v.disp, consSem: f.cons_sem, leadDias: f.lead_dias, ventanaDias: (ESTADO.ventanas || {})[f.ori] || 28, ocs: v.ocs});
-    return Object.assign({}, f, {foto: f, dyn: true, nivel: r.nivel || 'ok', quiebre: r.quiebre, repone: r.repone, compra_llega: r.compraLlega, emitir_antes: r.emitirAntes, atrasado: r.atrasadas, proximas: r.proximas});
+    const consOdoo = v.consSem > 0;
+    const r = calcularAviso({hoy: HOY, stock: v.disp, consSem: consOdoo ? v.consSem : f.cons_sem, leadDias: f.lead_dias, ventanaDias: (ESTADO.ventanas || {})[f.ori] || 28, ocs: v.ocs});
+    return Object.assign({}, f, {foto: f, dyn: true, cons_sem: consOdoo ? v.consSem : f.cons_sem, consOdoo, nivel: r.nivel || 'ok', quiebre: r.quiebre, repone: r.repone, compra_llega: r.compraLlega, emitir_antes: r.emitirAntes, atrasado: r.atrasadas, proximas: r.proximas});
   });
   const AL = TODOS.filter(a => a.nivel !== 'ok');
   const FUERA = TODOS.filter(a => a.nivel === 'ok');
@@ -60,8 +61,8 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '<div class="dos">' +
         '<div class="col"><span class="tag foto">Foto semanal</span><b>Plan de producción del ' + fd(V) + ' ' + pd(V).getFullYear() + '</b>' +
           '<span class="edad' + (EDAD > 7 ? ' vieja' : '') + '">' + (EDAD <= 0 ? 'de hoy' : 'de hace ' + EDAD + (EDAD === 1 ? ' día' : ' días')) + '</span>' +
-          '<p>De acá salen solo el <b>consumo semanal</b>, el <b>lead time</b> y el <b>período de aviso</b> de cada insumo. Es el plan de esa semana: <b>no se lee de Odoo</b> y no cambia hasta que Compras suba la versión nueva del plan.</p>' +
-          (EDAD > 7 ? '<p class="aviso-vieja">Esta foto tiene más de una semana: el consumo semanal puede estar desactualizado y con él las fechas de quiebre. Pedí la versión nueva del plan.</p>' : '') + '</div>' +
+          '<p>De acá salen solo el <b>lead time</b> y el <b>período de aviso</b> de cada insumo (y el consumo semanal solo si Odoo no tiene consumo de ese insumo). Es el plan de esa semana: <b>no se lee de Odoo</b> y no cambia hasta que Compras suba la versión nueva del plan.</p>' +
+          (EDAD > 7 ? '<p class="aviso-vieja">Esta foto tiene más de una semana: el lead time y el período de aviso pueden estar desactualizados. Pedí la versión nueva del plan.</p>' : '') + '</div>' +
         '<div class="col"><span class="tag">En vivo</span><b>' + (VIVO ? 'Odoo, leído hoy a las ' + HORA : 'Odoo no respondió') + '</b>' +
           '<p>Lo que se lee de Odoo <b>hoy</b>: stock disponible, entrante, costo y órdenes de compra pendientes. Con eso se <b>recalculan el nivel y la fecha de quiebre</b>. Se refresca solo cada 5 minutos, o ahora con el botón.</p>' +
           '<div class="filters"><button type="button" class="btn" id="avq-sync" title="Vuelve a leer Odoo ahora, sin esperar la actualización automática">Actualizar ahora</button></div></div>' +
@@ -76,7 +77,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '</ol></details>' +
     '</section>' +
     '<section class="how"><h2>Cómo se arma este aviso</h2><ul>' +
-      '<li>Fecha de quiebre = día en que el stock disponible llega a cero, descontando el consumo diario (consumo semanal de la foto / 7) y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Se recalcula en vivo</b> con el stock y las órdenes de hoy; el consumo semanal viene de la foto.</li>' +
+      '<li>Fecha de quiebre = día en que el stock disponible llega a cero, descontando el consumo diario (consumo semanal / 7) y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Se recalcula en vivo</b> con el stock y las órdenes de hoy; el consumo semanal es el promedio de los últimos 180 días de consumo real en órdenes de fabricación de Odoo (si un insumo no tiene consumo en Odoo, se usa el de la foto).</li>' +
       '<li>Rojo: aun si llegaran hoy las entregas atrasadas, el stock se termina antes de que pueda llegar una compra nueva (lead time del origen). Se recalcula en vivo.</li>' +
       '<li>Naranja: hay órdenes atrasadas y, sin ellas, faltaría dentro del período de aviso; se evita solo si el proveedor entrega. La fecha mostrada es la del quiebre si no entrega.</li>' +
       '<li>Amarillo: faltaría dentro del período de aviso, pero una compra emitida antes de la fecha indicada llega a tiempo.</li>' +
@@ -176,11 +177,11 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     let sen = '';
     if (a.dyn && a.foto.nivel !== a.nivel) sen += '<div class="sig"><span class="tag">calculado en vivo</span> <b>El nivel cambió desde la foto</b>: era <b>' + LBL[a.foto.nivel] + '</b> y con el stock y las órdenes de hoy es <b>' + LBL[a.nivel] + '</b>.</div>';
     if (repuesto(a)) sen += '<div class="sig ok"><span class="tag">calculado en vivo</span> <b>Stock repuesto desde la foto</b>: de ' + nf(a.disp) + ' a ' + nf(v.disp) + ' u. El nivel de arriba sigue siendo el del plan de la foto.</div>';
-    if (senal(a)) sen += '<div class="sig mal"><span class="tag">calculado en vivo</span> <b>Cobertura de ' + nf(cobDias(a, v)) + ' días, menor al lead time de ' + a.lead_dias + ' días</b> (stock de hoy / consumo semanal de la foto). Señal adicional: no cambia el nivel.</div>';
+    if (senal(a)) sen += '<div class="sig mal"><span class="tag">calculado en vivo</span> <b>Cobertura de ' + nf(cobDias(a, v)) + ' días, menor al lead time de ' + a.lead_dias + ' días</b> (stock de hoy / consumo semanal). Señal adicional: no cambia el nivel.</div>';
     return '<div class="vv"><span class="tag">en vivo</span> ' + partes.join(' ') + '</div>' + sen;
   }
   function nums(a, v){
-    const cons = ' · consumo ' + nf(a.cons_sem) + '/sem <span class="foto">(foto)</span>';
+    const cons = ' · consumo ' + nf(a.cons_sem) + '/sem <span class="foto">(' + (a.consOdoo ? 'Odoo, 180 días' : 'foto') + ')</span>' + (v && v.sinPlanificar > 0 ? ' · sin planificar ' + nf(v.sinPlanificar) : '');
     if (!v) return '<div class="nums">stock ' + nf(a.disp) + ' <span class="foto">(foto)</span>' + cons + '</div>';
     const cambio = Math.abs(v.disp - a.disp) > 0.05;
     const c = cobDias(a, v);

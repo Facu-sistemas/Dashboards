@@ -1,7 +1,8 @@
 // Capa en vivo del "Aviso de quiebre de insumos": para cada insumo de la foto semanal que se cruza con Odoo (por nombre o por
 // equivalencia confirmada), trae stock disponible, entrante/saliente/pronosticado, costo y las órdenes de compra todavía pendientes.
-// El nivel y la fecha de quiebre NO se recalculan acá: salen del plan de producción de la foto. Solo lectura (search_read).
-import { searchReadAll } from './client';
+// El nivel y la fecha de quiebre se recalculan en el navegador con esto (aviso-quiebre-calc.ts); de la foto solo salen lead time y período de aviso.
+// El consumo semanal sale de Odoo (promedio de 180 días); la foto queda de respaldo. Solo lectura (search_read / read_group).
+import { readGroup, searchReadAll } from './client';
 import { getBaseInsumos, type InsumoBase } from './base-insumos';
 import { withTtlCache } from '@/lib/cache';
 
@@ -24,6 +25,10 @@ export interface InsumoVivo {
   pronosticada: number;
   costo: number;
   ocs: OcViva[];
+  /** Consumo real por semana: promedio de los últimos 180 días en órdenes de fabricación (unidad del producto). 0 = sin consumo. */
+  consSem: number;
+  /** Consumo de órdenes de fabricación sin planificar (fecha 2100) todavía pendiente, en la unidad del producto. */
+  sinPlanificar: number;
 }
 
 export interface Candidato {
@@ -114,6 +119,38 @@ export async function ocsPendientes(ids: number[]): Promise<Map<number, OcViva[]
   });
 }
 
+const DIAS_CONSUMO = 180;
+const ESTADOS_ABIERTOS = ['confirmed', 'assigned', 'partially_available', 'waiting'];
+
+/** Consumo en órdenes de fabricación por producto: histórico (hechos de los últimos 180 días) y pendiente sin planificar (fecha 2100). */
+async function consumos(ids: number[]): Promise<{ hist: Map<number, number>; sinPlan: Map<number, number> }> {
+  return withTtlCache('aviso-quiebre-consumos:' + ids.slice().sort((a, b) => a - b).join(','), 30 * 60 * 1000, async () => {
+    const desde = new Date(Date.now() - DIAS_CONSUMO * 864e5).toISOString().slice(0, 10);
+    const grupo = async (dominio: unknown[]) => {
+      const m = new Map<number, number>();
+      for (let i = 0; i < ids.length; i += 300) {
+        const r = await readGroup({
+          model: 'stock.move',
+          domain: [['product_id', 'in', ids.slice(i, i + 300)], ['raw_material_production_id', '!=', false], ...dominio] as never,
+          fields: ['product_qty:sum'],
+          groupBy: ['product_id'],
+          lazy: false,
+        });
+        for (const g of r) {
+          const pid = (g.product_id as [number, string] | false) ? (g.product_id as [number, string])[0] : 0;
+          if (pid) m.set(pid, Number(g.product_qty ?? 0));
+        }
+      }
+      return m;
+    };
+    const [hist, sinPlan] = await Promise.all([
+      grupo([['state', '=', 'done'], ['date', '>=', desde]]),
+      grupo([['state', 'in', ESTADOS_ABIERTOS], ['date', '>=', '2099-01-01']]),
+    ]);
+    return { hist, sinPlan };
+  });
+}
+
 export async function getAvisoQuiebreVivo(
   entradas: EntradaAviso[],
   op: { equivalencias?: Map<string, number>; equivalenciasDisponibles?: boolean; paraEditar?: boolean } = {}
@@ -139,13 +176,18 @@ export async function getAvisoQuiebreVivo(
     else pendientesSku.push(e);
   }
 
-  const ocs = await ocsPendientes([...new Set([...cruce.values()].map((c) => c.i.productId))]);
+  const idsCruzados = [...new Set([...cruce.values()].map((c) => c.i.productId))];
+  const ocs = await ocsPendientes(idsCruzados);
+  // Si la lectura de consumos falla, el aviso sigue con el consumo de la foto.
+  const cons = await consumos(idsCruzados).catch(() => null);
   const porSku: Record<string, InsumoVivo> = {};
   for (const [sku, { i, como }] of cruce) {
     porSku[sku] = {
       productId: i.productId, nombre: i.nombre, como,
       disp: r2(i.disponible), entrante: r2(i.entrante), saliente: r2(i.saliente), pronosticada: r2(i.pronosticada), costo: i.costo,
       ocs: ocs.get(i.productId) ?? [],
+      consSem: cons ? r2(((cons.hist.get(i.productId) ?? 0) / DIAS_CONSUMO) * 7) : 0,
+      sinPlanificar: cons ? r2(cons.sinPlan.get(i.productId) ?? 0) : 0,
     };
   }
   const vals = [...cruce.values()];

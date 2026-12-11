@@ -60,7 +60,7 @@ function diasHastaQuiebre(stock: number, c: number, llegadas: [number, number][]
   }
   if (c <= 0) return { dias: Infinity, repone: null };
   for (let i = 0; i < ev.length; i++) {
-    const [d, u] = ev[i];
+    const [d, u] = ev[i]!;
     if (cur - c * (d - tt) <= 0) return { dias: tt + cur / c, repone: d };
     cur -= c * (d - tt);
     tt = d;
