@@ -19,6 +19,7 @@ import { presupuestoRrhh } from './presupuestoRrhh';
 import { saludCartera } from './saludCartera';
 import { clientesActivosMeta } from './clientesActivosMeta';
 import { reventaObjetivo } from './reventaObjetivo';
+import { cargaM3 } from './cargaM3';
 import { auditoria5s } from './auditoria5s';
 import { productividadMo } from './productividadMo';
 
@@ -43,6 +44,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   avanceSgc,
   facturacionObjetivo,
   despachosATiempo,
+  cargaM3,
   reventaObjetivo,
   clientesActivosMeta,
   saludCartera,
