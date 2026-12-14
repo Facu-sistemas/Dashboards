@@ -162,9 +162,6 @@ export const AREAS: AreaConfig[] = [
     tabs: [
       { slug: 'credito-cheques', name: 'Crédito y Cheques' },
       { slug: 'distribucion-cheques', name: 'Distribución de Cheques' },
-      { slug: 'facturacion-productos-test', name: 'Facturación productos (test)' },
-      { slug: 'costos-test', name: 'Costos (test)' },
-      { slug: 'costos-productos-test', name: 'Costos productos (test)' },
     ],
   },
   {
@@ -241,7 +238,7 @@ export const AREAS: AreaConfig[] = [
   {
     slug: 'planta',
     name: 'Planta',
-    description: 'Carpintería, embalaje, calidad CNC, ajustes de inventario y productividad',
+    description: 'Carpintería, embalaje, calidad CNC y ajustes de inventario',
     accent: 'teal',
     icon: ICONS.factory,
     tabs: [
@@ -249,7 +246,6 @@ export const AREAS: AreaConfig[] = [
       { slug: 'embalaje', name: 'Embalaje' },
       { slug: 'calidad-cnc', name: 'Calidad (CNC)' },
       { slug: 'ajustes-inventario', name: 'Ajustes de inventario' },
-      { slug: 'productividad', name: 'Productividad (test)' },
     ],
   },
   {
@@ -268,6 +264,10 @@ export const AREAS: AreaConfig[] = [
       { slug: 'encuesta-ia', name: 'Encuesta IA' },
       { slug: 'uso-base-datos', name: 'Uso de la base de datos' },
       { slug: 'mapa-destinos', name: 'Mapa de destinos' },
+      { slug: 'facturacion-productos-test', name: 'Facturación productos' },
+      { slug: 'costos-test', name: 'Costos' },
+      { slug: 'costos-productos-test', name: 'Costos productos' },
+      { slug: 'productividad', name: 'Productividad' },
     ],
   },
   {
