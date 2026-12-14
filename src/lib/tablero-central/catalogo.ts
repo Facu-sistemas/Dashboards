@@ -237,7 +237,7 @@ export const INDICADORES: Indicador[] = [
     direccion: '-',
     tolerancia: 0,
     acumulado: false,
-    formula: "Valor a costo del stock de producto final (colchones, bases y sillones) con 90 días o más de cobertura, o sin ventas en los últimos 90 días. Cobertura = stock / consumo diario (unidades despachadas a clientes menos devoluciones en los 90 días previos al corte / 90). El costo de tenerlo parado se estima con la tasa financiera anual de la planilla de rentabilidad (29%) / 12 por mes. El ranking de productos de mayor a menor rotación está en el detalle",
+    formula: "Valor a costo del stock de producto final (colchones, bases, sillones y reventa) con 90 días o más de cobertura, o sin ventas en los últimos 90 días. Cobertura = stock / consumo diario (unidades despachadas a clientes menos devoluciones en los 90 días previos al corte / 90). El costo de tenerlo parado se estima con la tasa financiera anual de la planilla de rentabilidad (29%) / 12 por mes. El ranking de productos de mayor a menor rotación está en el detalle",
     frecuencia: "Mensual",
     responsable: "Jefe de Logística",
     fuenteDato: "Logística > Rotación de stock (capas de valoración y despachos de Odoo)",

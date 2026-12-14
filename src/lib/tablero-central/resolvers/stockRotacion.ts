@@ -3,7 +3,7 @@ import { fmtNum, fmtPesos } from './calculos-comercial';
 import type { Resolver } from './tipos';
 
 /**
- * Stock con 90+ días de rotación ($M): valor a costo del producto final (colchones, bases y sillones) cuya cobertura es de 90 días o
+ * Stock con 90+ días de rotación ($M): valor a costo del producto final (colchones, bases, sillones y reventa) cuya cobertura es de 90 días o
  * más —o que no se vendió en los últimos 90 días—, al fin del mes (al día de hoy en el mes en curso). Es el capital inmovilizado; lo
  * que cuesta tenerlo parado (tasa financiera anual de la planilla de rentabilidad ÷ 12) va en el detalle. El ranking de productos
  * está en Logística > Rotación de stock.

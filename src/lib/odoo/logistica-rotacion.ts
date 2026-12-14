@@ -7,7 +7,7 @@ import { COLCHONES_CATEG_IDS, LIVING_CATEG_IDS, getArgentinaTodayIso } from './o
 /**
  * Rotación del stock de producto final (Logística > Rotación de stock y LOG-04 del Tablero central). Solo lectura.
  *
- * Para cada producto final (colchones, bases y sillones):
+ * Para cada producto final (colchones, bases, sillones y reventa):
  *  - Stock y valor a costo al corte = suma de las capas de valoración (stock.valuation.layer) hasta esa fecha, igual que Ajustes de inventario.
  *  - Consumo diario = unidades despachadas a clientes en los 90 días anteriores al corte, menos las devoluciones, ÷ 90 (como la
  *    medida "Consumo diario promedio" del Power BI de logística).
@@ -16,7 +16,9 @@ import { COLCHONES_CATEG_IDS, LIVING_CATEG_IDS, getArgentinaTodayIso } from './o
  * parado = su valor a costo × tasa financiera anual (29 %, la de la planilla de rentabilidad) ÷ 12 por mes.
  */
 
-const PF_CATEG_IDS = [...COLCHONES_CATEG_IDS, ...LIVING_CATEG_IDS];
+/** Categoría "Reventa" de Odoo (la misma que usa Gerencia); se incluye con sus subcategorías. */
+const REVENTA_CATEG_ID = 11;
+const PF_CATEG_IDS = [...COLCHONES_CATEG_IDS, ...LIVING_CATEG_IDS, REVENTA_CATEG_ID];
 const CUSTOMERS = 'Partners/Customers';
 const VENTANA_DIAS = 90;
 /** Desde cuántos días de cobertura un producto cuenta como de rotación lenta. */
@@ -73,7 +75,7 @@ interface GrupoProducto extends Record<string, unknown> {
 }
 
 export function getRotacionMes(mes: string): Promise<RotacionMes> {
-  return withTtlCache(`logistica:rotacion3:${mes}`, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => compute(mes));
+  return withTtlCache(`logistica:rotacion4:${mes}`, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => compute(mes));
 }
 
 async function compute(mes: string): Promise<RotacionMes> {

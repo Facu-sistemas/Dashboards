@@ -159,7 +159,7 @@ function Inner() {
               color={d.valorLento > 0 ? 'rgb(var(--status-red))' : undefined}
               exacto={pesosExactos(d.valorLento)}
               sub={`${d.productosLentos} productos · corte ${d.corte.split('-').reverse().join('/')}`}
-              hint={`DE DÓNDE SALE: valor a costo del stock de producto final (colchones, bases y sillones) que rota a ${DIAS_LENTA} días o más, o no se vendió en 90 días.\n• Stock y valor: suma de las capas de valoración (Odoo > Inventario > Valoración, stock.valuation.layer) hasta el corte.\n• Consumo diario: unidades de los remitos hechos hacia Partners/Customers menos las devoluciones, en los 90 días previos al corte, ÷ 90.\n• Cobertura = stock ÷ consumo diario.\nEs el valor de LOG-04 en el Tablero central.`}
+              hint={`DE DÓNDE SALE: valor a costo del stock de producto final (colchones, bases, sillones y reventa) que rota a ${DIAS_LENTA} días o más, o no se vendió en 90 días.\n• Stock y valor: suma de las capas de valoración (Odoo > Inventario > Valoración, stock.valuation.layer) hasta el corte.\n• Consumo diario: unidades de los remitos hechos hacia Partners/Customers menos las devoluciones, en los 90 días previos al corte, ÷ 90.\n• Cobertura = stock ÷ consumo diario.\nEs el valor de LOG-04 en el Tablero central.`}
             >
               {pesosM(d.valorLento)}
             </Kpi>
