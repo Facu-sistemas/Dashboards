@@ -319,8 +319,8 @@ function Esqueleto() {
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-3">
+        {AREAS_TABLERO.map((a) => (
+          <div key={a.id} className="flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-3">
             <div className="h-[58px] w-[58px] rounded-full border-[7px] border-slate-800" />
             <div className="space-y-2">
               {bloque('h-5 w-28')}
@@ -604,21 +604,30 @@ function Contenido() {
                 </option>
               ))}
             </select>
-            <span role="group" aria-label="Tipo de período" className="ml-1 inline-flex overflow-hidden rounded border border-slate-700">
-              {([['mes', 'Mes'], ['trimestre', 'Trimestre'], ['acumulado', 'Acumulado']] as const).map(([k, t]) => (
+          </div>
+          <span role="group" aria-label="Tipo de período" className="inline-flex overflow-hidden rounded border border-slate-700">
+            {(['mes', 1, 2, 3, 4, 'acumulado'] as const).map((k) => {
+              const trim = typeof k === 'number';
+              const activo = trim ? periodo === 'trimestre' && Math.ceil(mesSel / 3) === k : periodo === k;
+              return (
                 <button
                   key={k}
                   type="button"
-                  aria-pressed={periodo === k}
-                  onClick={() => setPeriodo(k)}
-                  title={k === 'mes' ? 'Solo el mes elegido' : k === 'trimestre' ? 'Del primer mes del trimestre hasta el mes elegido' : 'De enero hasta el mes elegido'}
-                  className={`px-2.5 py-1 text-xs font-bold ${periodo === k ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 hover:text-slate-100'}`}
+                  aria-pressed={activo}
+                  // Trimestre que todavía no empezó: no hay nada para mostrar.
+                  disabled={trim && anioSel * 12 + k * 3 - 2 > anioActual * 12 + mesActualNum}
+                  onClick={() => {
+                    setPeriodo(trim ? 'trimestre' : k);
+                    if (trim) elegirPeriodo(anioSel, k * 3);
+                  }}
+                  title={trim ? `Trimestre ${k} de ${anioSel} (hasta el último mes disponible)` : k === 'mes' ? 'Solo el mes elegido' : 'De enero hasta el mes elegido'}
+                  className={`px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${activo ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`}
                 >
-                  {t}
+                  {trim ? `Q${k}` : k === 'mes' ? 'Mes' : 'Acumulado'}
                 </button>
-              ))}
-            </span>
-          </div>
+              );
+            })}
+          </span>
         </div>
 
         <div className="flex min-w-0 flex-col items-center gap-1">
