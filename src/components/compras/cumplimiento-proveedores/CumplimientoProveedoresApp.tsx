@@ -1,4 +1,5 @@
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { leerPeriodoDeUrl } from '@/lib/mes-desde-url';
 import { useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
@@ -280,6 +281,15 @@ const PRESETS = [
 function CumplimientoInner() {
   const [desde, setDesde] = useState(() => desdeMeses(6));
   const [hasta, setHasta] = useState(hoyLocal);
+  // Al entrar desde el Tablero central (?mes=YYYY-MM) el rango queda en el mes, trimestre o año que se estaba mirando.
+  useEffect(() => {
+    const p = leerPeriodoDeUrl();
+    if (!p) return;
+    const desdeMes = p.tipo === 'mes' ? p.mesIdx : p.tipo === 'trimestre' ? p.mesIdx - (p.mesIdx % 3) : 0;
+    setDesde(new Date(Date.UTC(p.anio, desdeMes, 1)).toISOString().slice(0, 10));
+    const fin = new Date(Date.UTC(p.anio, p.mesIdx + 1, 0)).toISOString().slice(0, 10);
+    setHasta(fin < hoyLocal() ? fin : hoyLocal());
+  }, []);
   const [tol, setTol] = useState(0);
   // Se guarda lo que se escribe como texto: con un número, al tipear "100" sobre un 0 quedaba "0100".
   const [tolCantTxt, setTolCantTxt] = useState('');
