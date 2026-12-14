@@ -12,6 +12,8 @@ import { PctSem } from './s5-ui';
 
 const S_3S: NumS[] = [1, 2, 3];
 const S_4S: NumS[] = [1, 2, 3, 4];
+/** Áreas de la Línea 4S que además tienen su propia card arriba. */
+const AREAS_4S_EN_CARDS = ['Almacén', 'Depósito producto terminado'];
 
 function Delta({ actual, previo }: { actual: number | null | undefined; previo: number | null | undefined }) {
   if (actual == null || previo == null) return <span className="text-slate-600">—</span>;
@@ -325,20 +327,14 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
         <span className="ml-auto text-xs text-slate-500">Por área vale su última auditoría hasta el mes elegido</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      {/* Una fila por línea: arriba la 3S y sus destacados, abajo la 4S y sus áreas principales. */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi
           label="Línea 3S"
           value={fmtPct(d3.prom)}
           sem={semaforo(d3.prom)}
           hint={`Promedio simple del último resultado de cada área hasta el mes, sin las de la Línea 4S (${AREAS_4S.join(', ')}). Se evalúa en 1S, 2S y 3S.`}
           sub={previo ? <>vs {nombreMes(previo)}: <Delta actual={d3.prom} previo={prev3} /></> : `${d3.nuevas} de ${d3.delMes.length} áreas auditadas este mes`}
-        />
-        <Kpi
-          label="Línea 4S"
-          value={fmtPct(d4.prom)}
-          sem={semaforo(d4.prom)}
-          hint={`Promedio simple del % de ${AREAS_4S.join(', ')}. Estas áreas se evalúan en 1S, 2S, 3S y además 4S (Estandarización), y no cuentan en la Línea 3S.`}
-          sub={previo && prev4 !== null ? <>vs {nombreMes(previo)}: <Delta actual={d4.prom} previo={prev4} /></> : `${d4.nuevas} de ${d4.delMes.length} áreas auditadas este mes`}
         />
         <Kpi
           label="Áreas en rojo"
@@ -349,6 +345,29 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
         />
         <Kpi label="Mejor área" value={fmtPct(d3.mejor?.p!.pct ?? null)} sem={semaforo(d3.mejor?.p!.pct ?? null)} hint="El área de la Línea 3S con mayor % del mes." sub={d3.mejor?.f.area} />
         <Kpi label="Peor área" value={fmtPct(d3.peor?.p!.pct ?? null)} sem={semaforo(d3.peor?.p!.pct ?? null)} hint="El área de la Línea 3S con menor % del mes: la primera para atacar." sub={d3.peor?.f.area} />
+      </div>
+      <div className="-mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi
+          label="Línea 4S"
+          value={fmtPct(d4.prom)}
+          sem={semaforo(d4.prom)}
+          hint={`Promedio simple del % de ${AREAS_4S.join(', ')}. Estas áreas se evalúan en 1S, 2S, 3S y además 4S (Estandarización), y no cuentan en la Línea 3S.`}
+          sub={previo && prev4 !== null ? <>vs {nombreMes(previo)}: <Delta actual={d4.prom} previo={prev4} /></> : `${d4.nuevas} de ${d4.delMes.length} áreas auditadas este mes`}
+        />
+        {AREAS_4S_EN_CARDS.map((area) => {
+          const p = d4.delMes.find((x) => x.f.area === area);
+          const antes = previo ? p?.f.meses[previo]?.pct : undefined;
+          return (
+            <Kpi
+              key={area}
+              label={area}
+              value={fmtPct(p?.p!.pct ?? null)}
+              sem={semaforo(p?.p!.pct ?? null)}
+              hint={`% de la última auditoría de ${area} hasta el mes elegido (1S a 4S). Es una de las áreas que arman la Línea 4S.`}
+              sub={!p ? 'sin auditorías' : p.p!.desde !== mes ? `dato de ${nombreMes(p.p!.desde)}` : antes != null ? <>vs {nombreMes(previo!)}: <Delta actual={p.p!.pct} previo={antes} /></> : 'auditada este mes'}
+            />
+          );
+        })}
       </div>
 
       <h3 className="-mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Línea 3S</h3>
