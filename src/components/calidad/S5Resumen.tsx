@@ -13,7 +13,7 @@ import { PctSem } from './s5-ui';
 const S_3S: NumS[] = [1, 2, 3];
 const S_4S: NumS[] = [1, 2, 3, 4];
 /** Áreas de la Línea 4S que además tienen su propia card arriba. */
-const AREAS_4S_EN_CARDS = [{ area: 'Almacén', titulo: 'Almacén' }, { area: 'Depósito producto terminado', titulo: 'Depo terminado' }];
+const AREAS_4S_EN_CARDS = [{ area: 'Almacén', titulo: 'Almacén' }, { area: 'Depósito producto terminado', titulo: 'Depósito PT' }];
 
 function Delta({ actual, previo }: { actual: number | null | undefined; previo: number | null | undefined }) {
   if (actual == null || previo == null) return <span className="text-slate-600">—</span>;
