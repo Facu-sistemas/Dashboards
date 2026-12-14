@@ -9,6 +9,7 @@ import { planConsensuado } from './planConsensuado';
 import { difInventarioMp } from './difInventarioMp';
 import { ausentismo } from './ausentismo';
 import { califProveedores } from './califProveedores';
+import { comprasUrgentes } from './comprasUrgentes';
 import { presupuestoCompras } from './presupuestoCompras';
 import { rotacionPersonal } from './rotacionPersonal';
 import { desvioEntrega } from './desvioEntrega';
@@ -41,6 +42,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   difInventarioMp,
   ausentismo,
   califProveedores,
+  comprasUrgentes,
   presupuestoCompras,
   rotacionPersonal,
   presupuestoRrhh,

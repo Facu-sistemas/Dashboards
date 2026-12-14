@@ -39,3 +39,13 @@ export function indicePorProveedor(lineas: LineaCumplimiento[]): ProveedorIndice
 export function indiceGeneral(provs: ProveedorIndice[]): number | null {
   return provs.length ? provs.reduce((s, p) => s + p.indice, 0) / provs.length : null;
 }
+
+/** Cortes del semáforo por proveedor (índice en %): rojo menos de 70, amarillo de 70 a menos de 80, verde de 80 para arriba. */
+export const PROV_VERDE_DESDE = 80;
+export const PROV_AMARILLO_DESDE = 70;
+
+export function contarPorSemaforo(provs: ProveedorIndice[]): { rojo: number; amarillo: number; verde: number } {
+  const c = { rojo: 0, amarillo: 0, verde: 0 };
+  for (const p of provs) c[p.indice >= PROV_VERDE_DESDE ? 'verde' : p.indice >= PROV_AMARILLO_DESDE ? 'amarillo' : 'rojo']++;
+  return c;
+}

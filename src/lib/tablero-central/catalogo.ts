@@ -16,7 +16,7 @@ export interface Indicador {
   tipo: TipoIndicador;
   nombre: string;
   descripcion: string;
-  unidad: '%' | '$M' | '$' | 'kg' | 'días' | 'pts';
+  unidad: '%' | '$M' | '$' | 'kg' | 'días' | 'pts' | 'OC';
   decimales: number;
   objetivo: number;
   /** '+' = más es mejor, '-' = menos es mejor. */
@@ -683,6 +683,26 @@ export const INDICADORES: Indicador[] = [
     fuenteDato: "ERP: stock valorizado, consumos y parámetros de stock",
     destino: "/compras/aviso-quiebre",
     resolver: null,
+  },
+  {
+    id: 'compras-urgentes',
+    area: 'adm',
+    sector: "Compras",
+    tipo: 'c',
+    nombre: "Compras urgentes",
+    descripcion: "Órdenes de compra urgentes o imprevistas y su importe",
+    unidad: 'OC',
+    decimales: 0,
+    objetivo: 0,
+    direccion: '-',
+    tolerancia: 0,
+    acumulado: false,
+    formula: "Cantidad de órdenes de compra del mes con Urgencia = Sí (sin canceladas); debajo, su importe total con impuestos por moneda",
+    frecuencia: "Mensual",
+    responsable: "Responsable de Compras",
+    fuenteDato: "Compras > Compras urgentes (órdenes de compra de Odoo)",
+    destino: "/compras/compras-urgentes",
+    resolver: "comprasUrgentes",
   },
   {
     id: 'facturacion-objetivo',

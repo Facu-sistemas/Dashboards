@@ -6,7 +6,7 @@ export interface ResultadoIndicador {
   /** Objetivo del mes cuando sale de Odoo o de la web (pisa el fijo del catálogo). */
   objetivo?: number;
   /** Segunda cifra opcional para mostrar debajo del valor en la tarjeta (solo se ve en el período Mes). */
-  secundario?: { etiqueta: string; texto: string; ayuda?: string };
+  secundario?: { etiqueta: string; texto: string; ayuda?: string; semaforos?: { rojo: number; amarillo: number; verde: number } };
 }
 
 export interface ContextoResolver {

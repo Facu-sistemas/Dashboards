@@ -1,6 +1,6 @@
 import type { Resolver } from './tipos';
 import { getCumplimientoProveedores } from '@/lib/odoo/cumplimiento-proveedores';
-import { indiceGeneral, indicePorProveedor } from './califProveedoresCalc';
+import { contarPorSemaforo, indiceGeneral, indicePorProveedor } from './califProveedoresCalc';
 import { addDaysIso, monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 
@@ -18,13 +18,20 @@ export const califProveedores: Resolver = async ({ mes }) => {
   if (data.lineas.length === 0) return { valor: null, detalle: 'Sin líneas de OC con fecha prometida vencida en el mes.' };
   const provs = indicePorProveedor(data.lineas);
   const valor = indiceGeneral(provs);
+  const bandas = contarPorSemaforo(provs);
   const n = data.lineas.length;
   const pl = (provs.reduce((s, p) => s + p.pctPlazo * p.lineas, 0) / n).toFixed(1);
   const ca = (provs.reduce((s, p) => s + p.pctCantidad * p.lineas, 0) / n).toFixed(1);
   return {
     valor,
+    secundario: {
+      etiqueta: 'Proveedores',
+      texto: `${bandas.rojo} / ${bandas.amarillo} / ${bandas.verde}`,
+      semaforos: bandas,
+      ayuda: 'Cantidad de proveedores según su índice del mes: rojo menos de 70%, amarillo de 70% a 79%, verde 80% o más.',
+    },
     detalle:
-      `${provs.length} proveedores, ${n} líneas de OC: ${pl}% a tiempo y ${ca}% de la cantidad. Índice parcial: solo plazo (25) y cantidad (15) ` +
+      `${provs.length} proveedores (${bandas.rojo} en rojo, menos de 70%; ${bandas.amarillo} en amarillo, 70 a 79%; ${bandas.verde} en verde, 80% o más), ${n} líneas de OC: ${pl}% a tiempo y ${ca}% de la cantidad. Índice parcial: solo plazo (25) y cantidad (15) ` +
       `reescalados sobre 40; faltan calidad, precio y servicio.`,
   };
 };

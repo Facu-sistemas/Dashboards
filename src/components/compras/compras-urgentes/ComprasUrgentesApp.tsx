@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { leerPeriodoDeUrl } from '@/lib/mes-desde-url';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -31,6 +32,14 @@ function Contenido() {
   const [desde, setDesde] = useState(hace(2));
   const [hasta, setHasta] = useState(hoyIso());
   const [busqueda, setBusqueda] = useState('');
+  // Al entrar desde el Tablero central (?mes=YYYY-MM) el rango queda en el mes, trimestre o año que se estaba mirando.
+  useEffect(() => {
+    const p = leerPeriodoDeUrl();
+    if (!p) return;
+    const desdeMes = p.tipo === 'mes' ? p.mesIdx : p.tipo === 'trimestre' ? p.mesIdx - (p.mesIdx % 3) : 0;
+    setDesde(new Date(Date.UTC(p.anio, desdeMes, 1)).toISOString().slice(0, 10));
+    setHasta(new Date(Date.UTC(p.anio, p.mesIdx + 1, 0)).toISOString().slice(0, 10));
+  }, []);
   const ok = /^\d{4}-\d{2}-\d{2}$/.test(desde) && /^\d{4}-\d{2}-\d{2}$/.test(hasta) && desde <= hasta;
   const q = useApiQuery<ComprasUrgentesData>(['compras-urgentes', desde, hasta], `/api/compras-urgentes?desde=${desde}&hasta=${hasta}`, { enabled: ok });
 

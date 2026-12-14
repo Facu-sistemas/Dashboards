@@ -28,7 +28,7 @@ interface ValorIndicador {
   valor: number | null;
   detalle?: string;
   objetivo?: number;
-  secundario?: { etiqueta: string; texto: string; ayuda?: string };
+  secundario?: { etiqueta: string; texto: string; ayuda?: string; semaforos?: { rojo: number; amarillo: number; verde: number } };
   calculadoEn?: string;
 }
 /** La línea de 12 meses son casi todos meses cerrados: si se calculó hace menos de esto, se reutiliza la guardada (el último punto se pisa con el número recién calculado). */
@@ -191,7 +191,7 @@ interface Fila {
   objetivo: number;
   detalle?: string;
   /** Segunda cifra bajo el valor (solo período Mes). */
-  secundario?: { etiqueta: string; texto: string; ayuda?: string };
+  secundario?: { etiqueta: string; texto: string; ayuda?: string; semaforos?: { rojo: number; amarillo: number; verde: number } };
   /** Sin nada guardado y calculando: se muestra el esqueleto. */
   cargando: boolean;
   /** Se muestra lo guardado mientras se recalcula por detrás. */
@@ -249,11 +249,22 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
             </div>
             {/* Renglón reservado aunque el indicador no tenga dato secundario, para que todas las cards queden alineadas. */}
             <div className="mt-1 h-4 whitespace-nowrap text-xs font-semibold text-slate-400" title={f.secundario?.ayuda}>
-              {f.secundario && valor != null && (
+              {f.secundario && valor != null && (f.secundario.semaforos ? (
+                // Cantidad por color, con su rango en chico.
+                <span className="flex items-center gap-2 text-base leading-4 tabular-nums">
+                  {([['rojo', '<70%'], ['amarillo', '70-79%'], ['verde', '80%+']] as const).map(([k, rango]) => (
+                    <span key={k} className="flex items-center gap-1">
+                      <i className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: COL[k] }} />
+                      <b className="font-extrabold text-slate-100">{f.secundario!.semaforos![k]}</b>
+                      <span className="text-[9px] font-medium text-slate-500">{rango}</span>
+                    </span>
+                  ))}
+                </span>
+              ) : (
                 <>
                   {f.secundario.etiqueta} <span className="font-bold tabular-nums text-slate-200">{f.secundario.texto}</span>
                 </>
-              )}
+              ))}
             </div>
             <div
               className="mt-1 flex h-3.5 items-center gap-1 whitespace-nowrap text-[10px] text-slate-600"
