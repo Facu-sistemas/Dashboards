@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useMesDeUrl } from '@/lib/mes-desde-url';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
@@ -149,6 +149,45 @@ function GraficosLinea({
   );
 }
 
+/** Un renglón por sector del Exterior (se despliega debajo de su fila), para ver de dónde sale el promedio. */
+function FilasSectores({ fila, meses, mes, sList }: { fila: Seguimiento['filas'][number]; meses: string[]; mes: string; sList: NumS[] }) {
+  const de = (m: string, sector: string) => fila.meses[m]?.auditorias.find((a) => a.area === sector);
+  const sectores = [...new Set(meses.flatMap((m) => fila.meses[m]?.auditorias.map((a) => a.area) ?? []))].sort((a, b) => a.localeCompare(b, 'es'));
+  return (
+    <>
+      {sectores.map((sector) => {
+        const sel = de(mes, sector);
+        const r = sel ? calcAuditoria(sel) : null;
+        return (
+          <tr key={sector} className="border-b border-slate-800/60 bg-slate-800/30 text-xs">
+            <td className="py-1.5 pl-6 pr-3 text-slate-300">
+              ↳ {sector}
+              {sel && <span className="ml-2 text-slate-500" title="Fecha y auditor de la auditoría que se usa en el mes seleccionado">{fmtFecha(sel.fecha)}{sel.auditor && ` · ${sel.auditor}`}</span>}
+            </td>
+            {meses.map((m) => {
+              const a = de(m, sector);
+              if (!a) return <td key={m} className="px-2 text-right text-slate-700">—</td>;
+              const propia = a.fecha.startsWith(m);
+              const pct = calcAuditoria(a).pct;
+              return (
+                <td key={m} className="px-2 text-right" title={`Auditoría del ${fmtFecha(a.fecha)}${propia ? '' : ' (sin una nueva en este mes)'}`}>
+                  {propia ? <PctSem pct={pct} /> : <span className="tabular-nums text-slate-500">{fmtPct(pct)}</span>}
+                </td>
+              );
+            })}
+            <td />
+            {sList.map((s) => (
+              <td key={s} className={`px-2 text-right tabular-nums ${r && r.porS[s] !== null ? SEM_TEXT[semaforo(r.porS[s])] : 'text-slate-700'}`}>
+                {r ? fmtPct(r.porS[s]) : '—'}
+              </td>
+            ))}
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
 /** Tabla "Seguimiento por áreas" de UNA línea (la 4S suma la columna 4S). */
 function TablaLinea({
   titulo, seg, mes, previo, sList, areaSel, setAreaSel,
@@ -163,6 +202,7 @@ function TablaLinea({
 }) {
   const { prom, promS } = datosLinea(seg, mes);
   const { meses, filas, promedios } = seg;
+  const [verSectores, setVerSectores] = useState(false);
   return (
     <Section
       title={`Seguimiento por áreas · ${titulo}`}
@@ -187,8 +227,14 @@ function TablaLinea({
               const p = f.meses[mes];
               const peorS = p ? sList.reduce((m, s) => ((p.porS[s] ?? 101) < (p.porS[m] ?? 101) ? s : m), 1 as NumS) : null;
               return (
-                <tr key={f.area} onClick={() => setAreaSel(f.area)} className={`cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40 ${areaSel === f.area ? 'bg-slate-800/60' : ''}`}>
-                  <td className="py-2 pr-3 text-slate-200">{f.area}</td>
+                <Fragment key={f.area}>
+                <tr onClick={() => { setAreaSel(f.area); if (f.tipo === 'exterior') setVerSectores((v) => !v); }} className={`cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40 ${areaSel === f.area ? 'bg-slate-800/60' : ''}`}>
+                  <td className="py-2 pr-3 text-slate-200">
+                    {f.area}
+                    {f.tipo === 'exterior' && (
+                      <span className="ml-2 text-xs text-slate-500" title="Tocá la fila para ver cada sector que entra en el promedio">{verSectores ? '▾' : '▸'} {p?.auditorias.length ?? 0} sectores</span>
+                    )}
+                  </td>
                   {meses.map((m) => (
                     <td key={m} className="px-2 text-right">
                       {!f.meses[m] ? (
@@ -215,6 +261,8 @@ function TablaLinea({
                     </td>
                   ))}
                 </tr>
+                {f.tipo === 'exterior' && verSectores && <FilasSectores fila={f} meses={meses} mes={mes} sList={sList} />}
+                </Fragment>
               );
             })}
           </tbody>
