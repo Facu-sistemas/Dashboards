@@ -139,7 +139,7 @@ export const ITEMS: Record<TipoAuditoria, ItemS5[]> = { interior: ITEMS_INTERIOR
  * Áreas de la Línea 4S: se auditan en 1S, 2S, 3S y además 4S, y se siguen aparte (su propio promedio, gráficos y semáforo).
  * Para sumar o sacar un área de esta línea alcanza con tocar esta lista: el formulario, los ítems y el cálculo se acomodan solos.
  */
-export const AREAS_4S = ['Almacén', 'Depósito producto terminado', 'Carga de mercadería Logística'];
+export const AREAS_4S = ['Almacén', 'Depósito producto terminado', 'Carga de mercadería Logística', 'Depósito de block espumas', 'Carga de camiones'];
 export const es4S = (tipo: TipoAuditoria, area: string) => tipo === 'interior' && AREAS_4S.includes(area);
 export const lineaDe = (tipo: TipoAuditoria, area: string): Linea => (es4S(tipo, area) ? '4s' : '3s');
 /** Ítems de la planilla de un área: los interiores llevan los de 4S solo si el área es de la Línea 4S. */
@@ -161,6 +161,7 @@ export const AREAS_INTERIOR = [
   'Depósito de materia prima de colchones',
   'Depósito producto terminado',
   'Carga de mercadería Logística',
+  'Carga de camiones',
 ];
 /** Sectores del predio que se auditan por fuera; el área "Exterior" del seguimiento es el promedio de todos. */
 export const SECTORES_EXTERIOR = ['Norte', 'Este', 'Oeste', 'Sur', 'Carga de camiones'];
