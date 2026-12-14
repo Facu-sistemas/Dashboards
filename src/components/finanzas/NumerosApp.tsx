@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -590,14 +591,51 @@ function Inner() {
   const idxs = per === 'ACU' && year === thisYear && nMeses > 1 ? idxsForPeriodo(per, nMeses - 1) : idxsForPeriodo(per, nMeses);
   const q = useApiQuery<NumerosFinanzas>(['finanzas-numeros', year], `/api/finanzas-numeros?year=${year}`);
   const d = q.data;
+  const queryClient = useQueryClient();
+  const [sincronizando, setSincronizando] = useState(false);
+  const [errorSync, setErrorSync] = useState<string | null>(null);
+
+  /** Descarta la caché del servidor (10 min) y vuelve a leer de Odoo y del BCRA. */
+  async function forzarSync() {
+    setSincronizando(true);
+    setErrorSync(null);
+    try {
+      const res = await fetch(`/api/finanzas-numeros?year=${year}&refresh=1`, { headers: { Accept: 'application/json' } });
+      const body = (await res.json()) as { ok: boolean; data?: NumerosFinanzas; error?: string };
+      if (!res.ok || !body.ok || !body.data) throw new Error(body.error ?? 'No se pudo sincronizar con Odoo.');
+      queryClient.setQueryData(['finanzas-numeros', year], body.data);
+    } catch (err) {
+      setErrorSync(err instanceof Error ? err.message : 'No se pudo sincronizar con Odoo.');
+    } finally {
+      setSincronizando(false);
+    }
+  }
   const p = d ? agregar(idxs.map((i) => d.meses[i]!).filter(Boolean), year) : null;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
-        <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+        <div className="flex flex-col items-end gap-2">
+          <button
+            type="button"
+            onClick={forzarSync}
+            disabled={sincronizando}
+            title="Vuelve a leer de Odoo (cuentas, cheques y recibos) y la BADLAR del BCRA, sin esperar los 10 minutos de la caché. Tarda unos 15 segundos."
+            className="flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded border border-slate-700 px-3 text-sm text-slate-300 transition-colors hover:border-brand-500 hover:text-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`h-4 w-4 ${sincronizando ? 'animate-spin' : ''}`} aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+              <path d="M16 16h5v5" />
+            </svg>
+            {sincronizando ? 'Sincronizando…' : 'Forzar sincronización'}
+          </button>
+          <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+        </div>
       </div>
+      {errorSync && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{errorSync}</p>}
       {q.isError && !d && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
       {q.isLoading && !d && (
         <div className="flex flex-col gap-3">
