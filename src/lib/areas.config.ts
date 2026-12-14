@@ -156,10 +156,11 @@ export const AREAS: AreaConfig[] = [
   {
     slug: 'finanzas',
     name: 'Finanzas',
-    description: 'Crédito, cheques y pedidos pendientes por cliente',
+    description: 'Objetivos financieros, crédito, cheques y pedidos pendientes por cliente',
     accent: 'emerald',
     icon: ICONS.coins,
     tabs: [
+      { slug: 'numeros', name: 'Números' },
       { slug: 'credito-cheques', name: 'Crédito y Cheques' },
       { slug: 'distribucion-cheques', name: 'Distribución de Cheques' },
     ],
