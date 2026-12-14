@@ -55,3 +55,9 @@ variables vas poder iniciar sesion y hacer, consultar, lo que necesites.
 ## 7. Escritura de codigo
 
 Me gusta usar rutas absolutas con el alias "@" en vez de la tipica "../../"
+
+---
+
+## 8. Servidor local y como se programa
+
+Necesito que siempre levantes los cambios unicamente en localhost:4321 para ver los cambios que se van haciendo, hacer el commit y quedar a la espera de la confirmacion del push a la rama especificada. 
