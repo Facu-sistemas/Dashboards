@@ -82,6 +82,97 @@ export const ITEMS_EXTERIOR: ItemS5[] = [
   it('e10', 3, 'Limpieza', 'Situación de desagües'),
 ];
 /**
+ * Planilla propia de los galpones (hoja "Criterios PARA GALPONES S-O-L": 4 de Selección, 4 de Orden y 4 de Limpieza).
+ * En las áreas de AREAS_GALPON reemplaza a la planilla interior; la 4S se agrega igual si el área es de la Línea 4S.
+ */
+export const ITEMS_GALPON: ItemS5[] = [
+  { id: 'g1', s: 1, grupo: 'Puesto', texto: '¿Hay materiales obsoletos o productos innecesarios? ¿Son descartables?', escala: [
+    'Hay materiales obsoletos, innecesarios y no son descartables, ocupando un lugar que se necesita.',
+    'Hay materiales obsoletos, innecesarios apartados para retirar del sector.',
+    'No hay materiales obsoletos, pero sí productos que no se usan ese día en producción y en grandes cantidades.',
+    'No hay materiales ni productos innecesarios, pero falta identificación.',
+    'Los materiales que hay se encuentran identificados respetando kanban.',
+  ] },
+  { id: 'g2', s: 1, grupo: 'Puesto', texto: '¿Se encuentran elementos que debieran pertenecer a otro sector?', escala: [
+    'Sí hay, y más de 5 unidades.',
+    'Hay, y ocupan lugares necesarios para los elementos de la línea.',
+    'Hay, sin perjudicar la circulación.',
+    'Hay, que se usan en las líneas compartidas; cuando se termina su uso se devuelven.',
+    'Solo hay elementos de líneas o áreas.',
+  ] },
+  { id: 'g3', s: 1, grupo: 'Puesto', texto: '¿Hay objetos innecesarios, chatarra y/o basura (restos de comida, papeles, etc.) en el piso y pasillos de tránsito?', escala: [
+    'Hay, perjudicando la circulación con riesgo de provocar accidentes.',
+    'Hay, perjudicando la circulación.',
+    'Hay, sin perjudicar la circulación.',
+    'Hay, sin perjudicar la circulación. Con indicación para moverlos.',
+    'No hay. Pisos totalmente libres y demarcados.',
+  ] },
+  { id: 'g4', s: 1, grupo: 'Puesto', texto: '¿Existen materiales, materia prima, insumos y herramientas en las cantidades necesarias?', escala: [
+    'No se sabe qué cantidades hay de materiales, M.P. y/o insumos.',
+    'Hay materiales, M.P. y/o insumos en exceso; se tiene conocimiento de las cantidades.',
+    'Hay materiales, M.P. y/o insumos en exceso; no están definidos los máximos y mínimos.',
+    'Hay materiales, M.P. y/o insumos solo en las cantidades necesarias.',
+    'Hay materiales, M.P. y/o insumos solo en las cantidades necesarias y con señales visuales de máximos y mínimos.',
+  ] },
+  { id: 'g5', s: 2, grupo: 'Generales', texto: '¿Se encuentran ordenados los cables y las mangueras?', escala: [
+    'Hay cables y mangueras mezclados, largos más de lo necesario, con riesgo de provocar accidentes.',
+    'Hay cables sueltos, cables colgando, mangueras sueltas en distintos lugares.',
+    'Se tienen cables desconectados o fuera de uso en el sector, pero bien ubicados.',
+    'Hay cables de aire comprimido demasiado largos, pero necesarios para el funcionamiento de la línea.',
+    'El sector se encuentra 100% limpio, ordenado, cada cosa en su lugar, identificado.',
+  ] },
+  { id: 'g6', s: 2, grupo: 'Generales', texto: '¿Es fácil identificar y ubicar los elementos de seguridad?', escala: [
+    'No hay elementos de seguridad.',
+    'En el sector se encuentran pocos elementos de H&S identificados.',
+    'En el sector no están identificados los elementos de H&S.',
+    'Los colaboradores no tienen sus EPP; en el sector están identificados los elementos de H&S.',
+    'Cada colaborador tiene sus EPP; en el sector están identificados los elementos de H&S.',
+  ] },
+  { id: 'g7', s: 2, grupo: 'Generales', texto: '¿Están definidas las ubicaciones de la MP y existen sectorizaciones?', escala: [
+    'No, y junto al área hay maquinarias en desuso.',
+    'Hay máquinas en desuso ocupando espacios necesarios para producción o stocks.',
+    'Se tiene la cantidad de MP para producir; no están identificadas ni delimitadas.',
+    'Se tiene la cantidad de MP, están identificadas, no están delimitadas.',
+    'Están definidas, delimitadas y en cantidades necesarias.',
+  ] },
+  { id: 'g8', s: 2, grupo: 'Generales', texto: '¿Los sectores, máquinas e instalaciones (cañerías, paredes, sillas, mesas, armarios, estanterías, tableros, carteles, cestos) están identificados, ubicados, demarcados y señalizados?', escala: [
+    'No están identificados y no tienen lugar.',
+    'Tienen asignada una ubicación. No identificados ni señalizados.',
+    'No están identificados completamente todos los sectores y faltan identificar algunas herramientas; tienen asignada una ubicación, pero no está demarcada.',
+    'No están identificados completamente todos los sectores; tienen asignada una ubicación demarcada.',
+    'Todos están identificados, ubicados, demarcados y señalizados correctamente.',
+  ] },
+  { id: 'g9', s: 3, grupo: 'Generales', texto: 'Estado de techos y paredes. Elementos de limpieza.', escala: [
+    'Techos y paredes deteriorados totalmente, sin pintar, oxidados, con manchas y sucios. Ventanas con vidrios rotos o remendados. No hay elementos de limpieza.',
+    'Techos y paredes pintados, sucios, algunas chapas con óxido. Ventanas con vidrios sucios. Hay algunos elementos de limpieza.',
+    'Techos y paredes limpios y pintados, sin chapas oxidadas. Ventanas con vidrios limpios. Todos los elementos de limpieza (no tienen lugar asignado).',
+    'Techos y paredes limpios y pintados. Ventanas con vidrios limpios. Todos los elementos de limpieza tienen un lugar y están en el mismo.',
+    'Techos y paredes limpios y pintados. Ventanas con vidrios limpios. Las actividades de limpieza dentro de un programa. Todos los elementos de limpieza tienen un lugar y están en él.',
+  ] },
+  { id: 'g10', s: 3, grupo: 'Generales', texto: 'Estado de pisos.', escala: [
+    'Rotos, con riesgo de provocar accidentes. Sucios, con grasa, aceite, restos de basura, exceso de polvillo, etc. Se limpian esporádicamente.',
+    'Sucios, con aceite y presencia de polvillo. Se limpian cuando se puede.',
+    'Limpios el 50%. Actividades incluidas en el registro de mantenimiento diario.',
+    'Limpios en un 90%, el resto con poco aceite. La rutina se cumple en un 80%.',
+    'Todo está limpio. El programa se cumple totalmente.',
+  ] },
+  { id: 'g11', s: 3, grupo: 'Generales', texto: '¿Se encuentran ordenados los elementos de limpieza?', escala: [
+    'No hay elementos de limpieza.',
+    'Hay en exceso de una misma cosa, no se encuentran en buenas condiciones y faltan otras.',
+    'Solo tienen escoba.',
+    'Hay escoba y palita, pero no están en condiciones.',
+    'Sí, ordenados, limpios e identificados para cada línea.',
+  ] },
+  { id: 'g12', s: 3, grupo: 'Generales', texto: '¿Cuál es el grado de limpieza de los sectores comunes?', escala: [
+    'Inaceptable: no hay personal de limpieza ni áreas asignadas para ordenar y limpiar.',
+    'Crítica: hay área asignada, pero no hay limpieza; polvillo y telas de araña permanentes.',
+    'Media-alta: se limpia con frecuencia mayor a 6 meses.',
+    'Media: se limpia con frecuencia mayor a 2 meses, no hay programa de limpieza.',
+    'Se limpian bajo la frecuencia de un programa de limpieza.',
+  ] },
+];
+export const AREAS_GALPON = ['Depósito de block espumas'];
+/**
  * Criterios de la 4ª S (Estandarización), de la hoja "Criterios Estandarizar" de la planilla de Calidad (4 criterios → 20 puntos máximo).
  * Se agregan a la planilla interior SOLO en las áreas de AREAS_4S, así que el % de las demás áreas no cambia.
  * Guardan su puntaje dentro de `puntajes` como cualquier otro ítem (no hace falta tocar la base).
@@ -142,8 +233,11 @@ export const ITEMS: Record<TipoAuditoria, ItemS5[]> = { interior: ITEMS_INTERIOR
 export const AREAS_4S = ['Almacén', 'Depósito producto terminado', 'Carga de mercadería Logística', 'Depósito de block espumas', 'Carga de camiones'];
 export const es4S = (tipo: TipoAuditoria, area: string) => tipo === 'interior' && AREAS_4S.includes(area);
 export const lineaDe = (tipo: TipoAuditoria, area: string): Linea => (es4S(tipo, area) ? '4s' : '3s');
-/** Ítems de la planilla de un área: los interiores llevan los de 4S solo si el área es de la Línea 4S. */
-export const itemsDe = (tipo: TipoAuditoria, area: string): ItemS5[] => (es4S(tipo, area) ? [...ITEMS_INTERIOR, ...ITEMS_4S] : ITEMS[tipo]);
+/** Ítems de la planilla de un área: los galpones tienen la suya, y los interiores llevan los de 4S solo si son de la Línea 4S. */
+export const itemsDe = (tipo: TipoAuditoria, area: string): ItemS5[] => {
+  const base = tipo === 'interior' && AREAS_GALPON.includes(area) ? ITEMS_GALPON : ITEMS[tipo];
+  return es4S(tipo, area) ? [...base, ...ITEMS_4S] : base;
+};
 
 /** Áreas de planta que se auditan por dentro (los nombres de la hoja "SEGUIMIENTO POR ÁREAS"). */
 export const AREAS_INTERIOR = [
