@@ -13,7 +13,7 @@ import { PctSem } from './s5-ui';
 const S_3S: NumS[] = [1, 2, 3];
 const S_4S: NumS[] = [1, 2, 3, 4];
 /** Áreas de la Línea 4S que además tienen su propia card arriba. */
-const AREAS_4S_EN_CARDS = [{ area: 'Almacén', titulo: 'Almacén' }, { area: 'Depósito producto terminado', titulo: 'Depósito PT' }];
+const AREAS_4S_EN_CARDS = [{ area: 'Almacén', titulo: 'Almacén' }, { area: 'Depósito producto terminado', titulo: 'Depósito producto terminado' }];
 
 function Delta({ actual, previo }: { actual: number | null | undefined; previo: number | null | undefined }) {
   if (actual == null || previo == null) return <span className="text-slate-600">—</span>;
@@ -327,7 +327,8 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
         <span className="ml-auto text-xs text-slate-500">Por área vale su última auditoría hasta el mes elegido</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {/* Todos los títulos arrancan a la misma altura y reservan dos renglones: el largo crece hacia abajo y los números quedan alineados. */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*>p:first-child]:min-h-8 [&>*>p:first-child]:items-start [&>*>p:first-child>span]:mt-1">
         <Kpi
           label="Línea 3S"
           value={fmtPct(d3.prom)}
