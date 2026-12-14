@@ -99,7 +99,8 @@ export interface MesNumeros {
   vv: { cheques: number; volumen: number; volumenDias: number; costo: number; plazo: number | null; tasa: number | null; excluidos: number };
   badlar: number | null;
   // 3. Costo de financiar a los clientes
-  dso: { cobrado: number; diasComercial: number; diasEfectivo: number; comercial: number | null; efectivo: number | null; excluidos: number };
+  /** diasPlazo/montoPlazo/plazo: plazo acordado (vencimiento − fecha de la factura), ponderado por lo imputado; solo facturas con vencimiento. */
+  dso: { cobrado: number; diasComercial: number; diasEfectivo: number; comercial: number | null; efectivo: number | null; excluidos: number; diasPlazo: number; montoPlazo: number; plazo: number | null };
   costoClientes: number | null;
   // 4. Proveedores
   difCambio: number;
@@ -244,7 +245,7 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
     if (monto > 0) disponibilidad.set(p.id, ponderado / monto);
   }
 
-  const porMes = new Map<string, { cobrado: number; diasComercial: number; diasEfectivo: number; excluidos: number }>();
+  const porMes = new Map<string, { cobrado: number; diasComercial: number; diasEfectivo: number; excluidos: number; diasPlazo: number; montoPlazo: number }>();
   const clientes = new Map<string, Map<string, ClienteDso>>();
   for (const i of imputaciones) {
     if (!i.payment_id || !i.invoice_date || i.amount <= 0) continue;
@@ -252,7 +253,7 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
     const dispo = pago ? disponibilidad.get(pago.id) : undefined;
     if (!pago || dispo === undefined) continue;
     const mes = pago.date.slice(0, 7);
-    const v = porMes.get(mes) ?? { cobrado: 0, diasComercial: 0, diasEfectivo: 0, excluidos: 0 };
+    const v = porMes.get(mes) ?? { cobrado: 0, diasComercial: 0, diasEfectivo: 0, excluidos: 0, diasPlazo: 0, montoPlazo: 0 };
     const efectivo = dispo - dias(i.invoice_date);
     const comercial = dias(pago.date) - dias(i.invoice_date);
     // Factura posterior al cobro (anticipos imputados después): como en el proyecto de Anto, no entra.
@@ -277,6 +278,8 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
       if (plazo >= 0) {
         c.diasPlazo += i.amount * plazo;
         c.montoPlazo += i.amount;
+        v.diasPlazo += i.amount * plazo;
+        v.montoPlazo += i.amount;
       }
     }
     delMes.set(nombre, c);
@@ -344,7 +347,7 @@ async function calcular(year: number): Promise<NumerosFinanzas> {
     const costoVv = saldos.debe.get(`${mes}|${COD_INTERESES_DESCUENTO}`) ?? 0;
     const tasa = costoVv > 0 && ch.volumenDias > 0 ? (costoVv * 365) / ch.volumenDias : null;
 
-    const d = dso.porMes.get(mes) ?? { cobrado: 0, diasComercial: 0, diasEfectivo: 0, excluidos: 0 };
+    const d = dso.porMes.get(mes) ?? { cobrado: 0, diasComercial: 0, diasEfectivo: 0, excluidos: 0, diasPlazo: 0, montoPlazo: 0 };
     const dsoEfectivo = d.cobrado > 0 ? d.diasEfectivo / d.cobrado : null;
 
     const f = fechasDolar[i]!;
@@ -369,6 +372,9 @@ async function calcular(year: number): Promise<NumerosFinanzas> {
         comercial: d.cobrado > 0 ? d.diasComercial / d.cobrado : null,
         efectivo: dsoEfectivo,
         excluidos: d.excluidos,
+        diasPlazo: d.diasPlazo,
+        montoPlazo: d.montoPlazo,
+        plazo: d.montoPlazo > 0 ? d.diasPlazo / d.montoPlazo : null,
       },
       costoClientes: tasa !== null && dsoEfectivo !== null ? (tasa / 365) * dsoEfectivo : null,
       difCambio: saldos.saldo.get(`${mes}|${COD_DIFERENCIA_CAMBIO}`) ?? 0,

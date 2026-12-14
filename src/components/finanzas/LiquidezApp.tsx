@@ -1,0 +1,596 @@
+import { Fragment, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
+import QueryProvider from '@/components/QueryProvider';
+import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import LastUpdated from '@/components/shared/LastUpdated';
+import { useChartTheme } from '@/components/shared/useChartTheme';
+import PeriodPicker, { idxsForPeriodo } from '@/components/gerencia/PeriodPicker';
+import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
+import type { LiquidezFinanzas, MesLiquidez, MesPresupuestoMp } from '@/lib/odoo/finanzas-liquidez';
+import {
+  BotonSync,
+  Grafico,
+  Objetivo,
+  Plegable,
+  Resumen,
+  colorEstado,
+  diasTxt,
+  estadoCumplimiento,
+  etiquetaMes,
+  indiceClick,
+  n0,
+  n2,
+  pct,
+  pesos,
+  pesosM,
+  td,
+  tdL,
+  th,
+  thL,
+  tooltipProps,
+  useForzarSync,
+} from './objetivos-ui';
+
+/* ───────────────────────────── Agregado del período ───────────────────────────── */
+
+interface Periodo {
+  meses: MesLiquidez[];
+  etiqueta: string;
+  incluyeEnCurso: boolean;
+  previsto: number;
+  desvio: number;
+  precision: number | null;
+  pagadoUrgente: number;
+  compradoUrgente: number;
+  pagosProveedores: number;
+  cierre: MesLiquidez | null;
+  fondoOcioso: number | null;
+  mp: MesPresupuestoMp[];
+  mpPresupuestado: number;
+  mpReal: number;
+  plazo: number | null;
+  efectivo: number | null;
+}
+
+function agregar(meses: MesLiquidez[], d: LiquidezFinanzas): Periodo {
+  const m = meses.filter((x) => !x.futuro);
+  const primero = m[0];
+  const ultimo = m[m.length - 1];
+  const rango = !primero || !ultimo ? 'sin datos' : primero === ultimo ? `${etiquetaMes(primero.mes)} ${d.year}` : `${etiquetaMes(primero.mes)}–${etiquetaMes(ultimo.mes)} ${d.year}`;
+  const previsto = m.reduce((a, x) => a + x.cobrosPrevistos + x.pagosPrevistos, 0);
+  const desvio = m.reduce((a, x) => a + Math.abs(x.cobrosReales - x.cobrosPrevistos) + Math.abs(x.pagosReales - x.pagosPrevistos), 0);
+  const dias = m.reduce((a, x) => a + (x.fondoOcioso === null ? 0 : x.diasFondo), 0);
+  const claves = new Set(m.map((x) => x.mes));
+  const mp = d.presupuestoMp.filter((x) => claves.has(x.mes));
+  const montoPlazo = m.reduce((a, x) => a + x.montoPlazo, 0);
+  const cobrado = m.reduce((a, x) => a + x.cobradoDso, 0);
+  return {
+    meses: m,
+    etiqueta: rango.toUpperCase(),
+    incluyeEnCurso: m.some((x) => x.enCurso),
+    previsto,
+    desvio,
+    precision: previsto > 0 ? Math.max(0, 100 - (desvio / previsto) * 100) : null,
+    pagadoUrgente: m.reduce((a, x) => a + x.pagadoUrgente, 0),
+    compradoUrgente: m.reduce((a, x) => a + x.compradoUrgente, 0),
+    pagosProveedores: m.reduce((a, x) => a + x.pagosReales, 0),
+    cierre: ultimo ?? null,
+    fondoOcioso: dias > 0 ? m.reduce((a, x) => a + (x.fondoOcioso ?? 0) * x.diasFondo, 0) / dias : null,
+    mp,
+    mpPresupuestado: mp.reduce((a, x) => a + x.presupuestado, 0),
+    mpReal: mp.reduce((a, x) => a + x.real, 0),
+    plazo: montoPlazo > 0 ? m.reduce((a, x) => a + x.diasPlazo, 0) / montoPlazo : null,
+    efectivo: cobrado > 0 ? m.reduce((a, x) => a + x.diasEfectivo, 0) / cobrado : null,
+  };
+}
+
+const redondear = (v: number | null, d = 2) => (v === null ? null : Math.round(v * 10 ** d) / 10 ** d);
+const mesesConDatos = (d: LiquidezFinanzas) => d.meses.filter((m) => !m.futuro);
+const filaMes = (abierto: boolean) => `cursor-pointer border-t border-slate-800 hover:bg-slate-800/40 ${abierto ? 'bg-slate-800/40' : ''}`;
+function CeldaMes({ m, abierto }: { m: MesLiquidez | { mes: string; enCurso?: boolean }; abierto: boolean }) {
+  return (
+    <td className={tdL}>
+      <span className="mr-1 text-slate-500">{abierto ? '▾' : '▸'}</span>
+      {etiquetaMes(m.mes)}
+      {'enCurso' in m && m.enCurso && <span className="ml-1 text-status-yellow">(en curso)</span>}
+    </td>
+  );
+}
+
+/** Estado común: plegable abierto + mes desplegado, y abrir un mes desde el click en el gráfico. */
+function useDetalle(meses: { mes: string; futuro?: boolean }[]) {
+  const [abierto, setAbierto] = useState(false);
+  const [mesAbierto, setMesAbierto] = useState<string | null>(null);
+  const abrirMes = (i: number | null) => {
+    const m = i === null ? null : meses[i];
+    if (!m || m.futuro) return;
+    setAbierto(true);
+    setMesAbierto(m.mes);
+  };
+  const alternarMes = (mes: string) => setMesAbierto((v) => (v === mes ? null : mes));
+  return { abierto, setAbierto, mesAbierto, abrirMes, alternarMes };
+}
+
+/* ───────────────────────────── 2.1 Precisión del cash flow ───────────────────────────── */
+
+const precisionDe = (previsto: number, real: number) => (previsto > 0 ? Math.max(0, 100 - (Math.abs(real - previsto) / previsto) * 100) : null);
+
+function PrecisionCashFlow({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
+  const t = useChartTheme();
+  const det = useDetalle(d.meses);
+  const datos = d.meses.map((m) => ({
+    nombre: etiquetaMes(m.mes),
+    total: m.enCurso ? null : redondear(m.precision, 1),
+    cobros: m.futuro || m.enCurso ? null : redondear(precisionDe(m.cobrosPrevistos, m.cobrosReales), 1),
+    pagos: m.futuro || m.enCurso ? null : redondear(precisionDe(m.pagosPrevistos, m.pagosReales), 1),
+  }));
+  return (
+    <Objetivo numero="Objetivo 2.1" titulo="Precisión del cash flow" subtitulo="Qué tan cerca estuvo lo que se cobró y se pagó de lo que vencía en el mes. 100% = se cobró y se pagó exactamente lo previsto.">
+      <Resumen
+        valor={pct(p.precision, 1)}
+        referencia="de precisión"
+        detalle={`acumulado ${p.etiqueta} · desvío ${pesosM(p.desvio)} sobre ${pesosM(p.previsto)} previstos`}
+        hint={
+          'Previsto: facturas de clientes y de proveedores (con sus notas de crédito) de Frontera Living S.A que vencen en el mes (fecha de vencimiento).\nReal: recibos de clientes y órdenes de pago a proveedores confirmados en el mes.\nPrecisión = 100 − (|cobrado − cobros previstos| + |pagado − pagos previstos|) ÷ (cobros previstos + pagos previstos) × 100.'
+        }
+        lateral={{
+          valor: pct(p.previsto > 0 ? precisionDe(p.meses.reduce((a, x) => a + x.cobrosPrevistos, 0), p.meses.reduce((a, x) => a + x.cobrosReales, 0)) : null, 0),
+          etiqueta: 'precisión de cobros',
+          hint: 'Solo cobranzas: 100 − |cobrado − vencimientos de clientes| ÷ vencimientos de clientes × 100.',
+        }}
+      />
+      <Grafico titulo={`Precisión mes a mes ${d.year}`} ayuda="Total, solo cobros y solo pagos. El mes en curso no se dibuja (está en la tabla). Click en un mes para ver previsto contra real.">
+        <LineChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }} onClick={(s) => det.abrirMes(indiceClick(s))} style={{ cursor: 'pointer' }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={52} domain={[0, 100]} tickFormatter={(v) => `${v}%`} />
+          <Tooltip {...tooltipProps(t)} formatter={(v, n) => [pct(v == null ? null : Number(v), 1), n]} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
+          <Line dataKey="total" name="Total" stroke={t.primary} strokeWidth={2.5} dot={{ r: 5 }} isAnimationActive={false} />
+          <Line dataKey="cobros" name="Cobros" stroke={t.axisSecondary} strokeWidth={1.5} strokeDasharray="5 4" dot={{ r: 3 }} isAnimationActive={false} />
+          <Line dataKey="pagos" name="Pagos" stroke={t.warn} strokeWidth={1.5} strokeDasharray="5 4" dot={{ r: 3 }} isAnimationActive={false} />
+        </LineChart>
+      </Grafico>
+      <Plegable titulo="Previsto contra real por mes" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <table className="w-full text-sm text-slate-300">
+          <thead className="text-slate-400">
+            <tr>
+              <th className={thL}>Mes</th>
+              <th className={th} title="Facturas de clientes (menos notas de crédito) que vencen en el mes.">Cobros previstos</th>
+              <th className={th} title="Recibos de clientes confirmados en el mes (incluye cobros de facturas vencidas de meses anteriores y anticipos).">Cobrado</th>
+              <th className={th} title="Facturas de proveedores (menos notas de crédito) que vencen en el mes.">Pagos previstos</th>
+              <th className={th} title="Órdenes de pago a proveedores confirmadas en el mes.">Pagado</th>
+              <th className={th}>Precisión</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mesesConDatos(d).map((m) => (
+              <tr key={m.mes} className="border-t border-slate-800">
+                <td className={tdL}>
+                  {etiquetaMes(m.mes)}
+                  {m.enCurso && <span className="ml-1 text-status-yellow">(en curso)</span>}
+                </td>
+                <td className={td}>{pesos(m.cobrosPrevistos)}</td>
+                <td className={td}>{pesos(m.cobrosReales)}</td>
+                <td className={td}>{pesos(m.pagosPrevistos)}</td>
+                <td className={td}>{pesos(m.pagosReales)}</td>
+                <td className={`${td} font-semibold`} style={{ color: colorEstado(estadoCumplimiento(m.precision === null ? null : m.precision >= 90 ? 100 : m.precision >= 80 ? 95 : 0)) }}>
+                  {pct(m.precision, 1)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Plegable>
+    </Objetivo>
+  );
+}
+
+/* ───────────────────────────── 2.2 Financiación no planificada ───────────────────────────── */
+
+function FinanciacionNoPlanificada({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
+  const t = useChartTheme();
+  const [abierto, setAbierto] = useState(false);
+  const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), comprado: m.futuro ? null : Math.round(m.compradoUrgente), pagado: m.futuro ? null : Math.round(m.pagadoUrgente) }));
+  const primera = d.urgentes.length ? d.urgentes[d.urgentes.length - 1]!.fecha : null;
+  return (
+    <Objetivo numero="Objetivo 2.2" titulo="Financiación no planificada" subtitulo="Cuánto se pagó de las compras no planificadas (órdenes de compra marcadas como urgentes). Una cosa es comprar y otra es pagar.">
+      <Resumen
+        valor={pesosM(p.pagadoUrgente)}
+        referencia={`pagados · ${pct(p.pagosProveedores > 0 ? (p.pagadoUrgente / p.pagosProveedores) * 100 : null, 2)} de lo pagado a proveedores`}
+        detalle={`acumulado ${p.etiqueta} · ${pesosM(p.pagosProveedores)} pagados a proveedores en total`}
+        hint={
+          'Órdenes de compra confirmadas con "Urgencia" = Sí (campo de Studio x_studio_urgencia, el mismo de la card Compras urgentes del Tablero central).\nPagado: lo conciliado de sus facturas de proveedor, por fecha de la conciliación con la orden de pago.\n% = pagado de urgentes ÷ total de órdenes de pago a proveedores del período.'
+        }
+        lateral={{ valor: pesosM(p.compradoUrgente), etiqueta: 'comprado urgente', hint: 'Total de las órdenes de compra urgentes del período, por fecha de la orden, en pesos (las de dólares, al tipo de cambio de la orden).' }}
+      />
+      {primera && primera > `${d.year}-01-31` && (
+        <p className="text-sm text-status-yellow">La marca de urgencia en las órdenes de compra se usa desde el {primera.split('-').reverse().join('/')}: los meses anteriores dan 0 porque no hay órdenes marcadas, no porque no haya habido compras urgentes.</p>
+      )}
+      <Grafico titulo={`Comprado y pagado de urgencia ${d.year}`} ayuda="Comprado por fecha de la orden; pagado por fecha del pago.">
+        <BarChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={64} tickFormatter={(v) => `${n0.format(Number(v) / 1_000_000)} M`} />
+          <Tooltip {...tooltipProps(t)} formatter={(v, n) => [v == null ? '—' : pesos(Number(v)), n]} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
+          <Bar dataKey="comprado" name="Comprado" fill={t.axisSecondary} isAnimationActive={false} />
+          <Bar dataKey="pagado" name="Pagado" fill={t.primary} isAnimationActive={false} />
+        </BarChart>
+      </Grafico>
+      <Plegable titulo={`Órdenes urgentes (${d.urgentes.length})`} abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
+        <table className="w-full text-sm text-slate-300">
+          <thead className="text-slate-400">
+            <tr>
+              <th className={thL}>Orden</th>
+              <th className={thL}>Fecha</th>
+              <th className={thL}>Proveedor</th>
+              <th className={thL} title="Motivo que cargó el comprador en la orden (x_studio_motivo).">Motivo</th>
+              <th className={th}>Comprado</th>
+              <th className={th}>Pagado</th>
+              <th className={thL} title="Fecha de cada pago conciliado con las facturas de la orden.">Pagos</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.urgentes.map((o) => (
+              <tr key={o.orden} className="border-t border-slate-800">
+                <td className={`${tdL} font-mono text-xs`}>{o.orden}</td>
+                <td className={tdL}>{o.fecha.split('-').reverse().join('/')}</td>
+                <td className={`${tdL} max-w-[16rem] truncate`} title={o.proveedor}>{o.proveedor}</td>
+                <td className={`${tdL} max-w-[16rem] truncate`} title={o.motivo}>{o.motivo || '—'}</td>
+                <td className={td}>{pesos(o.comprado)}</td>
+                <td className={td}>{o.pagado > 0 ? pesos(o.pagado) : '—'}</td>
+                <td className={`${tdL} text-xs text-slate-400`}>{o.pagos.map((x) => `${x.fecha.split('-').reverse().join('/')} ${pesos(x.monto)}`).join(' · ') || 'sin pagos'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Plegable>
+    </Objetivo>
+  );
+}
+
+/* ───────────────────────────── 2.3 Cobertura de liquidez ───────────────────────────── */
+
+function CoberturaLiquidez({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
+  const t = useChartTheme();
+  const det = useDetalle(d.meses);
+  const c = p.cierre;
+  const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), coeficiente: m.enCurso ? null : redondear(m.coeficiente) }));
+  return (
+    <Objetivo numero="Objetivo 2.3" titulo="Cobertura de liquidez" subtitulo="Coeficiente de liquidez corriente: cuántos pesos de activo corriente hay por cada peso de deuda corriente. Por debajo de 1 no alcanza para cubrir las deudas de corto plazo.">
+      <Resumen
+        valor={c?.coeficiente == null ? '—' : n2.format(c.coeficiente)}
+        referencia={c ? `al cierre de ${etiquetaMes(c.mes)}${c.enCurso ? ' (hasta hoy)' : ''}` : ''}
+        detalle={c ? `activo corriente ${pesosM(c.activoCorriente)} ÷ pasivo corriente ${pesosM(c.pasivoCorriente)}` : 'sin datos'}
+        hint={
+          'Saldo acumulado al último día del mes, de Frontera Living S.A, según el tipo de cuenta en Odoo.\nActivo corriente: Caja y bancos + Créditos por ventas + Otros activos corrientes (incluye bienes de cambio) + Pagos anticipados.\nPasivo corriente: Deudas comerciales + Otros pasivos corrientes + Tarjetas.\nCoeficiente = activo corriente ÷ pasivo corriente. En un período de varios meses se muestra el cierre del último.'
+        }
+      />
+      <Grafico titulo={`Coeficiente de liquidez ${d.year}`} ayuda="Al cierre de cada mes. La línea punteada marca 1 (activo corriente = pasivo corriente). Click en un mes para ver el desglose por tipo de cuenta.">
+        <LineChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }} onClick={(s) => det.abrirMes(indiceClick(s))} style={{ cursor: 'pointer' }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={52} domain={[0, 'auto']} tickFormatter={(v) => n2.format(Number(v))} />
+          <Tooltip {...tooltipProps(t)} formatter={(v, n) => [v == null ? '—' : n2.format(Number(v)), n]} />
+          <ReferenceLine y={1} stroke={t.warn} strokeDasharray="4 4" label={{ value: '1,00', fill: t.warn, fontSize: 13, position: 'insideTopRight' }} />
+          <Line dataKey="coeficiente" name="Coeficiente" stroke={t.primary} strokeWidth={2.5} dot={{ r: 5 }} isAnimationActive={false} />
+        </LineChart>
+      </Grafico>
+      <Plegable titulo="Activo y pasivo corriente por mes" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <table className="w-full text-sm text-slate-300">
+          <thead className="text-slate-400">
+            <tr>
+              <th className={thL}>Mes</th>
+              <th className={th}>Activo corriente</th>
+              <th className={th}>Pasivo corriente</th>
+              <th className={th}>Coeficiente</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mesesConDatos(d).map((m) => (
+              <Fragment key={m.mes}>
+                <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
+                  <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
+                  <td className={td}>{pesos(m.activoCorriente)}</td>
+                  <td className={td}>{pesos(m.pasivoCorriente)}</td>
+                  <td className={`${td} font-semibold text-slate-100`}>{m.coeficiente === null ? '—' : n2.format(m.coeficiente)}</td>
+                </tr>
+                {det.mesAbierto === m.mes &&
+                  m.porTipo.map((x, i) => (
+                    <tr key={x.tipo} className="bg-slate-950/40 text-slate-400">
+                      <td className={`${tdL} pl-6`}>{x.nombre}</td>
+                      <td className={td}>{i < 4 ? pesos(x.saldo) : ''}</td>
+                      <td className={td}>{i >= 4 ? pesos(x.saldo) : ''}</td>
+                      <td className={td} />
+                    </tr>
+                  ))}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </Plegable>
+    </Objetivo>
+  );
+}
+
+/* ───────────────────────────── 2.4 Fondo ocioso promedio ───────────────────────────── */
+
+function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
+  const t = useChartTheme();
+  const det = useDetalle(d.meses);
+  const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), fondo: m.fondoOcioso === null ? null : Math.round(m.fondoOcioso) }));
+  return (
+    <Objetivo numero="Objetivo 2.4" titulo="Fondo ocioso promedio" subtitulo="Saldo promedio de cada día del mes en el libro mayor de la cuenta comitente (SyC Inversiones), donde se coloca la plata excedente. Sin objetivo: es el cálculo.">
+      <Resumen
+        valor={p.fondoOcioso === null ? '—' : pesosM(p.fondoOcioso)}
+        referencia="saldo diario promedio"
+        detalle={`${p.etiqueta}${p.incluyeEnCurso ? ' (el mes en curso, hasta hoy)' : ''}`}
+        hint={`Libro mayor de las cuentas ${d.cuentasFondo.map((c) => `${c.codigo} ${c.nombre}`).join(', ')} de Frontera Living S.A.\nSe reconstruye el saldo al cierre de cada día (saldo inicial + movimientos confirmados) y se promedia sobre los días del período, incluidos fines de semana y feriados.\nNo se usan las cuentas de bancos: en Odoo terminan cada mes casi en cero y la cuenta Cash acumula pagos en efectivo sin contrapartida, así que no reflejan la plata parada.`}
+      />
+      <Grafico titulo={`Fondo ocioso promedio por mes ${d.year}`} ayuda="Click en un mes para ver el promedio de cada cuenta.">
+        <BarChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }} onClick={(s) => det.abrirMes(indiceClick(s))} style={{ cursor: 'pointer' }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={64} tickFormatter={(v) => `${n0.format(Number(v) / 1_000_000)} M`} />
+          <Tooltip {...tooltipProps(t)} formatter={(v, n) => [v == null ? '—' : pesos(Number(v)), n]} />
+          <Bar dataKey="fondo" name="Fondo ocioso promedio" fill={t.primary} isAnimationActive={false} />
+        </BarChart>
+      </Grafico>
+      <Plegable titulo="Promedio por mes y por cuenta" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <table className="w-full text-sm text-slate-300">
+          <thead className="text-slate-400">
+            <tr>
+              <th className={thL}>Mes</th>
+              <th className={th} title="Días que entran en el promedio (todos los del mes; el mes en curso, hasta hoy).">Días</th>
+              <th className={th}>Promedio</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mesesConDatos(d).map((m) => (
+              <Fragment key={m.mes}>
+                <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
+                  <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
+                  <td className={td}>{m.diasFondo}</td>
+                  <td className={`${td} font-semibold text-slate-100`}>{m.fondoOcioso === null ? '—' : pesos(m.fondoOcioso)}</td>
+                </tr>
+                {det.mesAbierto === m.mes &&
+                  m.fondoPorCuenta.map((c) => (
+                    <tr key={c.codigo} className="bg-slate-950/40 text-slate-400">
+                      <td className={`${tdL} pl-6`} colSpan={2}>
+                        <span className="mr-2 font-mono text-xs text-slate-500">{c.codigo}</span>
+                        {c.nombre}
+                      </td>
+                      <td className={td}>{pesos(c.promedio)}</td>
+                    </tr>
+                  ))}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </Plegable>
+    </Objetivo>
+  );
+}
+
+/* ───────────────────────────── 2.5 Cumplimiento del presupuesto de compra ───────────────────────────── */
+
+function PresupuestoCompra({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
+  const t = useChartTheme();
+  const det = useDetalle(d.presupuestoMp);
+  const cumplimiento = p.mpReal > 0 ? (p.mpPresupuestado / p.mpReal) * 100 : null;
+  const datos = d.presupuestoMp.map((m) => ({ nombre: `${etiquetaMes(m.mes)}${m.tipo === 'retro' ? '*' : ''}`, presupuestado: Math.round(m.presupuestado), real: Math.round(m.real) }));
+  return (
+    <Objetivo numero="Objetivo 2.5" titulo="Cumplimiento del presupuesto de compra" subtitulo="Solo materia prima. Presupuestado ÷ real × 100, de los meses que mide Compras > Presupuesto y cumplimiento MP.">
+      <Resumen
+        valor={p.mp.length ? pesosM(p.mpReal) : '—'}
+        referencia={p.mp.length ? `comprado / ${pesosM(p.mpPresupuestado)} presupuestado` : 'sin meses medidos en el período'}
+        detalle={p.mp.length ? `meses medidos: ${p.mp.map((m) => etiquetaMes(m.mes)).join(', ')}` : 'el presupuesto de MP se mide desde julio 2026'}
+        cumplimiento={cumplimiento}
+        hint={`Datos del tablero Compras > Presupuesto y cumplimiento MP (${d.presupuestoMpOrigen === 'publicado' ? 'última versión publicada' : 'foto del libro de Compras'}).\nPresupuestado: compra aprobada del mes + lo entrante comprometido al aprobar, a costo de la versión.\nReal: llegadas físicas del mes.\nJulio a septiembre son prueba retrospectiva (lo que el modelo habría indicado, sin presupuesto aprobado); desde octubre, contra la versión aprobada vigente.`}
+        hintCumplimiento="Presupuestado ÷ real × 100. Más de 100% = se compró menos de lo presupuestado. El tablero de Compras lo muestra al revés (real ÷ presupuestado)."
+      />
+      <Grafico titulo="Presupuestado contra real por mes" ayuda="* prueba retrospectiva (sin presupuesto aprobado). Click en un mes para ver el detalle por categoría.">
+        <BarChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }} onClick={(s) => det.abrirMes(indiceClick(s))} style={{ cursor: 'pointer' }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={64} tickFormatter={(v) => `${n0.format(Number(v) / 1_000_000)} M`} />
+          <Tooltip {...tooltipProps(t)} formatter={(v, n) => [v == null ? '—' : pesos(Number(v)), n]} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
+          <Bar dataKey="presupuestado" name="Presupuestado" fill={t.axisSecondary} isAnimationActive={false} />
+          <Bar dataKey="real" name="Real" fill={t.primary} isAnimationActive={false} />
+        </BarChart>
+      </Grafico>
+      <Plegable titulo="Detalle por mes y por categoría" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <table className="w-full text-sm text-slate-300">
+          <thead className="text-slate-400">
+            <tr>
+              <th className={thL}>Mes</th>
+              <th className={thL}>Base</th>
+              <th className={th}>Presupuestado</th>
+              <th className={th}>Real</th>
+              <th className={th}>Cumplimiento</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.presupuestoMp.map((m) => {
+              const c = m.real > 0 ? (m.presupuestado / m.real) * 100 : null;
+              return (
+                <Fragment key={m.mes}>
+                  <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
+                    <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
+                    <td className={`${tdL} text-slate-400`}>{m.tipo === 'retro' ? 'Prueba retrospectiva' : m.version ?? 'Versión aprobada'}</td>
+                    <td className={td}>{pesos(m.presupuestado)}</td>
+                    <td className={td}>{pesos(m.real)}</td>
+                    <td className={`${td} font-semibold`} style={{ color: colorEstado(estadoCumplimiento(c)) }}>
+                      {c === null ? '—' : `${n0.format(c)}%`}
+                    </td>
+                  </tr>
+                  {det.mesAbierto === m.mes &&
+                    m.categorias.map((x) => (
+                      <tr key={x.categoria} className="bg-slate-950/40 text-slate-400">
+                        <td className={`${tdL} pl-6`} colSpan={2}>
+                          {x.categoria}
+                        </td>
+                        <td className={td}>{pesos(x.presupuestado)}</td>
+                        <td className={td}>{pesos(x.real)}</td>
+                        <td className={td}>{x.real > 0 ? `${n0.format((x.presupuestado / x.real) * 100)}%` : '—'}</td>
+                      </tr>
+                    ))}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </Plegable>
+    </Objetivo>
+  );
+}
+
+/* ───────────────────────────── 2.6 Cumplimiento de plazos acordados ───────────────────────────── */
+
+function PlazosAcordados({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
+  const t = useChartTheme();
+  const det = useDetalle(d.meses);
+  const cumplimiento = p.plazo !== null && p.efectivo !== null && p.efectivo > 0 ? (p.plazo / p.efectivo) * 100 : null;
+  const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), plazo: m.enCurso ? null : redondear(m.plazoAcordado, 1), efectivo: m.enCurso ? null : redondear(m.dsoEfectivo, 1) }));
+  return (
+    <Objetivo numero="Objetivo 2.6" titulo="Cumplimiento de plazos acordados" subtitulo="Plazo acordado con los clientes (meta) contra el DSO efectivo (real): días desde la factura hasta que la plata está disponible.">
+      <Resumen
+        valor={diasTxt(p.efectivo)}
+        referencia={`real / plazo acordado ${diasTxt(p.plazo)}`}
+        detalle={`acumulado ${p.etiqueta} · ${p.plazo !== null && p.efectivo !== null ? `${n0.format(p.efectivo - p.plazo)} días de mora promedio` : ''}`}
+        cumplimiento={cumplimiento}
+        hint={
+          'Los mismos recibos de clientes que Finanzas > Números (Frontera Living S.A), por mes del recibo.\nPlazo acordado: vencimiento − fecha de cada factura imputada, ponderado por el monto imputado.\nDSO efectivo: días entre la factura y la disponibilidad del recibo (fecha de pago de sus cheques, o la del recibo para la parte que no es cheque), ponderado por el monto imputado.'
+        }
+        hintCumplimiento="Plazo acordado ÷ DSO efectivo × 100. 100% o más = la plata llega dentro del plazo acordado."
+      />
+      <Grafico titulo={`Plazo acordado contra DSO efectivo ${d.year}`} ayuda="El mes en curso no se dibuja (está en la tabla). Click en un mes para ver el detalle por cliente.">
+        <LineChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }} onClick={(s) => det.abrirMes(indiceClick(s))} style={{ cursor: 'pointer' }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={52} tickFormatter={(v) => `${v} d`} />
+          <Tooltip {...tooltipProps(t)} formatter={(v, n) => [diasTxt(v == null ? null : Number(v)), n]} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
+          <Line dataKey="plazo" name="Plazo acordado (meta)" stroke={t.warn} strokeDasharray="5 4" strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false} />
+          <Line dataKey="efectivo" name="DSO efectivo (real)" stroke={t.primary} strokeWidth={2.5} dot={{ r: 5 }} isAnimationActive={false} />
+        </LineChart>
+      </Grafico>
+      <Plegable titulo="Detalle por mes y por cliente" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <table className="w-full text-sm text-slate-300">
+          <thead className="text-slate-400">
+            <tr>
+              <th className={thL}>Mes / cliente</th>
+              <th className={th} title="Monto imputado a facturas en los recibos del mes.">Cobrado</th>
+              <th className={th}>Plazo acordado</th>
+              <th className={th}>DSO efectivo</th>
+              <th className={th} title="DSO efectivo − plazo acordado. Positivo = la plata llegó después del vencimiento.">Mora</th>
+              <th className={th}>Cumplimiento</th>
+            </tr>
+          </thead>
+          <tbody>
+            {mesesConDatos(d).map((m) => {
+              const c = m.plazoAcordado !== null && m.dsoEfectivo ? (m.plazoAcordado / m.dsoEfectivo) * 100 : null;
+              return (
+                <Fragment key={m.mes}>
+                  <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
+                    <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
+                    <td className={td}>{pesos(m.cobradoDso)}</td>
+                    <td className={td}>{diasTxt(m.plazoAcordado)}</td>
+                    <td className={td}>{diasTxt(m.dsoEfectivo)}</td>
+                    <td className={td}>{m.plazoAcordado !== null && m.dsoEfectivo !== null ? diasTxt(m.dsoEfectivo - m.plazoAcordado) : '—'}</td>
+                    <td className={`${td} font-semibold`} style={{ color: colorEstado(estadoCumplimiento(c)) }}>
+                      {c === null ? '—' : `${n0.format(c)}%`}
+                    </td>
+                  </tr>
+                  {det.mesAbierto === m.mes &&
+                    (d.clientesDso[m.mes] ?? []).slice(0, 40).map((x) => {
+                      const plazo = x.montoPlazo > 0 ? x.diasPlazo / x.montoPlazo : null;
+                      const ef = x.cobrado > 0 ? x.diasEfectivo / x.cobrado : null;
+                      const cc = plazo !== null && ef ? (plazo / ef) * 100 : null;
+                      return (
+                        <tr key={x.cliente} className="bg-slate-950/40 text-slate-400">
+                          <td className={`${tdL} max-w-[20rem] truncate pl-6`} title={x.cliente}>
+                            {x.cliente}
+                          </td>
+                          <td className={td}>{pesos(x.cobrado)}</td>
+                          <td className={td}>{diasTxt(plazo)}</td>
+                          <td className={td}>{diasTxt(ef)}</td>
+                          <td className={td}>{plazo !== null && ef !== null ? diasTxt(ef - plazo) : '—'}</td>
+                          <td className={td} style={{ color: colorEstado(estadoCumplimiento(cc)) }}>
+                            {cc === null ? '—' : `${n0.format(cc)}%`}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </Plegable>
+    </Objetivo>
+  );
+}
+
+/* ───────────────────────────── Pestaña ───────────────────────────── */
+
+function Inner() {
+  const thisYear = new Date().getFullYear();
+  const [year, setYear] = useState(thisYear);
+  const [per, setPer] = useState('ACU');
+  usePeriodoGerenciaDeUrl(setYear, setPer);
+  const nMeses = year === thisYear ? new Date().getMonth() + 1 : year < thisYear ? 12 : 0;
+  // Como en Números: "Acumulado" corta en el último mes cerrado; el mes en curso se puede mirar eligiéndolo.
+  const idxs = per === 'ACU' && year === thisYear && nMeses > 1 ? idxsForPeriodo(per, nMeses - 1) : idxsForPeriodo(per, nMeses);
+  const q = useApiQuery<LiquidezFinanzas>(['finanzas-liquidez', year], `/api/finanzas-liquidez?year=${year}`);
+  const d = q.data;
+  const { sincronizando, errorSync, forzarSync } = useForzarSync<LiquidezFinanzas>(['finanzas-liquidez', year], `/api/finanzas-liquidez?year=${year}&refresh=1`);
+  const p = d ? agregar(idxs.map((i) => d.meses[i]!).filter(Boolean), d) : null;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
+        <div className="flex flex-col items-end gap-2">
+          <BotonSync
+            sincronizando={sincronizando}
+            onClick={forzarSync}
+            title="Vuelve a leer de Odoo (facturas, pagos, libro mayor, órdenes de compra y recibos) sin esperar los 10 minutos de la caché. Tarda unos 20 segundos."
+          />
+          <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+        </div>
+      </div>
+      {errorSync && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{errorSync}</p>}
+      {q.isError && !d && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
+      {q.isLoading && !d && (
+        <div className="flex flex-col gap-3">
+          <p className="text-xs text-slate-400">Leyendo facturas, pagos, libro mayor y recibos de Odoo (tarda unos 20 segundos la primera vez)…</p>
+          <div className="h-72 w-full animate-pulse-slow rounded-xl bg-slate-800/60" />
+        </div>
+      )}
+      {d && p && (
+        <>
+          {p.incluyeEnCurso && <p className="text-xs text-status-yellow">El período incluye el mes en curso: los pagos, recibos y saldos se siguen cargando, así que los valores pueden cambiar.</p>}
+          <div className="flex flex-col gap-8">
+            <PrecisionCashFlow d={d} p={p} />
+            <FinanciacionNoPlanificada d={d} p={p} />
+            <CoberturaLiquidez d={d} p={p} />
+            <FondoOcioso d={d} p={p} />
+            <PresupuestoCompra d={d} p={p} />
+            <PlazosAcordados d={d} p={p} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function LiquidezApp() {
+  return (
+    <QueryProvider>
+      <Inner />
+    </QueryProvider>
+  );
+}

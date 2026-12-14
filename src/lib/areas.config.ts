@@ -161,6 +161,7 @@ export const AREAS: AreaConfig[] = [
     icon: ICONS.coins,
     tabs: [
       { slug: 'numeros', name: 'Números' },
+      { slug: 'liquidez', name: 'Liquidez y cumplimiento' },
       { slug: 'credito-cheques', name: 'Crédito y Cheques' },
       { slug: 'distribucion-cheques', name: 'Distribución de Cheques' },
     ],

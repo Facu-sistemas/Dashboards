@@ -1,6 +1,5 @@
-import { Fragment, useState, type ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { useQueryClient } from '@tanstack/react-query';
+import { Fragment, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -8,25 +7,8 @@ import { useChartTheme, type ChartTheme } from '@/components/shared/useChartThem
 import PeriodPicker, { idxsForPeriodo } from '@/components/gerencia/PeriodPicker';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { ClienteDso, MesNumeros, NumerosFinanzas } from '@/lib/odoo/finanzas-numeros';
+import { BotonSync, Grafico, Objetivo, Plegable, Resumen, colorEstado, diasTxt, estadoCumplimiento, etiquetaMes, indiceClick, n0, n1, n2, pct, pesos, pesosM, tasa, td, tdL, th, thL, tooltipProps, useForzarSync } from './objetivos-ui';
 
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
-const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-const n2 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
-const pesos = (v: number) => `$${n0.format(v)}`;
-const pesosM = (v: number) => `$${n1.format(v / 1_000_000)} M`;
-/** Porcentaje que ya viene en % (3,18). */
-const pct = (v: number | null, d = 2) => (v === null ? '—' : `${v.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d })}%`);
-/** Tasa que viene como fracción (0,258 → 25,8%). */
-const tasa = (v: number | null, d = 1) => (v === null ? '—' : pct(v * 100, d));
-const diasTxt = (v: number | null) => (v === null ? '—' : `${n1.format(v)} d`);
-const etiquetaMes = (mes: string) => MESES[Number(mes.slice(5, 7)) - 1]!;
-
-type Estado = 'verde' | 'amarillo' | 'rojo' | 'sin-dato';
-/** Cumplimiento = objetivo ÷ real (en todos los indicadores de esta pantalla, menos es mejor). Verde desde 100%, amarillo desde 90%. */
-const estadoCumplimiento = (c: number | null): Estado => (c === null ? 'sin-dato' : c >= 100 ? 'verde' : c >= 90 ? 'amarillo' : 'rojo');
-const colorEstado = (e: Estado) =>
-  e === 'verde' ? 'rgb(var(--status-green))' : e === 'amarillo' ? 'rgb(var(--status-yellow))' : e === 'rojo' ? 'rgb(var(--status-red))' : 'rgb(var(--slate-500))';
 
 /* ───────────────────────────── Agregado del período ───────────────────────────── */
 
@@ -84,83 +66,6 @@ function agregar(meses: MesNumeros[], year: number): Periodo {
   };
 }
 
-/* ───────────────────────────── Piezas comunes ───────────────────────────── */
-
-const th = 'px-3 py-2.5 text-right font-semibold whitespace-nowrap';
-const thL = 'px-3 py-2.5 text-left font-semibold whitespace-nowrap';
-const td = 'px-3 py-2 text-right tabular-nums whitespace-nowrap';
-const tdL = 'px-3 py-2 text-left whitespace-nowrap';
-
-function Objetivo({ numero, titulo, subtitulo, children }: { numero: string; titulo: string; subtitulo: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-5 rounded-xl border border-slate-800 bg-slate-900/60 p-6 lg:p-8">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-brand-400">{numero}</p>
-        <h3 className="mt-1 text-2xl font-semibold text-slate-100">{titulo}</h3>
-        <p className="mt-1 text-sm text-slate-400">{subtitulo}</p>
-      </div>
-      {children}
-    </section>
-  );
-}
-
-/** Caja resumen del objetivo: valor real contra la referencia, a la derecha el cumplimiento con su color. */
-function Resumen({ valor, referencia, detalle, cumplimiento, hint, hintCumplimiento }: { valor: string; referencia: string; detalle: string; cumplimiento: number | null; hint: string; hintCumplimiento: string }) {
-  const color = colorEstado(estadoCumplimiento(cumplimiento));
-  return (
-    <div className="flex items-center justify-between gap-6 rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5">
-      <div title={hint} className="cursor-help">
-        <p className="text-slate-100">
-          <span className="text-5xl font-semibold tabular-nums">{valor}</span> <span className="text-lg text-slate-400">{referencia}</span>
-        </p>
-        <p className="mt-1 text-sm text-slate-500">{detalle}</p>
-      </div>
-      <div title={hintCumplimiento} className="cursor-help text-right">
-        <p className="text-5xl font-semibold tabular-nums" style={{ color }}>
-          {cumplimiento === null ? '—' : `${n0.format(cumplimiento)}%`}
-        </p>
-        <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">cumplimiento</p>
-      </div>
-    </div>
-  );
-}
-
-function Grafico({ titulo, ayuda, alto = 380, children }: { titulo: string; ayuda: string; alto?: number; children: ReactNode }) {
-  return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
-      <h4 className="text-lg font-semibold text-slate-100">{titulo}</h4>
-      <p className="mb-4 text-sm text-slate-400">{ayuda}</p>
-      <div style={{ height: alto }}>
-        <ResponsiveContainer width="100%" height="100%">
-          {children as React.ReactElement}
-        </ResponsiveContainer>
-      </div>
-    </div>
-  );
-}
-
-const tooltipProps = (t: ChartTheme) => ({
-  contentStyle: { background: t.tooltipBg, border: `1px solid ${t.tooltipBorder}`, borderRadius: 8, fontSize: 14 },
-  labelStyle: { color: t.tooltipText },
-});
-
-/** Índice del mes clickeado en un gráfico de recharts (null si se clickeó fuera de una barra). */
-const indiceClick = (s: unknown): number | null => {
-  const i = (s as { activeTooltipIndex?: number } | null)?.activeTooltipIndex;
-  return typeof i === 'number' ? i : null;
-};
-
-function Plegable({ titulo, abierto, onToggle, children }: { titulo: string; abierto: boolean; onToggle: () => void; children: ReactNode }) {
-  return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900">
-      <button type="button" onClick={onToggle} className="flex w-full items-center justify-between px-5 py-4 text-left text-base font-semibold text-slate-200 hover:text-white">
-        {titulo}
-        <span className={`text-xl text-slate-500 transition-transform ${abierto ? 'rotate-90' : ''}`}>›</span>
-      </button>
-      {abierto && <div className="overflow-x-auto border-t border-slate-800 px-3 pb-4">{children}</div>}
-    </div>
-  );
-}
 
 /* ───────────────────────────── 1. Costo financiero ───────────────────────────── */
 
@@ -591,25 +496,7 @@ function Inner() {
   const idxs = per === 'ACU' && year === thisYear && nMeses > 1 ? idxsForPeriodo(per, nMeses - 1) : idxsForPeriodo(per, nMeses);
   const q = useApiQuery<NumerosFinanzas>(['finanzas-numeros', year], `/api/finanzas-numeros?year=${year}`);
   const d = q.data;
-  const queryClient = useQueryClient();
-  const [sincronizando, setSincronizando] = useState(false);
-  const [errorSync, setErrorSync] = useState<string | null>(null);
-
-  /** Descarta la caché del servidor (10 min) y vuelve a leer de Odoo y del BCRA. */
-  async function forzarSync() {
-    setSincronizando(true);
-    setErrorSync(null);
-    try {
-      const res = await fetch(`/api/finanzas-numeros?year=${year}&refresh=1`, { headers: { Accept: 'application/json' } });
-      const body = (await res.json()) as { ok: boolean; data?: NumerosFinanzas; error?: string };
-      if (!res.ok || !body.ok || !body.data) throw new Error(body.error ?? 'No se pudo sincronizar con Odoo.');
-      queryClient.setQueryData(['finanzas-numeros', year], body.data);
-    } catch (err) {
-      setErrorSync(err instanceof Error ? err.message : 'No se pudo sincronizar con Odoo.');
-    } finally {
-      setSincronizando(false);
-    }
-  }
+  const { sincronizando, errorSync, forzarSync } = useForzarSync<NumerosFinanzas>(['finanzas-numeros', year], `/api/finanzas-numeros?year=${year}&refresh=1`);
   const p = d ? agregar(idxs.map((i) => d.meses[i]!).filter(Boolean), year) : null;
 
   return (
@@ -617,21 +504,11 @@ function Inner() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
         <div className="flex flex-col items-end gap-2">
-          <button
-            type="button"
+          <BotonSync
+            sincronizando={sincronizando}
             onClick={forzarSync}
-            disabled={sincronizando}
             title="Vuelve a leer de Odoo (cuentas, cheques y recibos) y la BADLAR del BCRA, sin esperar los 10 minutos de la caché. Tarda unos 15 segundos."
-            className="flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded border border-slate-700 px-3 text-sm text-slate-300 transition-colors hover:border-brand-500 hover:text-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`h-4 w-4 ${sincronizando ? 'animate-spin' : ''}`} aria-hidden="true">
-              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-              <path d="M3 3v5h5" />
-              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-              <path d="M16 16h5v5" />
-            </svg>
-            {sincronizando ? 'Sincronizando…' : 'Forzar sincronización'}
-          </button>
+          />
           <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
         </div>
       </div>
