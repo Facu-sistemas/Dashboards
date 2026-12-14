@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, Res
 import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
 import { fmtFecha, SGC_UMBRAL_AMARILLO as UMBRAL_AMARILLO, SGC_UMBRAL_VERDE as UMBRAL_VERDE } from './sgc-calc';
 import {
-  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, itemsDe, nombreMes, NOMBRE_S, objetivo5sDelMes, porLinea, semaforo,
+  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, itemsDe, nombreMes, NOMBRE_S, objetivo5sDelMes, ponderado, porLinea, semaforo,
   type ItemS5, type NumS, type Seguimiento,
 } from './s5-calc';
 import { Chip, Kpi, Section, SEM_TEXT } from './sgc-ui';
@@ -33,10 +33,7 @@ function datosLinea(seg: Seguimiento, mes: string) {
     .filter((x) => x.p && x.p.pct !== null)
     .sort((a, b) => b.p!.pct! - a.p!.pct!);
   const prom = seg.promedios[mes] ?? null;
-  const promS = (s: NumS) => {
-    const v = delMes.map((x) => x.p!.porS[s]).filter((x): x is number => x !== null);
-    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-  };
+  const promS = (s: NumS) => ponderado(delMes.map((x) => [x.p!.porS[s], x.p!.pesoS[s]]));
   return {
     delMes,
     /** Cuántas de esas áreas tienen auditoría de este mes (el resto arrastra un resultado anterior). */
@@ -270,7 +267,7 @@ function TablaLinea({
           </tbody>
           <tfoot>
             <tr className="text-slate-300">
-              <td className="py-2 pr-3 font-medium">Promedio mensual</td>
+              <td className="py-2 pr-3 font-medium" title="Ponderado por puntos: puntos obtenidos sobre puntos posibles de todas las áreas">Promedio ponderado</td>
               {meses.map((m) => (
                 <td key={m} className="px-2 text-right"><PctSem pct={promedios[m] ?? null} /></td>
               ))}
@@ -333,14 +330,14 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
           label="Línea 3S"
           value={fmtPct(d3.prom)}
           sem={semaforo(d3.prom)}
-          hint={`Promedio simple del último resultado de cada área hasta el mes, sin las de la Línea 4S (${AREAS_4S.join(', ')}). Se evalúa en 1S, 2S y 3S.`}
+          hint={`Ponderado por puntos: puntos obtenidos sobre puntos posibles del último resultado de cada área hasta el mes, sin las de la Línea 4S (${AREAS_4S.join(', ')}). Un área con más preguntas puntuadas pesa más. Se evalúa en 1S, 2S y 3S.`}
           sub={previo ? <>vs {nombreMes(previo)}: <Delta actual={d3.prom} previo={prev3} /></> : `${d3.nuevas} de ${d3.delMes.length} áreas auditadas este mes`}
         />
         <Kpi
           label="Línea 4S"
           value={fmtPct(d4.prom)}
           sem={semaforo(d4.prom)}
-          hint={`Promedio simple del % de ${AREAS_4S.join(', ')}. Estas áreas se evalúan en 1S, 2S, 3S y además 4S (Estandarización), y no cuentan en la Línea 3S.`}
+          hint={`Ponderado por puntos (obtenidos sobre posibles) de ${AREAS_4S.join(', ')}. Estas áreas se evalúan en 1S, 2S, 3S y además 4S (Estandarización), y no cuentan en la Línea 3S.`}
           sub={previo && prev4 !== null ? <>vs {nombreMes(previo)}: <Delta actual={d4.prom} previo={prev4} /></> : `${d4.nuevas} de ${d4.delMes.length} áreas auditadas este mes`}
         />
         {AREAS_4S_EN_CARDS.map(({ area, titulo }) => {
@@ -360,6 +357,10 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
         <Kpi label="Mejor área" value={fmtPct(d3.mejor?.p!.pct ?? null)} sem={semaforo(d3.mejor?.p!.pct ?? null)} hint="El área de la Línea 3S con mayor % del mes." sub={d3.mejor?.f.area} />
         <Kpi label="Peor área" value={fmtPct(d3.peor?.p!.pct ?? null)} sem={semaforo(d3.peor?.p!.pct ?? null)} hint="El área de la Línea 3S con menor % del mes: la primera para atacar." sub={d3.peor?.f.area} />
       </div>
+
+      <p className="-mt-2 text-xs text-slate-500">
+        <b className="text-slate-400">Cómo se calcula:</b> los promedios son ponderados por puntos (puntos obtenidos ÷ puntos posibles de todas las áreas), así que un área con más preguntas puntuadas pesa más. El Exterior suma los puntos de todos sus sectores.
+      </p>
 
       <h3 className="-mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Línea 3S</h3>
       <GraficosLinea titulo="Línea 3S" seg={seg3} mes={mes} sList={S_3S} areaSel={areaSel} setAreaSel={setAreaSel} />

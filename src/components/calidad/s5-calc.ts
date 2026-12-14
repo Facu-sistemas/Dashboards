@@ -272,6 +272,8 @@ export const ESCALA = [
 // ---------- cálculo ----------
 
 export interface ResultadoAuditoria {
+  /** Ítems puntuados de cada S. */
+  nS: Record<NumS, number>;
   /** null = no se evaluó ningún ítem y tampoco hay % manual. */
   pct: number | null;
   porS: Record<NumS, number | null>;
@@ -296,8 +298,8 @@ export function calcAuditoria(a: Pick<Auditoria, 'tipo' | 'area' | 'puntajes' | 
     }
   }
   if (!vals.length)
-    return { pct: a.manual, porS: { 1: null, 2: null, 3: null, 4: null }, evaluados: 0, total: items.length, detalle: false };
-  return { pct: pctDe(vals), porS: { 1: pctDe(porS[1]), 2: pctDe(porS[2]), 3: pctDe(porS[3]), 4: pctDe(porS[4]) }, evaluados: vals.length, total: items.length, detalle: true };
+    return { pct: a.manual, porS: { 1: null, 2: null, 3: null, 4: null }, nS: { 1: 0, 2: 0, 3: 0, 4: 0 }, evaluados: 0, total: items.length, detalle: false };
+  return { pct: pctDe(vals), porS: { 1: pctDe(porS[1]), 2: pctDe(porS[2]), 3: pctDe(porS[3]), 4: pctDe(porS[4]) }, nS: { 1: porS[1].length, 2: porS[2].length, 3: porS[3].length, 4: porS[4].length }, evaluados: vals.length, total: items.length, detalle: true };
 }
 
 export const mesDe = (fecha: string) => fecha.slice(0, 7);
@@ -310,6 +312,9 @@ export function nombreMes(mes: string, largo = false): string {
 export interface PuntoArea {
   pct: number | null;
   porS: Record<NumS, number | null>;
+  /** Ítems puntuados que hay detrás de pct y de cada S: es cuánto pesa el área en los promedios. */
+  peso: number;
+  pesoS: Record<NumS, number>;
   /** Auditorías que alimentan el valor (el Exterior junta varios sectores). */
   auditorias: Auditoria[];
   /** Mes de la auditoría más nueva que se usó. Si es anterior al mes mostrado, el valor viene arrastrado. */
@@ -323,10 +328,18 @@ export interface Seguimiento {
   promedios: Record<string, number | null>;
 }
 
-const prom = (xs: (number | null)[]) => {
-  const v = xs.filter((x): x is number => x !== null);
-  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+/**
+ * Promedio ponderado de [%, peso]. Con peso = ítems puntuados es lo mismo que puntos obtenidos / puntos posibles.
+ * Los que no tienen % no cuentan.
+ */
+export const ponderado = (xs: [number | null, number][]) => {
+  const v = xs.filter((x): x is [number, number] => x[0] !== null && x[1] > 0);
+  const total = v.reduce((t, [, w]) => t + w, 0);
+  return total ? v.reduce((t, [p, w]) => t + p * w, 0) / total : null;
 };
+/** Peso de una auditoría: sus ítems puntuados; si se cargó solo el %, los de su planilla. */
+const pesoDe = (r: ResultadoAuditoria) => r.evaluados || (r.pct !== null ? r.total : 0);
+const promedioDe = (filas: Seguimiento['filas'], mes: string) => ponderado(filas.map((f) => [f.meses[mes]?.pct ?? null, f.meses[mes]?.peso ?? 0]));
 
 /**
  * Arma el seguimiento (la hoja "SEGUIMIENTO POR ÁREAS") a partir de las auditorías cargadas:
@@ -346,7 +359,7 @@ export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
       if (!hasta.length) continue;
       const u = ultima(hasta);
       const r = calcAuditoria(u);
-      mm[mes] = { pct: r.pct, porS: r.porS, auditorias: [u], desde: mesDe(u.fecha) };
+      mm[mes] = { pct: r.pct, porS: r.porS, peso: pesoDe(r), pesoS: r.nS, auditorias: [u], desde: mesDe(u.fecha) };
     }
     filas.push({ area, tipo: 'interior', linea: lineaDe('interior', area), meses: mm });
   }
@@ -356,16 +369,20 @@ export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
     if (!hasta.length) continue;
     const porSector = [...new Set(hasta.map((a) => a.area))].map((s) => ultima(hasta.filter((a) => a.area === s)));
     const rs = porSector.map(calcAuditoria);
+    const deS = (s: NumS) => ponderado(rs.map((r) => [r.porS[s], r.nS[s]]));
+    const nDeS = (s: NumS) => rs.reduce((t, r) => t + r.nS[s], 0);
     mmExt[mes] = {
-      pct: prom(rs.map((r) => r.pct)),
-      porS: { 1: prom(rs.map((r) => r.porS[1])), 2: prom(rs.map((r) => r.porS[2])), 3: prom(rs.map((r) => r.porS[3])), 4: null },
+      pct: ponderado(rs.map((r) => [r.pct, pesoDe(r)])),
+      porS: { 1: deS(1), 2: deS(2), 3: deS(3), 4: null },
+      peso: rs.reduce((t, r) => t + pesoDe(r), 0),
+      pesoS: { 1: nDeS(1), 2: nDeS(2), 3: nDeS(3), 4: 0 },
       auditorias: porSector,
       desde: mesDe(ultima(porSector).fecha),
     };
   }
   filas.push({ area: AREA_EXTERIOR, tipo: 'exterior', linea: '3s', meses: mmExt });
   const promedios: Record<string, number | null> = {};
-  for (const mes of meses) promedios[mes] = prom(filas.map((f) => f.meses[mes]?.pct ?? null));
+  for (const mes of meses) promedios[mes] = promedioDe(filas, mes);
   return { meses, filas: filas.filter((f) => Object.keys(f.meses).length), promedios };
 }
 
@@ -374,7 +391,7 @@ export function porLinea(seg: Seguimiento, linea: Linea): Seguimiento {
   const filas = seg.filas.filter((f) => f.linea === linea);
   const meses = seg.meses.filter((m) => filas.some((f) => f.meses[m]));
   const promedios: Record<string, number | null> = {};
-  for (const m of meses) promedios[m] = prom(filas.map((f) => f.meses[m]?.pct ?? null));
+  for (const m of meses) promedios[m] = promedioDe(filas, m);
   return { meses, filas, promedios };
 }
 
