@@ -217,6 +217,8 @@ export interface PuntoArea {
   porS: Record<NumS, number | null>;
   /** Auditorías que alimentan el valor (el Exterior junta varios sectores). */
   auditorias: Auditoria[];
+  /** Mes de la auditoría más nueva que se usó. Si es anterior al mes mostrado, el valor viene arrastrado. */
+  desde: string;
 }
 export interface Seguimiento {
   meses: string[];
@@ -233,7 +235,9 @@ const prom = (xs: (number | null)[]) => {
 
 /**
  * Arma el seguimiento (la hoja "SEGUIMIENTO POR ÁREAS") a partir de las auditorías cargadas:
- * por área y mes vale la última auditoría del mes; el Exterior es el promedio de la última de cada sector.
+ * en cada mes, cada área vale su última auditoría HASTA ese mes (si no se la auditó, conserva el último resultado,
+ * así una sola carga nueva no hace desaparecer al resto ni mueve todo el promedio). El Exterior es el promedio de la
+ * última de cada sector. Solo se arman los meses que tienen al menos una auditoría.
  */
 export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
   const meses = [...new Set(auditorias.map((a) => mesDe(a.fecha)))].sort();
@@ -243,24 +247,25 @@ export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
   for (const area of nombresInt) {
     const mm: Record<string, PuntoArea> = {};
     for (const mes of meses) {
-      const delMes = auditorias.filter((a) => a.tipo === 'interior' && a.area === area && mesDe(a.fecha) === mes);
-      if (!delMes.length) continue;
-      const u = ultima(delMes);
+      const hasta = auditorias.filter((a) => a.tipo === 'interior' && a.area === area && mesDe(a.fecha) <= mes);
+      if (!hasta.length) continue;
+      const u = ultima(hasta);
       const r = calcAuditoria(u);
-      mm[mes] = { pct: r.pct, porS: r.porS, auditorias: [u] };
+      mm[mes] = { pct: r.pct, porS: r.porS, auditorias: [u], desde: mesDe(u.fecha) };
     }
     filas.push({ area, tipo: 'interior', linea: lineaDe('interior', area), meses: mm });
   }
   const mmExt: Record<string, PuntoArea> = {};
   for (const mes of meses) {
-    const delMes = auditorias.filter((a) => a.tipo === 'exterior' && mesDe(a.fecha) === mes);
-    if (!delMes.length) continue;
-    const porSector = [...new Set(delMes.map((a) => a.area))].map((s) => ultima(delMes.filter((a) => a.area === s)));
+    const hasta = auditorias.filter((a) => a.tipo === 'exterior' && mesDe(a.fecha) <= mes);
+    if (!hasta.length) continue;
+    const porSector = [...new Set(hasta.map((a) => a.area))].map((s) => ultima(hasta.filter((a) => a.area === s)));
     const rs = porSector.map(calcAuditoria);
     mmExt[mes] = {
       pct: prom(rs.map((r) => r.pct)),
       porS: { 1: prom(rs.map((r) => r.porS[1])), 2: prom(rs.map((r) => r.porS[2])), 3: prom(rs.map((r) => r.porS[3])), 4: null },
       auditorias: porSector,
+      desde: mesDe(ultima(porSector).fecha),
     };
   }
   filas.push({ area: AREA_EXTERIOR, tipo: 'exterior', linea: '3s', meses: mmExt });

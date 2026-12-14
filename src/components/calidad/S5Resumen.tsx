@@ -37,6 +37,8 @@ function datosLinea(seg: Seguimiento, mes: string) {
   };
   return {
     delMes,
+    /** Cuántas de esas áreas tienen auditoría de este mes (el resto arrastra un resultado anterior). */
+    nuevas: delMes.filter((x) => x.p!.desde === mes).length,
     prom,
     promS,
     rojas: delMes.filter((x) => semaforo(x.p!.pct) === 'rojo'),
@@ -69,22 +71,22 @@ function GraficosLinea({
   const barras = (
     <Section
       title={`Cumplimiento por área · ${nombreMes(mes, true)}`}
-      subtitle={`Verde desde ${UMBRAL_VERDE}%, amarillo desde ${UMBRAL_AMARILLO}%. Tocá una barra para ver de dónde sale.`}
+      subtitle={`Verde desde ${UMBRAL_VERDE}%, amarillo desde ${UMBRAL_AMARILLO}%. Las barras claras son de un mes anterior (todavía sin auditoría nueva). Tocá una barra para ver de dónde sale.`}
     >
       {delMes.length === 0 ? (
         <p className="py-6 text-center text-sm text-slate-500">Sin auditorías de la {titulo} en {nombreMes(mes, true)}.</p>
       ) : (
         <ResponsiveContainer width="100%" height={delMes.length * 30 + 40}>
-          <BarChart data={delMes.map((x) => ({ area: x.f.area, pct: Math.round(x.p!.pct! * 100) / 100 }))} layout="vertical" margin={{ left: 8, right: 24 }}>
+          <BarChart data={delMes.map((x) => ({ area: x.f.area, pct: Math.round(x.p!.pct! * 100) / 100, desde: x.p!.desde }))} layout="vertical" margin={{ left: 8, right: 24 }}>
             <CartesianGrid stroke={theme.grid} horizontal={false} />
             <XAxis type="number" domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
             <YAxis type="category" dataKey="area" width={190} stroke={theme.axisSecondary} fontSize={11} interval={0} />
-            <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Cumplimiento']} cursor={{ fill: theme.grid }} />
+            <Tooltip contentStyle={tt} formatter={(v: number, _n: string, item: { payload?: { desde: string } }) => [fmtPct(v), item.payload && item.payload.desde !== mes ? `Dato de ${nombreMes(item.payload.desde, true)}` : 'Cumplimiento']} cursor={{ fill: theme.grid }} />
             <ReferenceLine x={UMBRAL_AMARILLO} stroke={theme.warn} strokeDasharray="4 4" />
             <ReferenceLine x={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
             <Bar dataKey="pct" radius={[0, 4, 4, 0]} onClick={(d) => setAreaSel((d as { area: string }).area)} cursor="pointer">
               {delMes.map((x) => (
-                <Cell key={x.f.area} fill={colorSem(x.p!.pct)} opacity={areaSel && areaSel !== x.f.area ? 0.45 : 1} />
+                <Cell key={x.f.area} fill={colorSem(x.p!.pct)} opacity={areaSel && areaSel !== x.f.area ? 0.25 : x.p!.desde !== mes ? 0.45 : 1} />
               ))}
             </Bar>
           </BarChart>
@@ -172,7 +174,7 @@ function TablaLinea({
             <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-500">
               <th className="py-2 pr-3 font-medium" title="Área de planta auditada (el Exterior es el promedio de sus sectores)">Área</th>
               {meses.map((m) => (
-                <th key={m} className="px-2 text-right font-medium" title={`% de cumplimiento de ${nombreMes(m, true)} (última auditoría del mes)`}>{nombreMes(m)}</th>
+                <th key={m} className="px-2 text-right font-medium" title={`% de cumplimiento en ${nombreMes(m, true)}: última auditoría hasta ese mes. En gris claro, si viene de un mes anterior.`}>{nombreMes(m)}</th>
               ))}
               <th className="px-2 text-right font-medium" title="Cambio contra el mes anterior">Variación</th>
               {sList.map((s) => (
@@ -188,9 +190,25 @@ function TablaLinea({
                 <tr key={f.area} onClick={() => setAreaSel(f.area)} className={`cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40 ${areaSel === f.area ? 'bg-slate-800/60' : ''}`}>
                   <td className="py-2 pr-3 text-slate-200">{f.area}</td>
                   {meses.map((m) => (
-                    <td key={m} className="px-2 text-right">{f.meses[m] ? <PctSem pct={f.meses[m]?.pct ?? null} /> : <span className="text-slate-700">—</span>}</td>
+                    <td key={m} className="px-2 text-right">
+                      {!f.meses[m] ? (
+                        <span className="text-slate-700">—</span>
+                      ) : f.meses[m]!.desde === m ? (
+                        <PctSem pct={f.meses[m]!.pct} />
+                      ) : (
+                        <span className="tabular-nums text-slate-500" title={`Sin auditoría en ${nombreMes(m, true)}: es el resultado de ${nombreMes(f.meses[m]!.desde, true)}`}>
+                          {fmtPct(f.meses[m]!.pct)}
+                        </span>
+                      )}
+                    </td>
                   ))}
-                  <td className="px-2 text-right text-xs">{previo && p ? <Delta actual={p.pct} previo={f.meses[previo]?.pct} /> : <span className="text-slate-600">—</span>}</td>
+                  <td className="px-2 text-right text-xs">{p && p.desde !== mes ? (
+                      <span className="text-slate-500" title="Todavía no se auditó este mes">dato de {nombreMes(p.desde)}</span>
+                    ) : previo && p ? (
+                      <Delta actual={p.pct} previo={f.meses[previo]?.pct} />
+                    ) : (
+                      <span className="text-slate-600">—</span>
+                    )}</td>
                   {sList.map((s) => (
                     <td key={s} className={`px-2 text-right tabular-nums ${p && p.porS[s] !== null ? SEM_TEXT[semaforo(p.porS[s])] : 'text-slate-700'} ${peorS === s && p?.porS[s] != null ? 'font-semibold underline decoration-dotted' : ''}`}>
                       {p ? fmtPct(p.porS[s]) : '—'}
@@ -256,7 +274,7 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
             {nombreMes(m, true)}
           </button>
         ))}
-        <span className="ml-auto text-xs text-slate-500">Por área vale la última auditoría del mes</span>
+        <span className="ml-auto text-xs text-slate-500">Por área vale su última auditoría hasta el mes elegido</span>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -264,15 +282,15 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
           label="Línea 3S"
           value={fmtPct(d3.prom)}
           sem={semaforo(d3.prom)}
-          hint={`Promedio simple del % de las áreas auditadas en el mes, sin las de la Línea 4S (${AREAS_4S.join(', ')}). Se evalúa en 1S, 2S y 3S.`}
-          sub={previo ? <>vs {nombreMes(previo)}: <Delta actual={d3.prom} previo={prev3} /></> : `${d3.delMes.length} áreas auditadas`}
+          hint={`Promedio simple del último resultado de cada área hasta el mes, sin las de la Línea 4S (${AREAS_4S.join(', ')}). Se evalúa en 1S, 2S y 3S.`}
+          sub={previo ? <>vs {nombreMes(previo)}: <Delta actual={d3.prom} previo={prev3} /></> : `${d3.nuevas} de ${d3.delMes.length} áreas auditadas este mes`}
         />
         <Kpi
           label="Línea 4S"
           value={fmtPct(d4.prom)}
           sem={semaforo(d4.prom)}
           hint={`Promedio simple del % de ${AREAS_4S.join(', ')}. Estas áreas se evalúan en 1S, 2S, 3S y además 4S (Estandarización), y no cuentan en la Línea 3S.`}
-          sub={previo && prev4 !== null ? <>vs {nombreMes(previo)}: <Delta actual={d4.prom} previo={prev4} /></> : `${d4.delMes.length} áreas auditadas`}
+          sub={previo && prev4 !== null ? <>vs {nombreMes(previo)}: <Delta actual={d4.prom} previo={prev4} /></> : `${d4.nuevas} de ${d4.delMes.length} áreas auditadas este mes`}
         />
         <Kpi
           label="Áreas en rojo"
@@ -301,7 +319,7 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
           actions={<button onClick={() => setAreaSel(null)} className="text-xs text-slate-400 hover:text-slate-200">cerrar ✕</button>}
         >
           {!detalle ? (
-            <p className="text-sm text-slate-500">Este área no tiene auditoría en el mes seleccionado.</p>
+            <p className="text-sm text-slate-500">Este área todavía no tenía auditorías en el mes seleccionado.</p>
           ) : (
             detalle.auditorias.map((a) => {
               const r = calcAuditoria(a);

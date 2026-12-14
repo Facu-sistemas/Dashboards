@@ -5,8 +5,8 @@ import { fmtNum } from './calculos-comercial';
 import type { Resolver } from './tipos';
 
 /**
- * Auditoría 5S de una línea (%), el mismo promedio que muestra Gestión de Calidad > 5S para esa línea: por área vale la última
- * auditoría del mes (el exterior promedia sus sectores) y la línea promedia sus áreas. Línea 3S = el resto de la planta;
+ * Auditoría 5S de una línea (%), el mismo promedio que muestra Gestión de Calidad > 5S para esa línea: por área vale su última
+ * auditoría hasta ese mes (el exterior promedia sus sectores) y la línea promedia sus áreas. Línea 3S = el resto de la planta;
  * Línea 4S = las áreas que además se evalúan en la 4ª S. Solo lectura. Si el mes en curso todavía no tiene auditorías
  * (es mensual), muestra la última disponible y lo aclara en el detalle.
  */
@@ -23,8 +23,11 @@ const auditoria5sDeLinea = (linea: Linea): Resolver => async ({ mes }) => {
         : undefined;
   const valor = usado ? (seg.promedios[usado] ?? null) : null;
   if (!usado || valor == null) return { valor: null, objetivo, detalle: `Ese mes no tiene auditorías 5S de la Línea ${linea.toUpperCase()} cargadas` };
-  const areas = seg.filas.filter((f) => f.meses[usado]?.pct != null).length;
-  const base = `Promedio de ${fmtNum(areas)} áreas de la Línea ${linea.toUpperCase()} en el tablero 5S de Gestión de Calidad`;
+  const conDato = seg.filas.filter((f) => f.meses[usado]?.pct != null);
+  const arrastradas = conDato.filter((f) => f.meses[usado]!.desde !== usado).length;
+  const base =
+    `Promedio de ${fmtNum(conDato.length)} áreas de la Línea ${linea.toUpperCase()} en el tablero 5S de Gestión de Calidad` +
+    (arrastradas ? ` (${fmtNum(arrastradas)} con el último resultado de un mes anterior)` : '');
   return {
     valor: Math.round(valor * 10) / 10,
     objetivo,
