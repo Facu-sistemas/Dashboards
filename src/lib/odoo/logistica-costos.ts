@@ -5,6 +5,7 @@ import { getArgentinaTodayIso } from './oee';
 import { numeroAR } from './rentabilidad/planilla-google';
 import { fechaIso, GID_PLANILLA, leerPestanaPlanilla } from './logistica-planilla';
 import { getFacturacionGerencia } from './facturacion-gerencia';
+import type { ApunteLogistica } from '@/components/logistica/ArbolGastos';
 
 /**
  * Costos logísticos (Logística > Costos logísticos, y LOG-02 / LOG-03 del Tablero central). Todo solo lectura.
@@ -74,6 +75,30 @@ export function getGastosLogisticaMes(mes: string): Promise<GastosLogisticaMes> 
       sumar(out.porEmpresa[empresa]!, cuenta, importe);
     }
     return out;
+  });
+}
+
+/** Los apuntes del plan Logística del mes, uno por uno, para el despliegue de la pestaña. */
+export function getApuntesLogisticaMes(mes: string): Promise<ApunteLogistica[]> {
+  return withTtlCache(`logistica:apuntes2:${mes}`, ttl(mes), async () => {
+    const { start, endExclusive } = monthBounds(mes);
+    const filas = await searchReadAll<Record<string, unknown> & { id: number }>({
+      model: 'account.analytic.line',
+      domain: [['x_plan12_id', '!=', false], ['date', '>=', start], ['date', '<', endExclusive]],
+      fields: ['date', 'company_id', 'x_plan12_id', 'general_account_id', 'partner_id', 'name', 'amount', 'move_line_id'],
+    });
+    const nombre = (v: unknown, def: string) => (Array.isArray(v) ? String((v as [number, string])[1]) : def);
+    return filas.map((f) => ({
+      id: f.id,
+      fecha: String(f.date),
+      empresa: nombre(f.company_id, 'Sin empresa'),
+      categoria: nombre(f.x_plan12_id, 'Sin cuenta'),
+      cuenta: nombre(f.general_account_id, 'Sin cuenta financiera'),
+      contacto: nombre(f.partner_id, 'Sin contacto'),
+      // El nombre del apunte contable trae el comprobante; los cargados a mano no tienen apunte y quedan con la descripción sola.
+      descripcion: nombre(f.move_line_id, String(f.name || 'Sin descripción')),
+      importe: -(Number(f.amount) || 0),
+    }));
   });
 }
 
@@ -374,6 +399,7 @@ export interface CostosLogisticosPeriodo {
     pct: number | null;
     porCuenta: Record<string, number>;
     porEmpresa: Record<string, Record<string, number>>;
+    apuntes: ApunteLogistica[];
     /** Pantalla vieja del Power BI: valor despachado a clientes, recupero de flete y % de recupero. */
     despacho: { facturacion: number; recupero: number; pctRecupero: number | null };
   };
@@ -383,7 +409,7 @@ export async function getCostosLogisticosPeriodo(year: number, desde: number, ha
   const todos = mesesDe(year, 0, 11);
   const elegidos = mesesDe(year, desde, hasta);
   const fact = await getFacturacionGerencia(year);
-  const [gastos, despacho] = await Promise.all([enLotes(todos, getGastosLogisticaMes), enLotes(elegidos, getDespachoValorizadoMes)]);
+  const [gastos, despacho, apuntes] = await Promise.all([enLotes(todos, getGastosLogisticaMes), enLotes(elegidos, getDespachoValorizadoMes), enLotes(elegidos, getApuntesLogisticaMes)]);
   const serie: PuntoGastos[] = todos.map((mes, i) => {
     const facturacion = fact.real.totalPesos[Number(mes.slice(5, 7)) - 1] ?? 0;
     const g = gastos[i]!;
@@ -412,6 +438,7 @@ export async function getCostosLogisticosPeriodo(year: number, desde: number, ha
       pct: totalFact > 0 && totalGastos > 0 ? (totalGastos / totalFact) * 100 : null,
       porCuenta,
       porEmpresa,
+      apuntes: apuntes.flat(),
       despacho: { facturacion: dFact, recupero: dRec, pctRecupero: dFact - dRec > 0 ? (dRec / (dFact - dRec)) * 100 : null },
     },
   };

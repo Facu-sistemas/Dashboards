@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import ArbolGastos, { type ApunteLogistica } from '@/components/logistica/ArbolGastos';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import PeriodPicker, { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
@@ -28,6 +29,7 @@ interface CostosResp {
     pct: number | null;
     porCuenta: Record<string, number>;
     porEmpresa: Record<string, Record<string, number>>;
+    apuntes: ApunteLogistica[];
     despacho: { facturacion: number; recupero: number; pctRecupero: number | null };
   };
 }
@@ -214,28 +216,8 @@ function SeccionCostos({ q, per, year, desde, hasta }: { q: ReturnType<typeof us
                 {pctTxt(d.periodo.despacho.pctRecupero, 2)}
               </Kpi>
             </div>
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <div className="overflow-auto">
-                <table className="w-full text-sm">
-                  <thead className="text-xs uppercase tracking-wide text-slate-400">
-                    <tr>
-                      <th className={th}>Empresa / categoría</th>
-                      <th className={`${th} text-right`}>Importe</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(d.periodo.porEmpresa).map(([emp, cuentas]) => (
-                      <EmpresaFilas key={emp} empresa={emp} cuentas={cuentas} />
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t border-slate-700 font-semibold text-slate-100">
-                      <td className={td}>Total</td>
-                      <td className={`${td} text-right`}>{pesos(d.periodo.gastos)}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+            <div className="flex flex-col gap-4">
+              <ArbolGastos apuntes={d.periodo.apuntes} />
               <div style={{ height: 240 }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
@@ -286,26 +268,6 @@ function SeccionCostos({ q, per, year, desde, hasta }: { q: ReturnType<typeof us
         </>
       )}
     </section>
-  );
-}
-
-function EmpresaFilas({ empresa, cuentas }: { empresa: string; cuentas: Record<string, number> }) {
-  const total = Object.values(cuentas).reduce((a, v) => a + v, 0);
-  return (
-    <>
-      <tr className="border-t border-slate-800 bg-slate-800/30 font-semibold text-slate-100">
-        <td className={td}>{empresa}</td>
-        <td className={`${td} text-right`}>{pesos(total)}</td>
-      </tr>
-      {Object.entries(cuentas)
-        .sort((a, b) => b[1] - a[1])
-        .map(([c, v]) => (
-          <tr key={c} className="border-t border-slate-800 text-slate-300">
-            <td className={`${td} pl-6`}>{c}</td>
-            <td className={`${td} text-right`}>{pesos(v)}</td>
-          </tr>
-        ))}
-    </>
   );
 }
 
