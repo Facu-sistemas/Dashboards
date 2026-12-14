@@ -23,6 +23,8 @@ const VISTAS: { v: Vista; label: string }[] = [
 ];
 type EstadoGuardado = 'idle' | 'guardando' | 'ok' | 'error';
 
+const GRUPOS_PROCEDIMIENTOS = ['General (requisito ISO 9001)', 'Operativo (procesos productivos)'];
+
 function SgcInner() {
   const editable = useSgcEditable();
   const query = useApiQuery<SgcGuardado>(['calidad-sgc'], '/api/calidad-sgc');
@@ -198,7 +200,7 @@ function SgcInner() {
             subtitulo="Generales (requisitos ISO 9001) y operativos (procesos productivos)."
             items={datos.procedimientos}
             onChange={(i) => set('procedimientos', i)}
-            grupoNuevo="Operativo (procesos productivos)"
+            gruposFijos={GRUPOS_PROCEDIMIENTOS}
           />
         </div>
       )}

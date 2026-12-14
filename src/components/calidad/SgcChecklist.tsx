@@ -11,29 +11,31 @@ export default function SgcChecklist({
   subtitulo,
   items,
   onChange,
-  grupoNuevo,
+  gruposFijos,
 }: {
   titulo: string;
   subtitulo: string;
   items: ItemCheck[];
   onChange: (i: ItemCheck[]) => void;
-  grupoNuevo: string;
+  /** Grupos que siempre se muestran (aunque estén vacíos), en este orden. Cada uno tiene su campo para agregar. */
+  gruposFijos: string[];
 }) {
-  const [nuevo, setNuevo] = useState('');
+  const [nuevos, setNuevos] = useState<Record<string, string>>({});
   const [editando, setEditando] = useState(false);
   const editable = useSgcEditable();
   const pct = avanceChecklist(items);
   const grupos = useMemo(() => {
-    const m = new Map<string, ItemCheck[]>();
+    const m = new Map<string, ItemCheck[]>(gruposFijos.map((g) => [g, []]));
     for (const i of items) m.set(i.grupo, [...(m.get(i.grupo) ?? []), i]);
     return [...m.entries()];
-  }, [items]);
+  }, [items, gruposFijos]);
 
   const set = (id: string, patch: Partial<ItemCheck>) => onChange(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
-  const agregar = () => {
-    if (!nuevo.trim()) return;
-    onChange([...items, { id: nuevoId('i'), nombre: nuevo.trim(), grupo: grupoNuevo, estado: null, nota: '' }]);
-    setNuevo('');
+  const agregar = (grupo: string) => {
+    const nombre = nuevos[grupo]?.trim();
+    if (!nombre) return;
+    onChange([...items, { id: nuevoId('i'), nombre, grupo, estado: null, nota: '' }]);
+    setNuevos((v) => ({ ...v, [grupo]: '' }));
   };
   const terminados = items.filter((i) => i.estado === 'terminado').length;
   const aplican = items.filter((i) => i.estado !== 'na').length;
@@ -105,14 +107,20 @@ export default function SgcChecklist({
               </fieldset>
             </div>
           ))}
+          {editando && (
+            <div className="mb-3 mt-1 flex gap-2 px-2">
+              <input
+                value={nuevos[grupo] ?? ''}
+                onChange={(e) => setNuevos((v) => ({ ...v, [grupo]: e.target.value }))}
+                onKeyDown={(e) => e.key === 'Enter' && agregar(grupo)}
+                placeholder={`Nuevo ítem en ${grupo}…`}
+                className={`${inputCls} max-w-md`}
+              />
+              <button onClick={() => agregar(grupo)} className={btnCls} title={`Se agrega a la lista ${grupo}`}>+ Agregar</button>
+            </div>
+          )}
         </div>
       ))}
-      {editando && (
-        <div className="flex gap-2">
-          <input value={nuevo} onChange={(e) => setNuevo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && agregar()} placeholder="Nuevo ítem…" className={`${inputCls} max-w-md`} />
-          <button onClick={agregar} className={btnCls}>+ Agregar</button>
-        </div>
-      )}
     </Section>
   );
 }
