@@ -37,3 +37,27 @@ const auditoria5sDeLinea = (linea: Linea): Resolver => async ({ mes }) => {
 
 export const auditoria5s3s = auditoria5sDeLinea('3s');
 export const auditoria5s4s = auditoria5sDeLinea('4s');
+
+/** Auditoría 5S de un área sola: su última auditoría hasta el mes, el mismo número que su card en Gestión de Calidad > 5S. */
+const auditoria5sDeArea = (area: string): Resolver => async ({ mes }) => {
+  const objetivo = objetivo5sDelMes(mes);
+  const { disponible, auditorias } = await leer5s();
+  if (!disponible) return { valor: null, objetivo, detalle: 'La tabla de auditorías 5S no está disponible' };
+  const fila = armarSeguimiento(auditorias).filas.find((f) => f.area === area);
+  const usado =
+    fila?.meses[mes]?.pct != null
+      ? mes
+      : mes === mesDe(hoyArgentina())
+        ? Object.keys(fila?.meses ?? {}).sort().reverse().find((m) => m < mes && fila!.meses[m]!.pct != null)
+        : undefined;
+  const punto = usado ? fila!.meses[usado] : undefined;
+  if (!punto || punto.pct == null) return { valor: null, objetivo, detalle: `Ese mes no tiene auditoría 5S de ${area} cargada` };
+  return {
+    valor: Math.round(punto.pct * 10) / 10,
+    objetivo,
+    detalle: `Auditoría 5S de ${area} en el tablero de Gestión de Calidad` + (punto.desde !== mes ? `. Último dato: ${nombreMes(punto.desde, true)}` : ''),
+  };
+};
+
+export const auditoria5sAlmacen = auditoria5sDeArea('Almacén');
+export const auditoria5sDeposito = auditoria5sDeArea('Depósito producto terminado');

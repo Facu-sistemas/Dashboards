@@ -23,7 +23,7 @@ import { cargaM3 } from './cargaM3';
 import { costoLogistico } from './costoLogistico';
 import { costoM3 } from './costoM3';
 import { stockRotacion } from './stockRotacion';
-import { auditoria5s3s, auditoria5s4s } from './auditoria5s';
+import { auditoria5s3s, auditoria5s4s, auditoria5sAlmacen, auditoria5sDeposito } from './auditoria5s';
 import { productividadMo } from './productividadMo';
 
 /**
@@ -57,6 +57,8 @@ export const RESOLVERS: Record<string, Resolver> = {
   desvioEntrega,
   auditoria5s3s,
   auditoria5s4s,
+  auditoria5sDeposito,
+  auditoria5sAlmacen,
   productividadMo,
   // Resultado de auditoría de calidad = avance del SGC ISO 9001 (mismo cálculo que el indicador de avance SGC)
   auditoriaCalidad: avanceSgc,
