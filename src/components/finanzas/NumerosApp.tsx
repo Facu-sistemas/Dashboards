@@ -85,18 +85,18 @@ function agregar(meses: MesNumeros[], year: number): Periodo {
 
 /* ───────────────────────────── Piezas comunes ───────────────────────────── */
 
-const th = 'px-2 py-2 text-right font-semibold whitespace-nowrap';
-const thL = 'px-2 py-2 text-left font-semibold whitespace-nowrap';
-const td = 'px-2 py-1.5 text-right tabular-nums whitespace-nowrap';
-const tdL = 'px-2 py-1.5 text-left whitespace-nowrap';
+const th = 'px-3 py-2.5 text-right font-semibold whitespace-nowrap';
+const thL = 'px-3 py-2.5 text-left font-semibold whitespace-nowrap';
+const td = 'px-3 py-2 text-right tabular-nums whitespace-nowrap';
+const tdL = 'px-3 py-2 text-left whitespace-nowrap';
 
 function Objetivo({ numero, titulo, subtitulo, children }: { numero: string; titulo: string; subtitulo: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+    <section className="flex flex-col gap-5 rounded-xl border border-slate-800 bg-slate-900/60 p-6 lg:p-8">
       <div>
-        <p className="text-[10px] font-semibold uppercase tracking-widest text-brand-400">{numero}</p>
-        <h3 className="text-base font-semibold text-slate-100">{titulo}</h3>
-        <p className="text-xs text-slate-400">{subtitulo}</p>
+        <p className="text-xs font-semibold uppercase tracking-widest text-brand-400">{numero}</p>
+        <h3 className="mt-1 text-2xl font-semibold text-slate-100">{titulo}</h3>
+        <p className="mt-1 text-sm text-slate-400">{subtitulo}</p>
       </div>
       {children}
     </section>
@@ -107,28 +107,28 @@ function Objetivo({ numero, titulo, subtitulo, children }: { numero: string; tit
 function Resumen({ valor, referencia, detalle, cumplimiento, hint, hintCumplimiento }: { valor: string; referencia: string; detalle: string; cumplimiento: number | null; hint: string; hintCumplimiento: string }) {
   const color = colorEstado(estadoCumplimiento(cumplimiento));
   return (
-    <div className="flex items-center justify-between gap-4 rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3">
+    <div className="flex items-center justify-between gap-6 rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5">
       <div title={hint} className="cursor-help">
         <p className="text-slate-100">
-          <span className="text-2xl font-semibold tabular-nums">{valor}</span> <span className="text-sm text-slate-400">{referencia}</span>
+          <span className="text-5xl font-semibold tabular-nums">{valor}</span> <span className="text-lg text-slate-400">{referencia}</span>
         </p>
-        <p className="text-xs text-slate-500">{detalle}</p>
+        <p className="mt-1 text-sm text-slate-500">{detalle}</p>
       </div>
       <div title={hintCumplimiento} className="cursor-help text-right">
-        <p className="text-2xl font-semibold tabular-nums" style={{ color }}>
+        <p className="text-5xl font-semibold tabular-nums" style={{ color }}>
           {cumplimiento === null ? '—' : `${n0.format(cumplimiento)}%`}
         </p>
-        <p className="text-[10px] uppercase tracking-wide text-slate-500">cumplimiento</p>
+        <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">cumplimiento</p>
       </div>
     </div>
   );
 }
 
-function Grafico({ titulo, ayuda, alto = 240, children }: { titulo: string; ayuda: string; alto?: number; children: ReactNode }) {
+function Grafico({ titulo, ayuda, alto = 380, children }: { titulo: string; ayuda: string; alto?: number; children: ReactNode }) {
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
-      <h4 className="text-sm font-semibold text-slate-100">{titulo}</h4>
-      <p className="mb-3 text-xs text-slate-400">{ayuda}</p>
+    <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+      <h4 className="text-lg font-semibold text-slate-100">{titulo}</h4>
+      <p className="mb-4 text-sm text-slate-400">{ayuda}</p>
       <div style={{ height: alto }}>
         <ResponsiveContainer width="100%" height="100%">
           {children as React.ReactElement}
@@ -139,7 +139,7 @@ function Grafico({ titulo, ayuda, alto = 240, children }: { titulo: string; ayud
 }
 
 const tooltipProps = (t: ChartTheme) => ({
-  contentStyle: { background: t.tooltipBg, border: `1px solid ${t.tooltipBorder}`, borderRadius: 8, fontSize: 12 },
+  contentStyle: { background: t.tooltipBg, border: `1px solid ${t.tooltipBorder}`, borderRadius: 8, fontSize: 14 },
   labelStyle: { color: t.tooltipText },
 });
 
@@ -152,11 +152,11 @@ const indiceClick = (s: unknown): number | null => {
 function Plegable({ titulo, abierto, onToggle, children }: { titulo: string; abierto: boolean; onToggle: () => void; children: ReactNode }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900">
-      <button type="button" onClick={onToggle} className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-slate-200 hover:text-white">
+      <button type="button" onClick={onToggle} className="flex w-full items-center justify-between px-5 py-4 text-left text-base font-semibold text-slate-200 hover:text-white">
         {titulo}
-        <span className={`text-slate-500 transition-transform ${abierto ? 'rotate-90' : ''}`}>›</span>
+        <span className={`text-xl text-slate-500 transition-transform ${abierto ? 'rotate-90' : ''}`}>›</span>
       </button>
-      {abierto && <div className="overflow-x-auto border-t border-slate-800 px-2 pb-3">{children}</div>}
+      {abierto && <div className="overflow-x-auto border-t border-slate-800 px-3 pb-4">{children}</div>}
     </div>
   );
 }
@@ -171,7 +171,7 @@ function CostoFinanciero({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
   const cumplimiento = p.pctCosto !== null && p.pctCosto > 0 ? (meta / p.pctCosto) * 100 : null;
   const datos = d.meses.map((m) => ({
     nombre: etiquetaMes(m.mes),
-    actual: m.pctCosto === null ? null : Math.round(m.pctCosto * 100) / 100,
+    actual: m.pctCosto === null || m.enCurso ? null : Math.round(m.pctCosto * 100) / 100,
     anterior: m.pctCostoAnioAnterior === null ? null : Math.round(m.pctCostoAnioAnterior * 100) / 100,
   }));
   const abrirMes = (i: number | null) => {
@@ -193,20 +193,20 @@ function CostoFinanciero({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
         }
         hintCumplimiento={`Meta ÷ real × 100 (${pct(meta, 1)} ÷ ${pct(p.pctCosto)}). Más de 100% = por debajo de la meta.`}
       />
-      <Grafico titulo={`Evolución ${d.year} vs ${d.year - 1}`} ayuda={`% de la facturación que se va en costo financiero, mes a mes. La línea punteada es la meta. Click en un mes para ver el desglose por cuenta.${d.year - 1 === 2025 ? ' 2025 son los valores fijos del proyecto de Anto (Odoo arrancó en abril de 2025).' : ''}`}>
+      <Grafico titulo={`Evolución ${d.year} vs ${d.year - 1}`} ayuda={`% de la facturación que se va en costo financiero, mes a mes. La línea punteada es la meta; el mes en curso no se dibuja (está en la tabla). Click en un mes para ver el desglose por cuenta.${d.year - 1 === 2025 ? ' 2025 son los valores fijos del proyecto de Anto (Odoo arrancó en abril de 2025).' : ''}`}>
         <LineChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }} onClick={(s) => abrirMes(indiceClick(s))} style={{ cursor: 'pointer' }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-          <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} />
-          <YAxis stroke={t.axis} fontSize={12} width={40} tickFormatter={(v) => `${v}%`} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={52} tickFormatter={(v) => `${v}%`} />
           <Tooltip {...tooltipProps(t)} formatter={(v, n) => [pct(v == null ? null : Number(v)), n]} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          <ReferenceLine y={meta} stroke={t.warn} strokeDasharray="4 4" label={{ value: `Meta ${pct(meta, 1)}`, fill: t.warn, fontSize: 11, position: 'insideTopRight' }} />
-          <Line dataKey="anterior" name={String(d.year - 1)} stroke={t.axis} strokeDasharray="5 4" strokeWidth={2} dot={{ r: 3 }} connectNulls isAnimationActive={false} />
-          <Line dataKey="actual" name={String(d.year)} stroke={t.primary} strokeWidth={2.5} dot={{ r: 4 }} isAnimationActive={false} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
+          <ReferenceLine y={meta} stroke={t.warn} strokeDasharray="4 4" label={{ value: `Meta ${pct(meta, 1)}`, fill: t.warn, fontSize: 13, position: 'insideTopRight' }} />
+          <Line dataKey="anterior" name={String(d.year - 1)} stroke={t.axis} strokeDasharray="5 4" strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
+          <Line dataKey="actual" name={String(d.year)} stroke={t.primary} strokeWidth={2.5} dot={{ r: 5 }} isAnimationActive={false} />
         </LineChart>
       </Grafico>
       <Plegable titulo="Desglose por mes y por cuenta" abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
-        <table className="w-full text-xs text-slate-300">
+        <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
@@ -242,7 +242,7 @@ function CostoFinanciero({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
                     m.costo.cuentas.map((c) => (
                       <tr key={c.codigo} className="bg-slate-950/40 text-slate-400">
                         <td className={`${tdL} pl-6`} colSpan={4}>
-                          <span className="mr-2 font-mono text-[10px] text-slate-500">{c.codigo}</span>
+                          <span className="mr-2 font-mono text-xs text-slate-500">{c.codigo}</span>
                           {c.nombre}
                         </td>
                         <td className={td}>{pesos(c.monto)}</td>
@@ -288,23 +288,23 @@ function TasaVentaValores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
       <Grafico titulo="Tasa efectiva, BADLAR y plazo" ayuda="Barras: tasa efectiva del mes. Línea: BADLAR del mes. Puntos grises (eje derecho): plazo promedio ponderado de los cheques vendidos, en días.">
         <ComposedChart data={datos} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-          <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} />
-          <YAxis yAxisId="t" stroke={t.axis} fontSize={12} width={40} tickFormatter={(v) => `${v}%`} />
-          <YAxis yAxisId="d" orientation="right" stroke={t.axis} fontSize={11} width={40} tickFormatter={(v) => `${v} d`} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis yAxisId="t" stroke={t.axis} fontSize={14} width={52} tickFormatter={(v) => `${v}%`} />
+          <YAxis yAxisId="d" orientation="right" stroke={t.axis} fontSize={13} width={52} tickFormatter={(v) => `${v} d`} />
           <Tooltip {...tooltipProps(t)} formatter={(v, n) => (n === 'Plazo' ? [`${v} días`, n] : [pct(v == null ? null : Number(v), 1), n])} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
           <Bar yAxisId="t" dataKey="tasa" name="Tasa efectiva" isAnimationActive={false}>
             {datos.map((x, i) => (
               <Cell key={i} fill={x.tasa !== null && x.badlar !== null ? colorEstado(estadoCumplimiento((x.badlar / x.tasa) * 100)) : t.mutedBar} />
             ))}
-            <LabelList dataKey="tasa" position="top" fontSize={10} fill={t.axisSecondary} formatter={(v: unknown) => (v == null ? '' : `${n1.format(Number(v))}%`)} />
+            <LabelList dataKey="tasa" position="top" fontSize={12} fill={t.axisSecondary} formatter={(v: unknown) => (v == null ? '' : `${n1.format(Number(v))}%`)} />
           </Bar>
-          <Line yAxisId="t" dataKey="badlar" name="BADLAR" stroke={t.primary} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3 }} connectNulls isAnimationActive={false} />
+          <Line yAxisId="t" dataKey="badlar" name="BADLAR" stroke={t.primary} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 4 }} connectNulls isAnimationActive={false} />
           <Line yAxisId="d" dataKey="plazo" name="Plazo" stroke={t.axis} strokeWidth={0} dot={{ r: 3, fill: t.axis }} isAnimationActive={false} />
         </ComposedChart>
       </Grafico>
       <Plegable titulo="Detalle por mes" abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
-        <table className="w-full text-xs text-slate-300">
+        <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
@@ -396,20 +396,20 @@ function CostoClientes({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
       <Grafico titulo="Costo de financiar a los clientes, mes a mes" ayuda="Barras: costo del mes. Línea punteada: promedio de los meses cerrados. Click en un mes para ver el detalle por cliente.">
         <BarChart data={datos} margin={{ top: 16, right: 16, left: 0, bottom: 0 }} onClick={(s) => elegir(indiceClick(s))} style={{ cursor: 'pointer' }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-          <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} />
-          <YAxis stroke={t.axis} fontSize={12} width={40} tickFormatter={(v) => `${v}%`} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={52} tickFormatter={(v) => `${v}%`} />
           <Tooltip {...tooltipProps(t)} formatter={(v) => [pct(v == null ? null : Number(v)), 'Costo']} />
-          {promedio !== null && <ReferenceLine y={Math.round(promedio * 10000) / 100} stroke={t.warn} strokeDasharray="4 4" label={{ value: `Prom. ${pct(promedio * 100)}`, fill: t.warn, fontSize: 11, position: 'insideTopRight' }} />}
+          {promedio !== null && <ReferenceLine y={Math.round(promedio * 10000) / 100} stroke={t.warn} strokeDasharray="4 4" label={{ value: `Prom. ${pct(promedio * 100)}`, fill: t.warn, fontSize: 13, position: 'insideTopRight' }} />}
           <Bar dataKey="costo" isAnimationActive={false}>
             {d.meses.map((m) => (
               <Cell key={m.mes} fill={mesSel === m.mes ? t.primary : promedio !== null && m.costoClientes !== null ? colorEstado(estadoCumplimiento((promedio / m.costoClientes) * 100)) : t.mutedBar} />
             ))}
-            <LabelList dataKey="costo" position="top" fontSize={10} fill={t.axisSecondary} formatter={(v: unknown) => (v == null ? '' : `${n1.format(Number(v))}%`)} />
+            <LabelList dataKey="costo" position="top" fontSize={12} fill={t.axisSecondary} formatter={(v: unknown) => (v == null ? '' : `${n1.format(Number(v))}%`)} />
           </Bar>
         </BarChart>
       </Grafico>
       <Plegable titulo="Detalle por mes" abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
-        <table className="w-full text-xs text-slate-300">
+        <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
@@ -446,11 +446,11 @@ function CostoClientes({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
         </table>
         {mesSel && (
           <div className="mt-4">
-            <p className="mb-2 px-2 text-xs font-semibold text-slate-300">
+            <p className="mb-2 px-3 text-sm font-semibold text-slate-300">
               Clientes de {etiquetaMes(mesSel)} {mesSel.slice(0, 4)} · ordenados por monto cobrado · {clientes.length} clientes
             </p>
             <div className="max-h-96 overflow-y-auto">
-              <table className="w-full text-xs text-slate-300">
+              <table className="w-full text-sm text-slate-300">
                 <thead className="sticky top-0 bg-slate-900 text-slate-400">
                   <tr>
                     <th className={thL}>Cliente</th>
@@ -507,17 +507,17 @@ function Proveedores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
   return (
     <Objetivo numero="Objetivo 1.3" titulo="Reducción del costo financiero · proveedores" subtitulo="¿Convenía pagarle al proveedor en dólares a plazo, o pagarle antes descontando cheques? TNA implícita del dólar a 60 días contra la tasa de venta de valores.">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3" title="Saldo de la cuenta 4.2.0.50.009 Diferencia de cambio en el período elegido (dos empresas, sin el asiento de cierre).">
-          <p className="text-[10px] uppercase tracking-wide text-slate-500">Diferencia de cambio · {p.etiqueta.toLowerCase()}</p>
-          <p className="text-2xl font-semibold tabular-nums text-slate-100">{pesosM(p.difCambio)}</p>
+        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5" title="Saldo de la cuenta 4.2.0.50.009 Diferencia de cambio en el período elegido (dos empresas, sin el asiento de cierre).">
+          <p className="text-xs uppercase tracking-wide text-slate-500">Diferencia de cambio · {p.etiqueta.toLowerCase()}</p>
+          <p className="mt-1 text-4xl font-semibold tabular-nums text-slate-100">{pesosM(p.difCambio)}</p>
         </div>
-        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3" title={`Saldo de la cuenta 4.2.0.50.009 Diferencia de cambio de enero a hoy de ${d.year}.`}>
-          <p className="text-[10px] uppercase tracking-wide text-slate-500">Acumulado {d.year}</p>
-          <p className="text-2xl font-semibold tabular-nums text-slate-100">{pesosM(anio)}</p>
+        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5" title={`Saldo de la cuenta 4.2.0.50.009 Diferencia de cambio de enero a hoy de ${d.year}.`}>
+          <p className="text-xs uppercase tracking-wide text-slate-500">Acumulado {d.year}</p>
+          <p className="mt-1 text-4xl font-semibold tabular-nums text-slate-100">{pesosM(anio)}</p>
         </div>
-        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3" title="Meses del período en que la TNA del dólar a 60 días quedó por debajo de la tasa de venta de valores (convenía pagar a plazo).">
-          <p className="text-[10px] uppercase tracking-wide text-slate-500">Meses en que convenía pagar a plazo</p>
-          <p className="text-2xl font-semibold tabular-nums text-slate-100">
+        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5" title="Meses del período en que la TNA del dólar a 60 días quedó por debajo de la tasa de venta de valores (convenía pagar a plazo).">
+          <p className="text-xs uppercase tracking-wide text-slate-500">Meses en que convenía pagar a plazo</p>
+          <p className="mt-1 text-4xl font-semibold tabular-nums text-slate-100">
             {p.meses.filter((m) => lectura(m) === 'plazo').length} <span className="text-sm text-slate-400">de {p.meses.filter((m) => lectura(m) !== null).length}</span>
           </p>
         </div>
@@ -525,17 +525,17 @@ function Proveedores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
       <Grafico titulo="Dólar a 60 días vs venta de valores" ayuda="TNA implícita de la suba del dólar en los 60 días anteriores al cierre de cada mes, contra la tasa efectiva de venta de valores del mismo mes. Si el dólar sube menos que lo que cuesta descontar, conviene pagar a plazo.">
         <LineChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-          <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} />
-          <YAxis stroke={t.axis} fontSize={12} width={44} tickFormatter={(v) => `${v}%`} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+          <YAxis stroke={t.axis} fontSize={14} width={56} tickFormatter={(v) => `${v}%`} />
           <Tooltip {...tooltipProps(t)} formatter={(v, n) => [pct(v == null ? null : Number(v), 1), n]} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
           <ReferenceLine y={0} stroke={t.axis} />
-          <Line dataKey="dolar" name="Dólar (TNA 60 d)" stroke={t.warn} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
-          <Line dataKey="vv" name="Venta de valores (TNA)" stroke={t.primary} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+          <Line dataKey="dolar" name="Dólar (TNA 60 d)" stroke={t.warn} strokeWidth={2} dot={{ r: 5 }} isAnimationActive={false} />
+          <Line dataKey="vv" name="Venta de valores (TNA)" stroke={t.primary} strokeWidth={2} dot={{ r: 5 }} isAnimationActive={false} />
         </LineChart>
       </Grafico>
       <Plegable titulo="Detalle por mes" abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
-        <table className="w-full text-xs text-slate-300">
+        <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
@@ -571,7 +571,7 @@ function Proveedores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
               })}
           </tbody>
         </table>
-        <p className="px-2 pt-2 text-[11px] text-slate-500">Mira hacia atrás, ya sabiendo cómo se movió el dólar: sirve para entender el patrón, no garantiza lo que va a pasar el mes que viene.</p>
+        <p className="px-3 pt-3 text-xs text-slate-500">Mira hacia atrás, ya sabiendo cómo se movió el dólar: sirve para entender el patrón, no garantiza lo que va a pasar el mes que viene.</p>
       </Plegable>
     </Objetivo>
   );
@@ -585,7 +585,9 @@ function Inner() {
   const [per, setPer] = useState('ACU');
   usePeriodoGerenciaDeUrl(setYear, setPer);
   const nMeses = year === thisYear ? new Date().getMonth() + 1 : year < thisYear ? 12 : 0;
-  const idxs = idxsForPeriodo(per, nMeses);
+  // "Acumulado" corta en el último mes cerrado (como en el proyecto de Anto): el mes en curso todavía no tiene todos
+  // los gastos bancarios, ventas de cheques ni recibos. Se sigue pudiendo mirar eligiéndolo como mes.
+  const idxs = per === 'ACU' && year === thisYear && nMeses > 1 ? idxsForPeriodo(per, nMeses - 1) : idxsForPeriodo(per, nMeses);
   const q = useApiQuery<NumerosFinanzas>(['finanzas-numeros', year], `/api/finanzas-numeros?year=${year}`);
   const d = q.data;
   const p = d ? agregar(idxs.map((i) => d.meses[i]!).filter(Boolean), year) : null;
@@ -610,7 +612,7 @@ function Inner() {
               El período incluye el mes en curso: los gastos bancarios, las ventas de cheques y los recibos se siguen cargando, así que los valores pueden cambiar.
             </p>
           )}
-          <div className="grid grid-cols-1 gap-6 2xl:grid-cols-2">
+          <div className="flex flex-col gap-8">
             <CostoFinanciero d={d} p={p} />
             <TasaVentaValores d={d} p={p} />
             <CostoClientes d={d} p={p} />
