@@ -5,6 +5,9 @@ import { corteDelMes, inicioConHistorial } from './calculos-cartera';
 import { datosCartera } from './cartera-datos';
 import type { Resolver } from './tipos';
 
+/** El ISC pondera la categoría sobre todo el historial, como siempre; la pestaña pasó su ventana por defecto a 12 meses (15/12/2026) y ya no muestra el ISC. */
+const PARETO = 'all';
+
 /**
  * Salud de cliente (%): el ISC (índice de salud de la cartera) de Comercial > Salud de la Cartera, con los controles por defecto de esa pestaña
  * (activo = compró en los últimos 90 días por más de $1.000.000, dormido desde 180 días). Cada cliente suma según su categoría (A, B o C) y
@@ -20,7 +23,7 @@ export const saludCartera: Resolver = async ({ mes }) => {
   if (ds < desde) {
     return { valor: null, detalle: `El historial de pedidos arranca el ${minDate}: antes del ${desde} no se puede distinguir un cliente dormido de uno perdido` };
   }
-  const snap = computeSnapshot(byClient, minDate, ds, C.periodoActivo, C.montoMinimo, C.umbralDormido, C.paretoMode);
+  const snap = computeSnapshot(byClient, minDate, ds, C.periodoActivo, C.montoMinimo, C.umbralDormido, PARETO);
   const n: Record<string, number> = { Activo: 0, Nuevo: 0, Dormido: 0, Perdido: 0 };
   for (const c of snap.clientStats) n[c.estado] = (n[c.estado] ?? 0) + 1;
   return {

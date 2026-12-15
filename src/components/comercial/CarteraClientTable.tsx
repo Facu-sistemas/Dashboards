@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
-import { computeMovimiento, type Categoria, type ClienteStat, type Estado, type Movimiento, type Snapshot } from './cartera-clientes-calc';
+import { MESES_MIN_A, computeMovimiento, type Categoria, type ClienteStat, type Estado, type Movimiento, type Snapshot } from './cartera-clientes-calc';
 import { formatCompactCurrency } from '@/components/gerencia/format';
 import { imprimirCarteraClientes } from './cartera-clientes-print';
 
 interface Props {
   snap: Snapshot;
   snapPrev: Snapshot;
+  /** Clientes del 80% de las ventas con pocas compras: no cuentan como A. */
+  puntuales: Set<number>;
   clients: string[];
   vendors: string[];
 }
@@ -15,7 +17,9 @@ type SortKey = 'nombre' | 'cat' | 'estado' | 'movimiento' | 'ultima' | 'dias' | 
 const PAGE_SIZE = 25;
 
 const ESTADOS: Estado[] = ['Activo', 'Dormido', 'Perdido', 'Nuevo'];
-const CATS: Categoria[] = ['A', 'B', 'C'];
+/** Categoría que se muestra: la Pareto, con los de compra puntual separados de los A. */
+type CatVista = Categoria | 'A puntual';
+const CATS: CatVista[] = ['A', 'A puntual', 'B', 'C'];
 const MOVIMIENTOS: Movimiento[] = ['Recuperado', 'Nuevo (primera compra)', 'Caído', 'Sin cambio'];
 
 const ESTADO_PILL: Record<Estado, string> = {
@@ -67,10 +71,10 @@ function CheckGroup<T extends string>({
   );
 }
 
-export default function CarteraClientTable({ snap, snapPrev, clients, vendors }: Props) {
+export default function CarteraClientTable({ snap, snapPrev, puntuales, clients, vendors }: Props) {
   const [search, setSearch] = useState('');
   const [fEstado, setFEstado] = useState<Set<Estado>>(new Set());
-  const [fCat, setFCat] = useState<Set<Categoria>>(new Set());
+  const [fCat, setFCat] = useState<Set<CatVista>>(new Set());
   const [fMov, setFMov] = useState<Set<Movimiento>>(new Set());
   const [fVend, setFVend] = useState('');
   const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'monto', dir: -1 });
@@ -84,11 +88,11 @@ export default function CarteraClientTable({ snap, snapPrev, clients, vendors }:
 
   const rows = useMemo(() => {
     const searchUpper = search.toUpperCase();
-    let list = snap.clientStats.map((c) => ({ c, movimiento: computeMovimiento(c, snapPrev.byCi) }));
+    let list = snap.clientStats.map((c) => ({ c, cat: (puntuales.has(c.ci) ? 'A puntual' : c.cat) as CatVista, movimiento: computeMovimiento(c, snapPrev.byCi) }));
 
     if (searchUpper) list = list.filter((r) => clients[r.c.ci]!.toUpperCase().includes(searchUpper));
     if (fEstado.size > 0) list = list.filter((r) => fEstado.has(r.c.estado));
-    if (fCat.size > 0) list = list.filter((r) => fCat.has(r.c.cat));
+    if (fCat.size > 0) list = list.filter((r) => fCat.has(r.cat));
     if (fMov.size > 0) list = list.filter((r) => fMov.has(r.movimiento as Movimiento));
     if (fVend) list = list.filter((r) => vendors[r.c.vendor] === fVend);
 
@@ -98,7 +102,7 @@ export default function CarteraClientTable({ snap, snapPrev, clients, vendors }:
         case 'nombre':
           return dir * clients[a.c.ci]!.localeCompare(clients[b.c.ci]!);
         case 'cat':
-          return dir * a.c.cat.localeCompare(b.c.cat);
+          return dir * a.cat.localeCompare(b.cat);
         case 'estado':
           return dir * a.c.estado.localeCompare(b.c.estado);
         case 'movimiento':
@@ -118,7 +122,7 @@ export default function CarteraClientTable({ snap, snapPrev, clients, vendors }:
     });
 
     return list;
-  }, [snap, snapPrev, clients, vendors, search, fEstado, fCat, fMov, fVend, sort]);
+  }, [snap, snapPrev, puntuales, clients, vendors, search, fEstado, fCat, fMov, fVend, sort]);
 
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const clampedPage = Math.min(page, totalPages - 1);
@@ -251,11 +255,16 @@ export default function CarteraClientTable({ snap, snapPrev, clients, vendors }:
                 </td>
               </tr>
             )}
-            {pageRows.map(({ c, movimiento }) => (
+            {pageRows.map(({ c, cat, movimiento }) => (
               <tr key={c.ci} className="border-b border-slate-800/60 last:border-0 hover:bg-slate-800/40">
                 <td className="py-2 px-3 text-slate-200">{clients[c.ci]}</td>
                 <td className="py-2 px-3">
-                  <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300">{c.cat}</span>
+                  <span
+                    title={cat === 'A puntual' ? `Está en el 80% de las ventas, pero compró en menos de ${MESES_MIN_A} meses: no cuenta como cliente A.` : undefined}
+                    className="whitespace-nowrap rounded-full bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300"
+                  >
+                    {cat}
+                  </span>
                 </td>
                 <td className="py-2 px-3">
                   <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ESTADO_PILL[c.estado]}`}>{c.estado}</span>

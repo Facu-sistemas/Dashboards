@@ -17,7 +17,7 @@ export const CONTROLES_DEFAULT: Omit<Controles, 'cutoffStr'> = {
   periodoActivo: 90,
   montoMinimo: 1_000_000,
   umbralDormido: 180,
-  paretoMode: 'all',
+  paretoMode: '12',
   compareDays: 365,
 };
 
@@ -189,67 +189,13 @@ export function computeMovimiento(c: ClienteStat, prevByCi: Map<number, ClienteS
   return 'Sin cambio';
 }
 
-/* ================= trailing monthly snapshots ================= */
-
-export interface TrailingPoint {
-  label: string; // YYYY-MM
-  ds: string;
-  snap: Snapshot;
-}
-
-/** 12 trailing monthly snapshots ending at `cutoffStr`, skipping months before `umbralDormido` days have elapsed since the dataset's first record (before that, "Perdido" is mathematically impossible and would inflate ISC/activos). */
-export function trailingSnapshots(
-  byClient: Map<number, CarteraRecord[]>,
-  minDate: string,
-  controles: Controles
-): TrailingPoint[] {
-  const warmupEnd = dstr(addDays(parseD(minDate), controles.umbralDormido));
-  const points: TrailingPoint[] = [];
-  const cutoff = parseD(controles.cutoffStr);
-  for (let i = 11; i >= 0; i--) {
-    const d = new Date(cutoff);
-    d.setMonth(d.getMonth() - i);
-    const ds = dstr(d);
-    if (ds < minDate || ds < warmupEnd) continue;
-    const snap = computeSnapshot(byClient, minDate, ds, controles.periodoActivo, controles.montoMinimo, controles.umbralDormido, controles.paretoMode);
-    points.push({ label: ds.slice(0, 7), ds, snap });
-  }
-  return points;
-}
-
-export interface ObjetivoPoint {
-  label: string;
-  ds: string;
-  nActivo: number;
-}
-
-/** Same idea as trailingSnapshots but cutoff always = maxDate (the objetivo panel is always "as of today", independent of the Fecha de corte control). */
-export function objetivoMonthlySeries(
-  byClient: Map<number, CarteraRecord[]>,
-  minDate: string,
-  maxDate: string,
-  controles: Omit<Controles, 'cutoffStr'>
-): ObjetivoPoint[] {
-  const warmupEnd = dstr(addDays(parseD(minDate), controles.umbralDormido));
-  const points: ObjetivoPoint[] = [];
-  const cutoff = parseD(maxDate);
-  for (let i = 11; i >= 0; i--) {
-    const d = new Date(cutoff);
-    d.setMonth(d.getMonth() - i);
-    const ds = dstr(d);
-    if (ds < minDate || ds < warmupEnd) continue;
-    const snap = computeSnapshot(byClient, minDate, ds, controles.periodoActivo, controles.montoMinimo, controles.umbralDormido, controles.paretoMode);
-    points.push({ label: ds.slice(0, 7), ds, nActivo: activosRentables(snap).length });
-  }
-  return points;
-}
-
 /* ================= matriz de movimientos de clientes activos ================= */
 
 export type TipoMov = 'altas' | 'react' | 'bdorm' | 'bperd';
 
 export interface MovimientoMes {
   key: string; // YYYY-MM
+  mes: number; // 0 = enero
   label: string; // "Julio", "Diciembre (al 7/12)"
   openDs: string; // cierre del mes anterior = inicio de este
   closeDs: string; // fin de mes, o la fecha de corte si es el mes en curso
@@ -262,41 +208,55 @@ export interface MovimientoMes {
   snapClose: Snapshot;
 }
 
-const MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+export const MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
 function endOfMonthIso(year: number, monthIdx: number): string {
   return dstr(new Date(Date.UTC(year, monthIdx + 1, 0)));
 }
 
+interface FinDeMes {
+  key: string;
+  m: number;
+  ds: string;
+  parcial: boolean;
+}
+
+/** Cierre del mes `total` (año × 12 + mes): su último día, o la fecha de corte si es el mes en curso. */
+function finDeMes(total: number, cutoffStr: string): FinDeMes {
+  const y = Math.floor(total / 12);
+  const m = total % 12;
+  const eom = endOfMonthIso(y, m);
+  const parcial = eom > cutoffStr;
+  return { key: `${y}-${String(m + 1).padStart(2, '0')}`, m, ds: parcial ? cutoffStr : eom, parcial };
+}
+
+const indiceMes = (ds: string) => Number(ds.slice(0, 4)) * 12 + Number(ds.slice(5, 7)) - 1;
+
+/** Clientes que cumplen la regla de activo a una fecha (misma regla que `activosRentables`, sin calcular el resto del snapshot). */
+function activosAl(byClient: Map<number, CarteraRecord[]>, ds: string, periodoActivo: number, montoMinimo: number): Set<number> {
+  const desde = dstr(addDays(parseD(ds), -periodoActivo));
+  const out = new Set<number>();
+  for (const [ci, arr] of byClient) {
+    const enVentana = arr.filter((r) => r[1] >= desde && r[1] <= ds);
+    if (enVentana.length > 0 && enVentana.reduce((s, r) => s + r[2], 0) >= montoMinimo) out.add(ci);
+  }
+  return out;
+}
+
 /**
- * Movimientos de clientes activos mes a mes (hasta 12 meses terminando en el mes de `cutoffStr`).
+ * Movimientos de clientes activos entre cierres de mes consecutivos (`ends` arranca con el cierre anterior al primer mes pedido).
  * "Activo" = `activosRentables` (mismo criterio que el resto del tablero) medido al cierre de cada mes;
- * el mes en curso cierra en la fecha de corte. Así `inicio + altas + reactivados − bajas = cierre` se cumple siempre:
- * entran los que están activos al cierre y no al inicio; salen los que estaban activos al inicio y ya no.
- *  - Alta: entró y su primera compra de toda la historia cae dentro del mes.
- *  - Reactivado: entró pero ya tenía compras de antes (estaba dormido/perdido, o no llegaba al monto mínimo).
- *  - Baja → dormido: salió de activos (pasó el período activo sin comprar o quedó bajo el monto mínimo).
- *  - Pasan a perdido: al cierre están "Perdido" y al inicio no lo estaban (sale de la cartera dormida; no resta activos).
+ * el mes en curso cierra en la fecha de corte. Así `inicio + altas + reactivados − los que dejan de ser activos = cierre` se cumple siempre.
+ *  - Alta: entró y es la primera vez que cumple la regla (no fue activo en ningún cierre anterior). Se miran los cierres desde que hay
+ *    un período activo completo de historial: los pedidos de Odoo arrancan en 05/2025, así que el primero es el de 08/2025.
+ *  - Reactivado: entró y ya había sido activo en un cierre anterior.
+ *  - Dejan de ser activos: salieron (pasó el período activo sin comprar o quedaron bajo el monto mínimo).
+ *  - Pasan a perdido: al cierre están "Perdido" y al inicio no lo estaban (no resta activos: ya habían salido).
  * Se omiten los meses cuyo inicio cae antes del período de calentamiento (`umbralDormido` días desde la 1ª compra del dataset).
  */
-export function movimientosMensuales(
-  byClient: Map<number, CarteraRecord[]>,
-  minDate: string,
-  controles: Controles
-): MovimientoMes[] {
+function movimientosEntre(byClient: Map<number, CarteraRecord[]>, minDate: string, controles: Controles, ends: FinDeMes[]): MovimientoMes[] {
   const warmupEnd = dstr(addDays(parseD(minDate), controles.umbralDormido));
-  const cutoffY = Number(controles.cutoffStr.slice(0, 4));
-  const cutoffM = Number(controles.cutoffStr.slice(5, 7)) - 1;
-
-  const ends: { key: string; y: number; m: number; ds: string; parcial: boolean }[] = [];
-  for (let i = 12; i >= 0; i--) {
-    const total = cutoffY * 12 + cutoffM - i;
-    const y = Math.floor(total / 12);
-    const m = total % 12;
-    const eom = endOfMonthIso(y, m);
-    const parcial = eom > controles.cutoffStr;
-    ends.push({ key: `${y}-${String(m + 1).padStart(2, '0')}`, y, m, ds: parcial ? controles.cutoffStr : eom, parcial });
-  }
+  const historialCompleto = dstr(addDays(parseD(minDate), controles.periodoActivo));
 
   const snapAt = new Map<string, Snapshot>();
   const snapOf = (ds: string) => {
@@ -308,22 +268,31 @@ export function movimientosMensuales(
     return s;
   };
 
+  // Clientes que ya fueron activos en algún cierre, acumulado a medida que avanzan los meses.
+  const yaActivos = new Set<number>();
+  let siguiente = indiceMes(minDate);
+  const acumularHasta = (ds: string) => {
+    for (; siguiente <= indiceMes(ds); siguiente++) {
+      const fin = endOfMonthIso(Math.floor(siguiente / 12), siguiente % 12);
+      if (fin > historialCompleto) for (const ci of activosAl(byClient, fin, controles.periodoActivo, controles.montoMinimo)) yaActivos.add(ci);
+    }
+  };
+
   const out: MovimientoMes[] = [];
   for (let k = 1; k < ends.length; k++) {
     const prev = ends[k - 1]!;
     const cur = ends[k]!;
     if (prev.ds < minDate || prev.ds < warmupEnd) continue;
+    acumularHasta(prev.ds);
     const snapOpen = snapOf(prev.ds);
     const snapClose = snapOf(cur.ds);
     const openSet = new Set(activosRentables(snapOpen).map((c) => c.ci));
-    const closeStats = activosRentables(snapClose);
-    const closeSet = new Set(closeStats.map((c) => c.ci));
+    const closeSet = new Set(activosRentables(snapClose).map((c) => c.ci));
 
     const altas: number[] = [];
     const react: number[] = [];
-    for (const c of closeStats) {
-      if (openSet.has(c.ci)) continue;
-      (c.firstDate > prev.ds ? altas : react).push(c.ci);
+    for (const ci of closeSet) {
+      if (!openSet.has(ci)) (yaActivos.has(ci) ? react : altas).push(ci);
     }
     const bdorm = [...openSet].filter((ci) => !closeSet.has(ci));
     const bperd = snapClose.clientStats
@@ -332,6 +301,7 @@ export function movimientosMensuales(
 
     out.push({
       key: cur.key,
+      mes: cur.m,
       label: cur.parcial ? `${MESES_ES[cur.m]} (al ${Number(cur.ds.slice(8, 10))}/${Number(cur.ds.slice(5, 7))})` : MESES_ES[cur.m]!,
       openDs: prev.ds,
       closeDs: cur.ds,
@@ -347,44 +317,159 @@ export function movimientosMensuales(
   return out;
 }
 
-export interface DetalleMovimientoRow {
-  ci: number;
-  fecha: string;
-  extra: string;
-  monto: number;
-  vendor: number;
+/** Últimos 12 meses terminando en el mes de la fecha de corte (lo usa el tablero central). */
+export function movimientosMensuales(byClient: Map<number, CarteraRecord[]>, minDate: string, controles: Controles): MovimientoMes[] {
+  const ult = indiceMes(controles.cutoffStr);
+  return movimientosEntre(byClient, minDate, controles, Array.from({ length: 13 }, (_, i) => finDeMes(ult - 12 + i, controles.cutoffStr)));
 }
 
+/** Meses de un año calendario, hasta el de la fecha de corte. Vacío si el año todavía no empezó. */
+export function movimientosDelAnio(byClient: Map<number, CarteraRecord[]>, minDate: string, controles: Controles, anio: number): MovimientoMes[] {
+  const ult = Math.min(anio * 12 + 11, indiceMes(controles.cutoffStr));
+  const ends: FinDeMes[] = [];
+  for (let t = anio * 12 - 1; t <= ult; t++) ends.push(finDeMes(t, controles.cutoffStr));
+  return movimientosEntre(byClient, minDate, controles, ends);
+}
+
+export interface DetalleCliente {
+  ci: number;
+  /** Última compra hasta el cierre del mes. */
+  fecha: string;
+  dias: number;
+  monto: number;
+  vendor: number;
+  /** Solo en los detalles de neto: qué movimiento hizo y si entra o sale. */
+  mov?: string;
+  entra?: boolean;
+  /** Solo en compra puntual. */
+  meses?: number;
+}
+
+const porMonto = (a: DetalleCliente, b: DetalleCliente) => b.monto - a.monto;
+
 /** Filas del detalle al tocar un número de la matriz — sale directo del historial de compras de cada cliente. */
-export function detalleMovimiento(m: MovimientoMes, tipo: TipoMov, byClient: Map<number, CarteraRecord[]>): DetalleMovimientoRow[] {
-  const rows: DetalleMovimientoRow[] = [];
+export function detalleMovimiento(m: MovimientoMes, tipo: TipoMov, byClient: Map<number, CarteraRecord[]>): DetalleCliente[] {
+  const rows: DetalleCliente[] = [];
   for (const ci of m.ids[tipo]) {
     const st = m.snapClose.byCi.get(ci);
-    const recs = byClient.get(ci) ?? [];
     if (!st) continue;
-    let extra = '';
-    let monto = 0;
-    let fecha = st.lastDate;
-    if (tipo === 'altas') {
-      fecha = st.firstDate;
-      const ordenes = recs.filter((r) => r[1] > m.openDs && r[1] <= m.closeDs).reduce((s, r) => s + r[4], 0);
-      extra = String(ordenes);
-      monto = recs.filter((r) => r[1] === st.firstDate).reduce((s, r) => s + r[2], 0);
-    } else if (tipo === 'react') {
-      const prevRec = [...recs].reverse().find((r) => r[1] < st.lastDate);
-      extra = prevRec ? `${daysBetween(parseD(prevRec[1]), parseD(st.lastDate))} días` : '—';
-      monto = st.activoWindowTotal;
-    } else if (tipo === 'bdorm') {
-      extra = `${st.daysSince} días`;
-      monto = m.snapOpen.byCi.get(ci)?.activoWindowTotal ?? 0;
-    } else {
-      extra = `${st.daysSince} días`;
-      monto = recs.filter((r) => r[1] <= m.closeDs).reduce((s, r) => s + r[2], 0);
-    }
-    rows.push({ ci, fecha, extra, monto, vendor: st.vendor });
+    let monto = st.activoWindowTotal;
+    if (tipo === 'bdorm') monto = m.snapOpen.byCi.get(ci)?.activoWindowTotal ?? 0;
+    else if (tipo === 'bperd') monto = (byClient.get(ci) ?? []).filter((r) => r[1] <= m.closeDs).reduce((s, r) => s + r[2], 0);
+    rows.push({ ci, fecha: st.lastDate, dias: st.daysSince, monto, vendor: st.vendor });
   }
-  return rows.sort((a, b) => b.monto - a.monto);
+  return rows.sort(porMonto);
 }
+
+/** Los que entran y salen de activos en el mes, para el neto por vendedor. */
+export function detalleNeto(m: MovimientoMes, byClient: Map<number, CarteraRecord[]>): DetalleCliente[] {
+  const con = (tipo: TipoMov, mov: string, entra: boolean) => detalleMovimiento(m, tipo, byClient).map((r) => ({ ...r, mov, entra }));
+  return [...con('altas', 'Entra: alta', true), ...con('react', 'Entra: reactivado', true), ...con('bdorm', 'Sale: deja de ser activo', false)];
+}
+
+/* ================= clientes A ================= */
+
+/** Meses con compra que hacen falta, además de estar en el 80% de las ventas, para contar como cliente A. */
+export const MESES_MIN_A = 4;
+
+/** Meses calendario distintos con compras en los 12 meses anteriores a la última compra del cliente (a una fecha de corte). */
+export function mesesConCompra(arr: CarteraRecord[], cutoffStr: string): number {
+  const upTo = arr.filter((r) => r[1] <= cutoffStr);
+  const ultima = upTo[upTo.length - 1]?.[1];
+  if (!ultima) return 0;
+  const desde = `${Number(ultima.slice(0, 4)) - 1}${ultima.slice(4)}`;
+  return new Set(upTo.filter((r) => r[1] > desde).map((r) => r[1].slice(0, 7))).size;
+}
+
+/** Clientes dentro del 80% de las ventas que compraron en menos de `MESES_MIN_A` meses: no cuentan como A. */
+export function compraPuntual(snap: Snapshot, byClient: Map<number, CarteraRecord[]>, cutoffStr: string): Set<number> {
+  return new Set(snap.clientStats.filter((c) => c.cat === 'A' && mesesConCompra(byClient.get(c.ci) ?? [], cutoffStr) < MESES_MIN_A).map((c) => c.ci));
+}
+
+export type TipoA = 'entran' | 'dejaron' | 'menos' | 'comprando' | 'dormidos' | 'perdidos';
+
+export interface GrupoAMes {
+  key: string;
+  mes: number;
+  label: string;
+  closeDs: string;
+  inicio: number;
+  cierre: number;
+  neto: number;
+  /** % de clientes A que compraron dentro del período activo; null si no hay clientes A. */
+  pctComprando: number | null;
+  filas: Record<TipoA, DetalleCliente[]>;
+  puntuales: DetalleCliente[];
+}
+
+/**
+ * Grupo A mes a mes. `movs` tiene que venir calculado con `paretoMode: '12'`: A = dentro del 80% de las ventas de 12 meses a cada cierre
+ * y con compras en `MESES_MIN_A` meses o más. El que sale "dejó de comprar" si al cierre pasó el período activo; si sigue comprando, sale
+ * porque otros lo superaron (o porque ya no llega a los meses mínimos). Las ventas de los que salen son las del inicio del mes.
+ */
+export function grupoAPorMes(movs: MovimientoMes[], byClient: Map<number, CarteraRecord[]>, controles: Controles): GrupoAMes[] {
+  const grupos = new Map<string, { a: Set<number>; puntuales: Set<number> }>();
+  const grupoDe = (snap: Snapshot, ds: string) => {
+    let g = grupos.get(ds);
+    if (!g) {
+      const puntuales = compraPuntual(snap, byClient, ds);
+      g = { puntuales, a: new Set(snap.clientStats.filter((c) => c.cat === 'A' && !puntuales.has(c.ci)).map((c) => c.ci)) };
+      grupos.set(ds, g);
+    }
+    return g;
+  };
+
+  return movs.map((m) => {
+    const open = grupoDe(m.snapOpen, m.openDs).a;
+    const { a: close, puntuales } = grupoDe(m.snapClose, m.closeDs);
+    const fila = (ci: number, snapMonto: Snapshot = m.snapClose): DetalleCliente => {
+      const c = m.snapClose.byCi.get(ci)!;
+      return { ci, fecha: c.lastDate, dias: c.daysSince, monto: snapMonto.byCi.get(ci)?.paretoTotal ?? 0, vendor: c.vendor };
+    };
+    const enA = [...close].map((ci) => fila(ci)).sort(porMonto);
+    const salen = [...open].filter((ci) => !close.has(ci)).map((ci) => fila(ci, m.snapOpen)).sort(porMonto);
+    const comprando = enA.filter((r) => r.dias <= controles.periodoActivo);
+    return {
+      key: m.key,
+      mes: m.mes,
+      label: m.label,
+      closeDs: m.closeDs,
+      inicio: open.size,
+      cierre: close.size,
+      neto: close.size - open.size,
+      pctComprando: close.size > 0 ? (comprando.length / close.size) * 100 : null,
+      filas: {
+        entran: enA.filter((r) => !open.has(r.ci)),
+        dejaron: salen.filter((r) => r.dias > controles.periodoActivo),
+        menos: salen.filter((r) => r.dias <= controles.periodoActivo),
+        comprando,
+        dormidos: enA.filter((r) => r.dias > controles.periodoActivo && r.dias <= controles.umbralDormido),
+        perdidos: enA.filter((r) => r.dias > controles.periodoActivo && r.dias > controles.umbralDormido),
+      },
+      puntuales: [...puntuales].map((ci) => ({ ...fila(ci), meses: mesesConCompra(byClient.get(ci) ?? [], m.closeDs) })).sort(porMonto),
+    };
+  });
+}
+
+export function detalleNetoA(g: GrupoAMes): DetalleCliente[] {
+  const con = (tipo: TipoA, mov: string, entra: boolean) => g.filas[tipo].map((r) => ({ ...r, mov, entra }));
+  return [...con('entran', 'Entra', true), ...con('dejaron', 'Sale: dejó de comprar', false), ...con('menos', 'Sale: pesa menos', false)];
+}
+
+/* ================= período y cumplimiento ================= */
+
+export type ModoPeriodo = 'mes' | 'q1' | 'q2' | 'q3' | 'q4' | 'acum';
+
+/** Meses (0 = enero) que abarca el período elegido. */
+export function mesesDelPeriodo(modo: ModoPeriodo, mes: number): number[] {
+  if (modo === 'mes') return [mes];
+  if (modo === 'acum') return Array.from({ length: mes + 1 }, (_, i) => i);
+  const q = Number(modo.slice(1)) - 1;
+  return [q * 3, q * 3 + 1, q * 3 + 2];
+}
+
+/** Meta mensual de clientes A que compran, en %. Propuesta por Comercial; no está cargada en Odoo. */
+export const META_A_PCT = 95;
 
 /* ================= misc helpers ================= */
 
@@ -395,29 +480,6 @@ export function minMaxDate(records: CarteraRecord[]): { minDate: string; maxDate
 
 export function compareCutoff(cutoffStr: string, compareDays: number): string {
   return dstr(addDays(parseD(cutoffStr), -compareDays));
-}
-
-/** Promedio de días entre compras consecutivas de un cliente (>=2 órdenes hasta cutoff); null si no aplica. */
-export function frecuenciaCliente(arr: CarteraRecord[], cutoffStr: string): number | null {
-  const upTo = arr.filter((r) => r[1] <= cutoffStr);
-  if (upTo.length < 2) return null;
-  const span = daysBetween(parseD(upTo[0]![1]), parseD(upTo[upTo.length - 1]![1]));
-  return span / (upTo.length - 1);
-}
-
-export function pctDelta(now: number, before: number): { cls: 'up' | 'down' | 'flat'; txt: string } {
-  if (before === 0) return { cls: 'flat', txt: 's/d previo' };
-  const d = (now - before) / before;
-  const cls = d > 0.001 ? 'up' : d < -0.001 ? 'down' : 'flat';
-  const txt = `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%`;
-  return { cls, txt };
-}
-
-export function pctDeltaRaw(now: number, before: number): { cls: 'up' | 'down' | 'flat'; txt: string } {
-  const d = now - before;
-  const cls = d > 0.0005 ? 'up' : d < -0.0005 ? 'down' : 'flat';
-  const txt = `${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)} pts`;
-  return { cls, txt };
 }
 
 export type { CarteraClientesData, CarteraRecord };

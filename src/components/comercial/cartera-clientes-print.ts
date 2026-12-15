@@ -50,6 +50,7 @@ function fechaHoraGeneracion(): string {
 
 export interface PrintRow {
   c: ClienteStat;
+  cat: string;
   movimiento: Movimiento;
 }
 
@@ -60,9 +61,9 @@ export function imprimirCarteraClientes(rows: PrintRow[], clients: string[], ven
 
   const filas = rows
     .map(
-      ({ c, movimiento }) => `<tr>
+      ({ c, cat, movimiento }) => `<tr>
         <td>${clients[c.ci]}</td>
-        <td><span class="pill" style="background:#e5e5e5;color:#444">${c.cat}</span></td>
+        <td><span class="pill" style="background:#e5e5e5;color:#444">${cat}</span></td>
         <td><span class="pill ${ESTADO_PILL_CLASS[c.estado]}">${c.estado}</span></td>
         <td>${movimiento}</td>
         <td>${c.lastDate}</td>
