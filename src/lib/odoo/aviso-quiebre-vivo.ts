@@ -5,6 +5,8 @@
 import { readGroup, searchReadAll } from './client';
 import { getBaseInsumos, type InsumoBase } from './base-insumos';
 import { withTtlCache } from '@/lib/cache';
+import { calcularAviso } from '@/lib/aviso-quiebre-calc';
+import { getArgentinaTodayIso } from './oee';
 
 export interface OcViva {
   orden: string;
@@ -123,7 +125,7 @@ export async function ocsPendientes(ids: number[]): Promise<Map<number, OcViva[]
   });
 }
 
-const DIAS_CONSUMO = 180;
+export const DIAS_CONSUMO = 180;
 const MIN_RECEPCIONES_LEAD = 3;
 
 /**
@@ -131,7 +133,7 @@ const MIN_RECEPCIONES_LEAD = 3;
  * de la orden y la primera recepción (remito de entrada validado). Se toma el percentil 80 (criterio prudente: 8 de cada 10
  * compras llegaron en ese plazo o antes). El "plazo de entrega" de la ficha del proveedor no se usa: está cargado en 0 o 1 día.
  */
-async function leadTimes(ids: number[]): Promise<Map<number, { dias: number; n: number }>> {
+export async function leadTimes(ids: number[]): Promise<Map<number, { dias: number; n: number }>> {
   return withTtlCache('aviso-quiebre-lead:' + ids.slice().sort((a, b) => a - b).join(','), 60 * 60 * 1000, async () => {
     type L = { id: number; product_id: [number, string]; order_id: [number, string] };
     const desde = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
@@ -182,7 +184,7 @@ async function leadTimes(ids: number[]): Promise<Map<number, { dias: number; n: 
 const ESTADOS_ABIERTOS = ['confirmed', 'assigned', 'partially_available', 'waiting'];
 
 /** Consumo en órdenes de fabricación por producto: histórico (hechos de los últimos 180 días) y pendiente sin planificar (fecha 2100). */
-async function consumos(ids: number[]): Promise<{ hist: Map<number, number>; sinPlan: Map<number, number> }> {
+export async function consumos(ids: number[]): Promise<{ hist: Map<number, number>; sinPlan: Map<number, number> }> {
   return withTtlCache('aviso-quiebre-consumos:' + ids.slice().sort((a, b) => a - b).join(','), 30 * 60 * 1000, async () => {
     const desde = new Date(Date.now() - DIAS_CONSUMO * 864e5).toISOString().slice(0, 10);
     const grupo = async (dominio: unknown[]) => {
@@ -283,4 +285,67 @@ export async function getAvisoQuiebreVivo(
     out.equivalencias = { disponible: op.equivalenciasDisponibles !== false, pendientes, confirmadas };
   }
   return out;
+}
+
+// ---- Lista dinámica del aviso (reemplaza la foto semanal) ----
+
+/** Parámetros del aviso: período de aviso por origen (fijo, es un objetivo) y lead time de respaldo cuando hay menos de 3 recepciones. */
+export const VENTANAS_AVISO: Record<string, number> = { Local: 28, Brasil: 56, China: 120, Otro: 56 };
+export const LEAD_RESPALDO: Record<string, number> = { Local: 14, Brasil: 40, China: 90, Otro: 40 };
+
+const origenDe = (pais: string | undefined) => {
+  const p = (pais ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!p || p.includes('argentina')) return 'Local';
+  if (p.includes('brasil') || p.includes('brazil')) return 'Brasil';
+  if (p.includes('china')) return 'China';
+  return 'Otro';
+};
+
+export interface AlertaDinamica {
+  sku: string; cat: string; lin: string; ori: string; resp: string; abc: string; prov: string; nivel: string;
+  quiebre: string; quiebre_sin_atrasos: string; quiebre_con_atrasos: string; bajo_seg: string; repone: string | null;
+  disp: number; cons_sem: number; cob_dias: number | null; lead_dias: number; compra_llega: string; emitir_antes: string | null;
+  atrasado: unknown[]; proximas: unknown[]; unidad: string; costo: number;
+}
+
+/**
+ * Estado del aviso armado solo con Odoo: todo insumo de Materia Prima activo con consumo en los últimos 180 días, con su origen (país del
+ * proveedor), clase ABC (por consumo en $), lead time real y nivel de aviso calculado hoy. Los períodos de aviso son parámetros fijos.
+ */
+export async function getEstadoAvisoDinamico(): Promise<{ version: string; ventanas: Record<string, number>; alertas: AlertaDinamica[] }> {
+  const { insumos } = await getBaseInsumos();
+  const activos = insumos.filter((i) => i.activo);
+  const ids = activos.map((i) => i.productId);
+  const [cons, lead, ocs] = await Promise.all([consumos(ids), leadTimes(ids).catch(() => new Map<number, { dias: number; n: number }>()), ocsPendientes(ids)]);
+  const hoy = getArgentinaTodayIso();
+  const conConsumo = activos.filter((i) => (cons.hist.get(i.productId) ?? 0) > 0);
+  // ABC por consumo en pesos: A = hasta el 80% acumulado, B = hasta el 95%, C = el resto.
+  const pesos = conConsumo.map((i) => ({ i, v: (cons.hist.get(i.productId) ?? 0) * i.costo })).sort((a, b) => b.v - a.v);
+  const total = pesos.reduce((a, x) => a + x.v, 0) || 1;
+  const abc = new Map<number, string>();
+  let acum = 0;
+  for (const x of pesos) {
+    const antes = acum / total;
+    acum += x.v;
+    abc.set(x.i.productId, antes < 0.8 ? 'A' : antes < 0.95 ? 'B' : 'C');
+  }
+  const alertas: AlertaDinamica[] = [];
+  for (const i of conConsumo) {
+    const ori = origenDe(i.proveedores[0]?.pais);
+    const l = lead.get(i.productId);
+    const leadDias = l && l.n >= MIN_RECEPCIONES_LEAD ? l.dias : LEAD_RESPALDO[ori]!;
+    const consSem = r2(((cons.hist.get(i.productId) ?? 0) / DIAS_CONSUMO) * 7);
+    const o = ocs.get(i.productId) ?? [];
+    const r = calcularAviso({ hoy, stock: i.disponible, consSem, leadDias, ventanaDias: VENTANAS_AVISO[ori]!, ocs: o });
+    if (!r.nivel) continue;
+    alertas.push({
+      sku: i.nombre, cat: i.categoria.split(' / ').pop() ?? '', lin: '', ori, resp: '', abc: abc.get(i.productId) ?? 'C',
+      prov: i.proveedores[0]?.nombre ?? '(sin proveedor en Odoo)', nivel: r.nivel, quiebre: r.quiebre ?? hoy,
+      quiebre_sin_atrasos: r.quiebreSinAtrasos ?? '', quiebre_con_atrasos: r.quiebreConAtrasos ?? '', bajo_seg: r.quiebre ?? hoy, repone: r.repone,
+      disp: r2(i.disponible), cons_sem: consSem, cob_dias: r.cobDias, lead_dias: leadDias, compra_llega: r.compraLlega, emitir_antes: r.emitirAntes,
+      atrasado: r.atrasadas, proximas: r.proximas, unidad: '', costo: i.costo,
+    });
+  }
+  // La clave de la gestión compartida conserva la versión que ya tenía marcas cargadas.
+  return { version: '2026-11-16', ventanas: VENTANAS_AVISO, alertas };
 }

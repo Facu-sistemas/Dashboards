@@ -43,11 +43,6 @@ import AlertasPlanificacionApp from '@/components/manufactura/AlertasPlanificaci
       yo: d.yo,
       puedeEditar: d.puedeEditar,
       sincronizar: () => cargar(true),
-      publicar: async (st: unknown) => {
-        const r2 = await fetch('/api/aviso-quiebre', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(st) });
-        const jj = await r2.json().catch(() => ({}));
-        if (!r2.ok || !jj.ok) throw new Error(jj.error || 'No se pudo publicar');
-      },
     });
   }
 

@@ -14,7 +14,6 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const nf = (x, dec) => (x == null ? '–' : Number(x).toLocaleString('es-AR', {maximumFractionDigits: dec == null ? (Math.abs(x) < 10 ? 1 : 0) : dec}));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const hoyD = new Date(); const HOY = hoyD.getFullYear() + '-' + String(hoyD.getMonth()+1).padStart(2,'0') + '-' + String(hoyD.getDate()).padStart(2,'0');
-  const EDAD = Math.max(0, Math.round((pd(HOY) - pd(V)) / 864e5));
   const HORA = opts.vivo && opts.vivo.leidoEn ? new Date(opts.vivo.leidoEn).toLocaleTimeString('es-AR', {timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit'}) : '';
   const vivoDe = a => (VIVO ? VIVO[a.sku] || null : null);
   /* Nivel y fecha de quiebre recalculados con el stock y las OC de hoy. De la foto solo se usan consumo semanal, lead time y período de aviso.
@@ -35,7 +34,6 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const NEQ = RES ? RES.pendientes : 0;
   const LBL = {rojo: 'Va a faltar', naranja: 'Falta si se atrasa una entrega', amarillo: 'Compra a tiempo'};
   const cats = [...new Set(AL.map(a => a.cat))].sort();
-  const lins = [...new Set(AL.map(a => a.lin))].sort();
   const cuenta = l => AL.filter(a => a.nivel === l).length;
 
   root.innerHTML =
@@ -52,7 +50,6 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '<button type="button" class="lv sinplan" data-l="sinplan" aria-pressed="false"><span class="n" id="avq-nsp">–</span><span class="t">Consumo sin planificar</span><span class="d">Faltas que el reabastecimiento no ve: órdenes de fabricación sin planificar (fecha 2100) que dejan al insumo en falta o bajo el mínimo.</span></button>' +
     '</div>' +
     '<div class="filters" id="avq-flt" hidden>' +
-      '<label>Línea <select id="avq-lin"><option value="">Todas</option>' + lins.map(l => '<option>' + esc(l) + '</option>').join('') + '</select></label>' +
       '<label>Categoría <select id="avq-cat"><option value="">Todas</option>' + cats.map(c => '<option>' + esc(c) + '</option>').join('') + '</select></label>' +
       '<label>Buscar <input type="search" id="avq-q" placeholder="Insumo o proveedor"></label>' +
       '<label><input type="checkbox" id="avq-seen"> Ocultar los resueltos</label>' +
@@ -63,10 +60,8 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     '<section class="que" aria-label="Qué estás viendo">' +
       '<h2>Qué estás viendo</h2>' +
       '<div class="dos">' +
-        '<div class="col"><span class="tag foto">Foto semanal</span><b>Plan de producción del ' + fd(V) + ' ' + pd(V).getFullYear() + '</b>' +
-          '<span class="edad' + (EDAD > 7 ? ' vieja' : '') + '">' + (EDAD <= 0 ? 'de hoy' : 'de hace ' + EDAD + (EDAD === 1 ? ' día' : ' días')) + '</span>' +
-          '<p>De acá salen solo el <b>lead time</b> y el <b>período de aviso</b> de cada insumo (y el consumo semanal solo si Odoo no tiene consumo de ese insumo). Es el plan de esa semana: <b>no se lee de Odoo</b> y no cambia hasta que Compras suba la versión nueva del plan.</p>' +
-          (EDAD > 7 ? '<p class="aviso-vieja">Esta foto tiene más de una semana: el lead time y el período de aviso pueden estar desactualizados. Pedí la versión nueva del plan.</p>' : '') + '</div>' +
+        '<div class="col"><span class="tag">Qué entra</span><b>Todo lo que Odoo dice hoy</b>' +
+          '<p>La lista son los insumos de <b>Materia Prima activos con consumo en los últimos 180 días</b>. El <b>origen</b> sale del país del proveedor, la <b>clase ABC</b> del consumo en $ y el <b>lead time</b> es el real: percentil 80 de los días entre confirmar la orden y recibirla en el último año. Con menos de 3 recepciones se usa un valor por origen (Local 14 días, Brasil 40, China 90). El <b>período de aviso</b> por origen es un parámetro fijo.</p></div>' +
         '<div class="col"><span class="tag">En vivo</span><b>' + (VIVO ? 'Odoo, leído hoy a las ' + HORA : 'Odoo no respondió') + '</b>' +
           '<p>Lo que se lee de Odoo <b>hoy</b>: stock disponible, entrante, costo y órdenes de compra pendientes. Con eso se <b>recalculan el nivel y la fecha de quiebre</b>. Se refresca solo cada 5 minutos, o al momento con el botón <b>Forzar sincronización</b>.</p>' +
           '</div>' +
@@ -75,19 +70,19 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       '<p class="live" id="avq-sig"></p>' +
       '<details class="uso"><summary>Cómo se usa</summary><ol>' +
         '<li><b>Empezá por los rojos</b> ("Va a faltar"): se quedan sin stock antes de que pueda llegar una compra nueva. Después los naranjas y por último los amarillos.</li>' +
-        '<li><b>Compará el stock de hoy con el de la foto.</b> En cada insumo, "stock hoy" es el de Odoo y entre paréntesis está el de la foto. Si subió, o aparece una orden nueva, la mercadería ya llegó o está llegando: el nivel puede estar más grave de lo que es. Las etiquetas "calculado en vivo" te lo marcan; no cambian el nivel, solo avisan.</li>' +
-        '<li><b>Mirá las órdenes de compra.</b> Las marcadas "vencida" son las que conviene reclamar al proveedor; las "ya no figuran pendientes" se recibieron o se cerraron desde la foto.</li>' +
+        '<li><b>Mirá la cobertura.</b> En cada insumo se ve el stock de hoy de Odoo y cuántos días cubre con el consumo semanal. Si cubre menos que el lead time, la etiqueta "calculado en vivo" lo marca.</li>' +
+        '<li><b>Mirá las órdenes de compra.</b> Las marcadas "vencida" son las que conviene reclamar al proveedor; las "ya no figuran pendientes" se recibieron o se cerraron.</li>' +
         '<li><b>Marcá el estado de gestión</b> de cada insumo: <i>En gestión</i> cuando ya hay una compra o un cambio en marcha, <i>Resuelto</i> cuando ya no falta. Dejá una nota corta de qué se hizo. Lo ve todo el equipo, y las tarjetas cuentan cuántos siguen sin gestionar.</li>' +
       '</ol></details>' +
     '</section>' +
     '<section class="how"><h2>Cómo se arma este aviso</h2><ul>' +
-      '<li>Fecha de quiebre = día en que el stock disponible llega a cero, descontando el consumo diario (consumo semanal / 7) y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Se recalcula en vivo</b> con el stock y las órdenes de hoy; el consumo semanal es el promedio de los últimos 180 días de consumo real en órdenes de fabricación de Odoo (si un insumo no tiene consumo en Odoo, se usa el de la foto).</li>' +
+      '<li>Fecha de quiebre = día en que el stock disponible llega a cero, descontando el consumo diario (consumo semanal / 7) y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Se recalcula en vivo</b> con el stock y las órdenes de hoy; el consumo semanal es el promedio de los últimos 180 días de consumo real en órdenes de fabricación de Odoo.</li>' +
       '<li>Rojo: aun si llegaran hoy las entregas atrasadas, el stock se termina antes de que pueda llegar una compra nueva (lead time del origen). Se recalcula en vivo.</li>' +
       '<li>Naranja: hay órdenes atrasadas y, sin ellas, faltaría dentro del período de aviso; se evita solo si el proveedor entrega. La fecha mostrada es la del quiebre si no entrega.</li>' +
       '<li>Amarillo: faltaría dentro del período de aviso, pero una compra emitida antes de la fecha indicada llega a tiempo.</li>' +
-      '<li>Período de aviso: ' + Object.keys(ESTADO.ventanas || {}).map(k => k + ' ' + Math.round(ESTADO.ventanas[k] / 7) + ' semanas').join(', ') + '. No incluye insumos discontinuados, consignados ni los que se consumen hasta agotar.</li>' +
-      '<li><b>En vivo (Odoo)</b>: stock disponible de hoy y órdenes de compra confirmadas con unidades pendientes de recibir. Los insumos que no se pudieron cruzar con Odoo por nombre se muestran con el nivel y los valores de la foto.</li>' +
-      '<li>El estado de gestión es compartido: queda registrado con tu usuario y la fecha, y vale para la versión del aviso que está vigente.</li>' +
+      '<li>Período de aviso: ' + Object.keys(ESTADO.ventanas || {}).map(k => k + ' ' + Math.round(ESTADO.ventanas[k] / 7) + ' semanas').join(', ') + '. No incluye insumos archivados ni sin consumo en los últimos 180 días.</li>' +
+      '<li><b>Odoo</b>: stock disponible de hoy y órdenes de compra confirmadas con unidades pendientes de recibir. La lista se arma sola: un insumo que se archiva o deja de consumirse sale del aviso.</li>' +
+      '<li>El estado de gestión es compartido: queda registrado con tu usuario y la fecha, y vale para ese insumo mientras siga en el aviso.</li>' +
     '</ul></section></div>';
 
   const $ = id => root.querySelector('#avq-' + id);
@@ -102,10 +97,9 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     const resto = [];
     if (RES.sinEquivalente) resto.push(RES.sinEquivalente + ' marcados "ya no existe en Odoo"');
     if (RES.pendientes) resto.push(RES.pendientes + ' sin cruzar todavía' + (opts.puedeEditar ? ' (ver Equivalencias)' : ''));
-    liveEl.innerHTML = '<span class="dot"></span> <b>En vivo con Odoo: ' + NVIVO + ' de ' + TODOS.length + ' insumos</b> (' + det.join(', ') + '; leído a las ' + hora + '). ' + (FUERA.length ? '<b>' + FUERA.length + ' salieron del aviso</b> porque con el stock de hoy ya no faltan dentro del período de aviso. ' : '') +
-      (resto.length ? 'Los otros ' + (TODOS.length - NVIVO) + ' (' + resto.join(', ') + ') quedan con los valores de la foto del ' + fd(V) + '.' : '');
+    liveEl.innerHTML = '<span class="dot"></span> <b>En vivo con Odoo: ' + TODOS.length + ' insumos en aviso</b> (leído a las ' + hora + ').';
   } else {
-    liveEl.innerHTML = 'No se pudo leer Odoo en este momento: se muestran los valores de la foto del ' + fd(V) + '.';
+    liveEl.innerHTML = 'No se pudo leer Odoo en este momento: se muestran los últimos valores guardados.';
   }
   const syncBtn = $('sync');
   if (!opts.sincronizar) syncBtn.hidden = true;
@@ -115,7 +109,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     catch (e) { syncBtn.disabled = false; $('synctxt').textContent = 'Forzar sincronización'; status('No se pudo sincronizar con Odoo. Probá de nuevo en un momento.'); }
   });
   const nRep = AL.filter(a => repuesto(a)).length, nSen = AL.filter(a => senal(a)).length;
-  if (VIVO) $('sig').innerHTML = '<span class="tag">calculado en vivo</span> <b>' + nRep + '</b> con stock repuesto desde la foto · <b>' + nSen + '</b> con cobertura menor al lead time.';
+  if (VIVO) $('sig').innerHTML = '<span class="tag">calculado en vivo</span> <b>' + nSen + '</b> con cobertura menor al lead time.';
 
   /* ---- gestión: estado compartido por insumo (sin fila = sin gestionar) ---- */
   const habilitado = !!opts.gestionDisponible;
@@ -210,7 +204,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const ABIERTOS = new Set(); // sku con el detalle desplegado
   function render(){
     for (const l of ['rojo','naranja','amarillo']){ const n = AL.filter(a => a.nivel === l && !gDe(a.sku)).length; const el = $('sg-' + l); if (el) el.textContent = n + ' sin gestionar'; }
-    const lin = $('lin').value, cat = $('cat').value, q = $('q').value.trim().toUpperCase();
+    const lin = '', cat = $('cat').value, q = $('q').value.trim().toUpperCase();
     const hideSeen = $('seen').checked;
     const esNivel = LBL[SEL] !== undefined;
     $('flt').hidden = !esNivel;
@@ -221,7 +215,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       if (!SEL) G.innerHTML = '<p class="empty">Tocá una tarjeta para ver el detalle de esos insumos.</p>';
       return;
     }
-    const L = AL.filter(a => a.nivel === SEL && (!lin || a.lin === lin) && (!cat || a.cat === cat) &&
+    const L = AL.filter(a => a.nivel === SEL && (!cat || a.cat === cat) &&
       (!q || a.sku.toUpperCase().includes(q) || String(a.prov || '').toUpperCase().includes(q)) && (!hideSeen || !(gDe(a.sku) && gDe(a.sku).estado === 'resuelto')));
     $('count').textContent = L.length + ' de ' + cuenta(SEL) + ' insumos';
     if (!L.length){ G.innerHTML = '<p class="empty">No hay insumos con estos filtros.</p>'; return; }
@@ -229,12 +223,12 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     s.innerHTML = '<h2>' + LBL[SEL] + ' <small>' + L.length + ' insumos</small></h2>' +
       '<div class="tw"><table class="tb ' + SEL + '"><thead><tr>' +
       '<th class="l" title="Insumo del aviso, con categoría, línea y origen">Insumo</th>' +
-      '<th class="l" title="Fecha de quiebre de la foto semanal">Quiebre</th>' +
-      '<th title="Stock disponible hoy en Odoo (o el de la foto si no se pudo cruzar)">Stock hoy</th>' +
+      '<th class="l" title="Fecha en que el stock llega a cero con el consumo y las órdenes de hoy">Quiebre</th>' +
+      '<th title="Stock disponible hoy en Odoo">Stock hoy</th>' +
       '<th title="Lo que está por entrar según Odoo">Entrante</th>' +
       '<th title="Lo que Odoo descuenta como salida">Saliente</th>' +
       '<th title="Pronosticado de Odoo: stock + entrante − saliente">Pronóstico</th>' +
-      '<th title="Días que cubre el stock de hoy con el consumo semanal de la foto">Cubre (días)</th>' +
+      '<th title="Días que cubre el stock de hoy con el consumo semanal de Odoo">Cubre (días)</th>' +
       '<th class="l" title="Qué se está haciendo con este insumo. Lo ve todo el equipo.">Gestión</th></tr></thead><tbody></tbody></table></div>';
     const tb = s.querySelector('tbody');
     for (const a of L){
@@ -242,7 +236,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       const tr = document.createElement('tr'); tr.className = 'fila' + (g && g.estado === 'resuelto' ? ' seen' : '');
       tr.innerHTML =
         '<th class="l" scope="row"><button type="button" class="exp" aria-expanded="' + abierto + '"><span aria-hidden="true">' + (abierto ? '▾' : '▸') + '</span> ' + esc(a.sku) + '</button>' +
-          '<div class="meta">' + esc(a.cat) + ' · ' + esc(a.lin) + '</div></th>' +
+          '<div class="meta">' + esc(a.cat) + '</div></th>' +
         '<td class="l"><b class="dt">' + fd(a.quiebre) + '</b></td>' +
         '<td>' + nf(v ? v.disp : a.disp) + (v ? '' : ' <span class="foto">(foto)</span>') + '</td>' +
         '<td>' + (v ? nf(v.entrante) : '–') + '</td>' +
@@ -267,29 +261,6 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
       nt.addEventListener('change', () => { if (gs.value) guardar(a.sku, gs.value, nt.value.trim()); else if (nt.value.trim()) guardar(a.sku, 'en_gestion', nt.value.trim()); });
     }
     G.appendChild(s);
-  }
-
-  /* ---- subir la versión semanal (solo editores): acepta el JSON o el HTML del artifact ---- */
-  if (opts.puedeEditar && opts.publicar){
-    const pub = $('pub');
-    pub.innerHTML = '<label class="btn pubbtn" title="Aceptá el .json o el .html del aviso semanal. Reemplaza la foto para todos.">Subir versión nueva <input type="file" accept=".json,.html,application/json,text/html" hidden></label> <span class="hint" id="avq-pubmsg"></span>';
-    pub.querySelector('input').addEventListener('change', async e => {
-      const f = e.target.files[0]; if (!f) return;
-      const msg = $('pubmsg');
-      try {
-        let t = await f.text();
-        const m = t.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/);
-        if (m) t = m[1];
-        const d = JSON.parse(t);
-        if (!d || !Array.isArray(d.alertas)) throw new Error('El archivo no tiene el formato del aviso.');
-        if (!confirm('Se va a reemplazar el aviso por la versión del ' + d.version + ' (' + d.alertas.length + ' insumos). ¿Seguir?')) { e.target.value = ''; return; }
-        msg.textContent = 'Subiendo…';
-        await opts.publicar(d);
-        msg.textContent = 'Listo. Recargando…';
-        setTimeout(() => location.reload(), 600);
-      } catch (err) { msg.textContent = 'No se pudo subir: ' + (err && err.message ? err.message : 'error'); }
-      e.target.value = '';
-    });
   }
 
   /* ---- equivalencias SKU del aviso -> producto de Odoo (solo editores) ---- */
@@ -334,7 +305,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     $('eqopen').addEventListener('click', () => { box.hidden = false; dibujar(); box.scrollIntoView({block: 'nearest'}); });
   }
 
-  ['lin','cat','q','seen'].forEach(id => $(id).addEventListener('input', render));
+  ['cat','q','seen'].forEach(id => $(id).addEventListener('input', render));
   root.querySelectorAll('.lv').forEach(b => b.addEventListener('click', () => {
     SEL = SEL === b.dataset.l ? '' : b.dataset.l;
     root.querySelectorAll('.lv').forEach(x => x.setAttribute('aria-pressed', x.dataset.l === SEL ? 'true' : 'false'));

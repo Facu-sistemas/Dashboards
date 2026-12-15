@@ -6,6 +6,7 @@ import { getBaseInsumos } from './base-insumos';
 import { ocsPendientes } from './aviso-quiebre-vivo';
 import { indexar } from './presupuesto-mp-vivo';
 import { filaNueva, recalcular, type FilaBase } from '@/lib/inventario-inmovilizado-calc';
+import { leerDiscontinuados } from '@/lib/supabase/inventario-discontinuados';
 import { leerEquivalencias } from '@/lib/supabase/presupuesto-mp-equivalencias';
 import snapshot from '@/data/inventario-escenarios.json';
 
@@ -14,17 +15,26 @@ export const CACHE_PREFIX_INVENTARIO = 'base-insumos';
 /** Producto de Reventa en Odoo (misma lista que Compras › Descargas > Reventa): sin política de inventario, solo stock y valor. */
 export interface ReventaFila { nombre: string; categoria: string; stock: number; costo: number; valor: number; oc: number }
 
+/** Insumo discontinuado: marcado a mano ('manual'), heredado del archivo de escenarios ('escenarios') o archivado en Odoo ('archivado'). */
+export interface DiscontinuadoFila { sku: string; categoria: string; valor: number; origen: 'manual' | 'escenarios' | 'archivado' }
+
 export interface InventarioInmovilizado {
+  discontinuados: DiscontinuadoFila[];
+  /** Los que no son discontinuados, para poder marcarlos (solo editores). */
+  candidatos?: string[];
+  puedeEditar?: boolean;
+  tablaDisponible?: boolean;
   rows: FilaBase[];
   reventa: ReventaFila[];
   vivo: { generado: string; cruzados: number; total: number; sinCruce: string[]; nuevos: number; conOdoo: boolean };
 }
 
-export async function getInventarioInmovilizado(): Promise<InventarioInmovilizado> {
+export async function getInventarioInmovilizado(paraEditar = false): Promise<InventarioInmovilizado> {
   const cols = snapshot.cols as string[];
   const base = (snapshot.rows as unknown[][]).map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])) as unknown as FilaBase);
   try {
     const [{ insumos, leidoEn }, eq, rev] = await Promise.all([getBaseInsumos(), leerEquivalencias(), getBaseInsumos('reventa')]);
+    const dis = await leerDiscontinuados();
     const porNombre = indexar(insumos);
     const porId = new Map(insumos.map((i) => [i.productId, i]));
     const buscar = (sku: string) => {
@@ -38,14 +48,24 @@ export async function getInventarioInmovilizado(): Promise<InventarioInmovilizad
     const sinCruce: string[] = [];
     const usados = new Set<number>();
     const rows: FilaBase[] = [];
+    const discontinuados: DiscontinuadoFila[] = [];
+    const candidatos: string[] = [];
     for (const { b, p } of cruces) {
       if (!p) {
         sinCruce.push(b.s); // la foto lo tenía y Odoo ya no (archivado sin stock): deja de tomarse
         continue;
       }
       usados.add(p.productId);
+      // Discontinuado: la marca manual manda; sin marca, el del archivo de escenarios o el archivado en Odoo.
+      const manual = dis.mapa.get(b.s);
+      const heredado: DiscontinuadoFila['origen'] | null = b.m === 'disc' ? 'escenarios' : !p.activo ? 'archivado' : null;
+      const esDisc = manual ?? heredado !== null;
+      const bb = esDisc ? { ...b, m: 'disc' as const } : b.m === 'disc' ? { ...b, m: '' as const } : b;
       const oc = (ocs.get(p.productId) ?? []).reduce((a: number, o: { u: number }) => a + o.u, 0);
-      rows.push(recalcular(b, { stock: p.disponible, costo: p.costo, oc }));
+      const fila = recalcular(bb, { stock: p.disponible, costo: p.costo, oc });
+      rows.push(fila);
+      if (esDisc) discontinuados.push({ sku: b.s, categoria: b.c, valor: fila.v, origen: manual !== undefined ? 'manual' : heredado! });
+      else candidatos.push(b.s);
     }
     // La lista manda Odoo (misma que Compras > Descargas: Materia Prima activa + archivada con stock): lo que la foto no tenía entra sin política.
     const nuevos = insumos.filter((i) => !usados.has(i.productId) && i.disponible > 1e-9);
@@ -66,10 +86,10 @@ export async function getInventarioInmovilizado(): Promise<InventarioInmovilizad
         oc: (ocsRev.get(i.productId) ?? []).reduce((a: number, o: { u: number }) => a + o.u, 0),
       }))
       .sort((x, y) => y.valor - x.valor);
-    const out: InventarioInmovilizado = { reventa, rows, vivo: { generado: leidoEn, cruzados: base.length - sinCruce.length, total: base.length, sinCruce, nuevos: nuevos.length, conOdoo: true } };
+    const out: InventarioInmovilizado = { discontinuados: discontinuados.sort((a, b) => b.valor - a.valor), ...(paraEditar ? { candidatos: candidatos.sort((a, b) => a.localeCompare(b, 'es')), puedeEditar: true, tablaDisponible: dis.disponible } : {}), reventa, rows, vivo: { generado: leidoEn, cruzados: base.length - sinCruce.length, total: base.length, sinCruce, nuevos: nuevos.length, conOdoo: true } };
     return out;
   } catch (e) {
     console.error('[inventario-inmovilizado] no se pudo leer Odoo; se muestra la foto de escenarios', e);
-    return { rows: base, reventa: [], vivo: { generado: new Date().toISOString(), cruzados: 0, total: base.length, sinCruce: [], nuevos: 0, conOdoo: false } };
+    return { rows: base, reventa: [], discontinuados: [], vivo: { generado: new Date().toISOString(), cruzados: 0, total: base.length, sinCruce: [], nuevos: 0, conOdoo: false } };
   }
 }
