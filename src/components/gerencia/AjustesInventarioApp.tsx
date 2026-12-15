@@ -8,6 +8,7 @@ import { CATEGORIAS_PRODUCTO_FINAL_AJUSTES } from '@/lib/odoo/ajustes-inventario
 import PeriodPicker, { idxsForPeriodo, periodoActual } from './PeriodPicker';
 import AjustesInventarioSyncButton from './AjustesInventarioSyncButton';
 import AjusteMovimientosModal from './AjusteMovimientosModal';
+import AjustesVistas, { VISTA_TITULOS, type VistaId } from './AjustesVistas';
 import KpiCard from '@/components/shared/KpiCard';
 import Tip from '@/components/shared/Tip';
 import { useChartTheme } from '@/components/shared/useChartTheme';
@@ -245,6 +246,7 @@ function AjustesInner() {
   const [catAbierta, setCatAbierta] = useState<string | null>(null);
   const [movimientos, setMovimientos] = useState<{ productId: number; producto: string; uom: string; mes: string } | null>(null);
   const [per, setPer] = useState(periodoActual);
+  const [vista, setVista] = useState<VistaId | 'completo'>('almacen');
   usePeriodoGerenciaDeUrl(setYear, setPer);
   // Filtros de producto: vacíos = se muestra todo.
   const [categorias, setCategorias] = useState<string[]>(CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
@@ -300,6 +302,21 @@ function AjustesInner() {
 
   return (
     <div className="flex flex-col gap-6">
+      <nav className="flex flex-wrap gap-2" aria-label="Vista de ajustes de inventario">
+        {([...(['almacen', 'logistica'] as const).map((id) => ({ id, titulo: VISTA_TITULOS[id].titulo, resp: VISTA_TITULOS[id].resp })), { id: 'completo' as const, titulo: 'Detalle completo', resp: 'Todas las categorías, con filtros' }]).map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            onClick={() => setVista(o.id)}
+            aria-pressed={vista === o.id}
+            className={`flex flex-col items-start rounded-lg border px-4 py-2 text-left transition-colors ${vista === o.id ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-brand-500/50'}`}
+          >
+            <span className="text-sm font-semibold">{o.titulo}</span>
+            <span className={`text-[11px] ${vista === o.id ? 'text-white/80' : 'text-slate-500'}`}>{o.resp}</span>
+          </button>
+        ))}
+      </nav>
+
       <div className="flex flex-wrap items-center gap-6 rounded-lg border border-slate-800 bg-slate-900 p-4">
         <div className="flex items-center gap-2">
           <label className="text-xs text-slate-400" htmlFor="aj-year">Año</label>
@@ -320,6 +337,7 @@ function AjustesInner() {
           </select>
         </div>
         <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} />
+        {vista === 'completo' && (
         <div className="flex flex-wrap items-center gap-2">
           <CategoriasMulti
             opciones={data?.opciones.categorias ?? []}
@@ -363,6 +381,7 @@ function AjustesInner() {
               ✕
             </button>
         </div>
+        )}
         <div className="ml-auto flex flex-wrap items-center gap-3">
           <AjustesInventarioSyncButton />
           <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
@@ -377,6 +396,8 @@ function AjustesInner() {
 
       {query.isLoading || !data ? (
         <div className="h-64 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
+      ) : vista !== 'completo' ? (
+        <AjustesVistas data={data} vista={vista} ms={idxs} periodo={periodo} year={year} />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

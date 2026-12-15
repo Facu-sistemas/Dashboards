@@ -5,6 +5,7 @@ import { getFacturacionTotalPesosMensual } from './facturacion-gerencia';
 import { MATERIA_PRIMA_CATEG_ID } from './raw-material-consumption';
 import { cargarCeldasDeGestion, celdasDeHojaAnual, MESES_OBJETIVO } from './cnc-objetivos';
 import type { OdooReadGroupResult } from './types';
+import { CATEGORIAS_PRODUCTO_FINAL_AJUSTES } from './ajustes-inventario-defaults';
 
 /**
  * Ajustes de inventario por mes, plata + unidades. Solo lectura.
@@ -107,6 +108,35 @@ export interface AjusteCategoria {
   meses: { ingresoCantidad: number; ingresoValor: number; egresoCantidad: number; egresoValor: number }[];
 }
 
+/** Una fila por sub rubro (categoría), mes y UdM. Sobrante/faltante salen de compensar cada producto dentro del mes. */
+export interface AjusteVistaFila {
+  categoria: string;
+  /** 0-11 */
+  mes: number;
+  uom: string;
+  /** $ sobrante (productos cuyo neto del mes es positivo). */
+  p: number;
+  /** $ faltante (productos cuyo neto del mes es negativo; valor negativo). */
+  n: number;
+  qp: number;
+  qn: number;
+}
+
+export interface AjusteVistaProducto {
+  categoria: string;
+  mes: number;
+  producto: string;
+  uom: string;
+  cantidad: number;
+  valor: number;
+}
+
+/** Tablero de una vista: «almacen» = materia prima e intermedios; «logistica» = producto terminado. Sin filtro de categoría/producto. */
+export interface AjusteVista {
+  filas: AjusteVistaFila[];
+  productos: AjusteVistaProducto[];
+}
+
 export interface AjusteAnomalo {
   fecha: string;
   producto: string;
@@ -135,6 +165,8 @@ export interface AjustesInventarioResult {
   netoValorSinFiltro: number[];
   /** $ de materia prima consumida por mes limitada a la categoría/producto filtrado (sin filtro = igual a base.materiaPrima). */
   materiaPrimaFiltrada: number[];
+  /** Tableros por vista (Planta > Ajustes de inventario): materia prima e intermedios vs. producto terminado. */
+  vistas: { almacen: AjusteVista; logistica: AjusteVista };
   total: Omit<AjusteMes, 'mes'>;
   /** Productos por mes (clave YYYY-MM), ordenados por |neto $| desc y recortados. */
   productosPorMes: Record<string, AjusteProducto[]>;
@@ -225,7 +257,7 @@ export function currentYear(): number {
 
 /** Lo pesado (Odoo) se cachea por año; el filtro se aplica en memoria sobre esos datos. */
 export async function getAjustesInventario(year: number, filtro: AjustesFiltro = {}): Promise<AjustesInventarioResult> {
-  const raw = await withTtlCache(`ajustes-inventario:v6:${year}`, CACHE_TTL_MS, () => cargar(year));
+  const raw = await withTtlCache(`ajustes-inventario:v7:${year}`, CACHE_TTL_MS, () => cargar(year));
   return agregar(raw, filtro);
 }
 
@@ -236,7 +268,7 @@ export async function getAjustesInventario(year: number, filtro: AjustesFiltro =
  * (misma key, mismo TTL) — no pega de nuevo a Odoo si ya se cargó el año.
  */
 export async function getAjusteMovimientos(year: number, mes: string, productId: number): Promise<AjusteMovimiento[]> {
-  const raw = await withTtlCache(`ajustes-inventario:v6:${year}`, CACHE_TTL_MS, () => cargar(year));
+  const raw = await withTtlCache(`ajustes-inventario:v7:${year}`, CACHE_TTL_MS, () => cargar(year));
   return raw.buenas
     .filter((l) => l.product_id[0] === productId && l.create_date.slice(0, 7) === mes)
     .map((l) => {
@@ -446,6 +478,45 @@ async function cargar(year: number): Promise<Raw> {
   return { year, months, buenas, anomalos, anomalMoves, historialPorMov, svlTotalPorMov, movsNoComparables, info, nombres, base, mpPorProducto };
 }
 
+const MAX_PRODUCTOS_VISTA_POR_MES = 300;
+
+/** Arma el tablero de una vista con TODAS las capas de ajuste cuya categoría `incluye`; ignora el filtro de la pantalla. */
+function armarVista(raw: Raw, incluye: (categoria: string) => boolean): AjusteVista {
+  const { months, info, nombres } = raw;
+  const porProdMes = new Map<string, { pid: number; mes: number; cantidad: number; valor: number }>();
+  for (const l of raw.buenas) {
+    const pid = l.product_id[0];
+    if (!incluye(info.get(pid)?.categoria ?? 'Sin categoría')) continue;
+    const mes = months.indexOf(l.create_date.slice(0, 7));
+    if (mes < 0) continue;
+    const k = `${pid}|${mes}`;
+    const e = porProdMes.get(k) ?? { pid, mes, cantidad: 0, valor: 0 };
+    e.cantidad += l.quantity;
+    e.valor += l.value;
+    porProdMes.set(k, e);
+  }
+  const filas = new Map<string, AjusteVistaFila>();
+  const productos: AjusteVistaProducto[] = [];
+  for (const e of porProdMes.values()) {
+    const categoria = info.get(e.pid)?.categoria ?? 'Sin categoría';
+    const uom = info.get(e.pid)?.uom ?? '';
+    const k = `${categoria}|${e.mes}|${uom}`;
+    const f = filas.get(k) ?? { categoria, mes: e.mes, uom, p: 0, n: 0, qp: 0, qn: 0 };
+    if (e.valor > 0) f.p += e.valor;
+    else f.n += e.valor;
+    if (e.cantidad > 0) f.qp += e.cantidad;
+    else f.qn += e.cantidad;
+    filas.set(k, f);
+    productos.push({ categoria, mes: e.mes, producto: nombres.get(e.pid) ?? String(e.pid), uom, cantidad: e.cantidad, valor: e.valor });
+  }
+  productos.sort((a, b) => Math.abs(b.valor) - Math.abs(a.valor));
+  const cuenta = new Array<number>(12).fill(0);
+  return {
+    filas: [...filas.values()],
+    productos: productos.filter((p) => ++cuenta[p.mes]! <= MAX_PRODUCTOS_VISTA_POR_MES),
+  };
+}
+
 function agregar(raw: Raw, filtro: AjustesFiltro): AjustesInventarioResult {
   const { year, months, anomalos, anomalMoves, historialPorMov, svlTotalPorMov, movsNoComparables, info, nombres, base } = raw;
   const buenas = raw.buenas.filter((l) => {
@@ -591,6 +662,12 @@ function agregar(raw: Raw, filtro: AjustesFiltro): AjustesInventarioResult {
     if (mi >= 0) netoValorSinFiltro[mi]! += l.value;
   }
 
+  const productoFinal = new Set(CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
+  const vistas = {
+    almacen: armarVista(raw, (c) => !productoFinal.has(c) && !/scrap/i.test(c)),
+    logistica: armarVista(raw, (c) => productoFinal.has(c)),
+  };
+
   const materiaPrimaFiltrada = Array<number>(12).fill(0);
   for (const [pid, mp] of raw.mpPorProducto) {
     if (filtro.productId !== undefined && pid !== filtro.productId) continue;
@@ -598,5 +675,5 @@ function agregar(raw: Raw, filtro: AjustesFiltro): AjustesInventarioResult {
     mp.valor.forEach((v, i) => (materiaPrimaFiltrada[i]! += v));
   }
 
-  return { year, months, mensual, evolucion, netoValorSinFiltro, materiaPrimaFiltrada, total, productosPorMes, productosOmitidos, categorias, anomalos, base, opciones };
+  return { year, months, mensual, evolucion, netoValorSinFiltro, materiaPrimaFiltrada, vistas, total, productosPorMes, productosOmitidos, categorias, anomalos, base, opciones };
 }
