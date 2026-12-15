@@ -284,18 +284,25 @@ export async function cargarCeldasDeGestion(esHoja: (nombre: string) => boolean)
   return celdasDeHoja(dash[0]?.spreadsheet_snapshot ?? false, revs, esHoja);
 }
 
+/** Celdas de la hoja del año ("2026"…) del tablero de gestión, o null si esa hoja no existe. */
+export async function celdasDeHojaAnual(year: number): Promise<Celdas | null> {
+  const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, 'Reunión de equipo de gestión');
+  const hoja = doc.sheets.find((sh) => normNombre(sh.name ?? '') === String(year));
+  if (!hoja?.cells) return null;
+  const celdas: Celdas = new Map();
+  for (const [a, c] of Object.entries(hoja.cells)) {
+    const d = direccion(a);
+    if (d && c.content !== undefined) celdas.set(d, c.content);
+  }
+  return celdas;
+}
+
 export async function getCncObjetivos(year?: number): Promise<ObjetivosCnc> {
   try {
     // Hoja del año, si existe ("2026"…): trae los objetivos de CNC junto con los demás. Si no, la hoja "CNC" con un bloque por año.
     if (year !== undefined) {
-      const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, 'Reunión de equipo de gestión');
-      const hoja = doc.sheets.find((sh) => normNombre(sh.name ?? '') === String(year));
-      if (hoja?.cells) {
-        const celdasAnual: Celdas = new Map();
-        for (const [a, c] of Object.entries(hoja.cells)) {
-          const d = direccion(a);
-          if (d && c.content !== undefined) celdasAnual.set(d, c.content);
-        }
+      const celdasAnual = await celdasDeHojaAnual(year);
+      if (celdasAnual) {
         const o = objetivosDeHojaAnual(celdasAnual);
         if (Object.keys(o.empresa).length || Object.keys(o.duenos).length) return o;
       }

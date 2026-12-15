@@ -3,7 +3,7 @@ import { withTtlCache } from '@/lib/cache';
 import { getArgentinaTodayIso } from './oee';
 import { getFacturacionTotalPesosMensual } from './facturacion-gerencia';
 import { MATERIA_PRIMA_CATEG_ID } from './raw-material-consumption';
-import { cargarCeldasDeGestion, MESES_OBJETIVO } from './cnc-objetivos';
+import { cargarCeldasDeGestion, celdasDeHojaAnual, MESES_OBJETIVO } from './cnc-objetivos';
 import type { OdooReadGroupResult } from './types';
 
 /**
@@ -265,6 +265,28 @@ export async function getAjusteMovimientos(year: number, mes: string, productId:
 async function cargarObjetivos(year: number): Promise<(number | null)[]> {
   const vacio = Array<number | null>(12).fill(null);
   try {
+    // Hoja del año ("2026"…): bloque «OBJETIVOS INVENTARIO», fila «Total», meses en la fila 1.
+    const anual = await celdasDeHojaAnual(year);
+    if (anual) {
+      const norm = (v: unknown) => String(v ?? '').trim().toLowerCase();
+      let filaBloque = -1;
+      for (const [k, v] of anual) {
+        const [c, r] = k.split(',').map(Number) as [number, number];
+        if (c === 0 && /objetivos?/.test(norm(v)) && /inventario|iventario/.test(norm(v))) filaBloque = r;
+      }
+      if (filaBloque >= 0 && norm(anual.get(`0,${filaBloque + 1}`)) === 'total') {
+        const out = [...vacio];
+        for (const [k, w] of anual) {
+          const [c, r] = k.split(',').map(Number) as [number, number];
+          const m = r === 0 ? MESES_OBJETIVO.indexOf(norm(w)) : -1;
+          if (m < 0) continue;
+          const raw = anual.get(`${c},${filaBloque + 1}`);
+          const val = Number(String(raw ?? '').replace(',', '.'));
+          if (raw !== undefined && String(raw).trim() !== '' && Number.isFinite(val)) out[m] = val;
+        }
+        return out;
+      }
+    }
     const celdas = await cargarCeldasDeGestion((n) => /objetivo/i.test(n) && /inventario/i.test(n));
     if (!celdas) return vacio;
     const out = [...vacio];
