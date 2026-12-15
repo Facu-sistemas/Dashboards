@@ -428,8 +428,33 @@ function Inner() {
   const empresasQuery = useApiQuery<Empresa[]>(['rotacion-gasto-empresas'], '/api/rotacion-gasto?vista=empresas');
   // null = todas las empresas (default).
   const [seleccion, setSeleccion] = useState<number[] | null>(null);
+  const [sync, setSync] = useState<{ cargando: boolean; hora: string | null; error: boolean }>({ cargando: false, hora: null, error: false });
+  const forzar = async () => {
+    setSync({ cargando: true, hora: null, error: false });
+    try {
+      const r = await fetch('/api/rotacion-gasto?vista=refresh');
+      if (!r.ok) throw new Error(String(r.status));
+      setSync({ cargando: false, hora: new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }), error: false });
+    } catch {
+      setSync({ cargando: false, hora: null, error: true });
+    }
+  };
   return (
     <div className="flex flex-col gap-10">
+      <div className="flex flex-wrap items-center gap-3 text-sm text-slate-300">
+        <button
+          type="button"
+          onClick={forzar}
+          disabled={sync.cargando}
+          title="Las descargas guardan la lectura de Odoo unos 10 minutos. Este botón la descarta: el próximo Excel que bajes sale directo de Odoo, con los datos de este momento."
+          className="rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50"
+        >
+          {sync.cargando ? 'Sincronizando…' : 'Forzar sincronización'}
+        </button>
+        <span className="text-xs text-slate-400">
+          {sync.hora ? `Listo a las ${sync.hora}: los próximos Excel salen directo de Odoo.` : sync.error ? 'No se pudo sincronizar (probá de nuevo en unos segundos).' : 'Los Excel usan una lectura de Odoo de hasta 10 minutos. Forzá la sincronización antes de bajar si necesitás el dato de este momento.'}
+        </span>
+      </div>
       <EmpresaSelector empresas={empresasQuery.data ?? []} seleccion={seleccion} onChange={setSeleccion} />
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">
         <span className="font-medium text-slate-200">Detalle por producto (Excel, con ID y nombre en pantalla)</span>
