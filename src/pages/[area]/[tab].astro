@@ -102,6 +102,8 @@ const TABS_A_TEST = ['finanzas/facturacion-productos-test', 'finanzas/costos-tes
 if (TABS_A_TEST.includes(`${areaSlug}/${tabSlug}`)) {
   return Astro.redirect(`/test/${tabSlug}`, 302);
 }
+// Presupuesto y cumplimiento MP pasó al área Test (el tab principal de Compras es Inventario inmovilizado).
+if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect('/test/compras-mp-test', 302);
 const area = getArea(areaSlug!);
 const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
 if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astro.locals.usuario!.areasPermitidas.includes(area.slug)) {
@@ -113,7 +115,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'tablero-central' && tabSlug === 'indicadores' && <TableroCentralTab />}
   {area.slug === 'compras' && tabSlug === 'rotacion-gasto' && <RotacionGastoTab />}
   {area.slug === 'compras' && tabSlug === 'aviso-quiebre' && <AvisoQuiebreTab />}
-  {area.slug === 'compras' && tabSlug === 'compras-mp' && <PresupuestoMpTab />}
+  {area.slug === 'test' && tabSlug === 'compras-mp-test' && <PresupuestoMpTab />}
   {area.slug === 'compras' && tabSlug === 'facturacion' && <FacturacionTab />}
   {area.slug === 'compras' && tabSlug === 'cumplimiento-proveedores' && <CumplimientoProveedoresTab />}
   {area.slug === 'compras' && tabSlug === 'inventario-inmovilizado' && <InventarioInmovilizadoTab />}

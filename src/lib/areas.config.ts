@@ -15,6 +15,8 @@ export interface TabConfig {
   acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras';
   /** Subdivisión dentro del área: la barra de pestañas muestra una fila por grupo, con su nombre a la izquierda. */
   grupo?: string;
+  /** Desplegable: las pestañas con el mismo `menu` se juntan en un solo botón de la barra que abre la lista. */
+  menu?: string;
 }
 
 export type AccentColor = 'brand' | 'purple' | 'amber' | 'emerald' | 'orange' | 'teal' | 'cyan' | 'rose' | 'indigo';
@@ -87,9 +89,8 @@ export const AREAS: AreaConfig[] = [
     accent: 'brand',
     icon: ICONS.barChart,
     tabs: [
-      { slug: 'compras-mp', name: 'Presupuesto y cumplimiento MP' },
-      { slug: 'aviso-quiebre', name: 'Aviso de quiebre' },
       { slug: 'inventario-inmovilizado', name: 'Inventario inmovilizado' },
+      { slug: 'aviso-quiebre', name: 'Aviso de quiebre' },
       { slug: 'facturacion', name: 'Facturación' },
       { slug: 'cumplimiento-proveedores', name: 'Cumplimiento proveedores' },
       { slug: 'compras-urgentes', name: 'Compras urgentes' },
@@ -259,18 +260,19 @@ export const AREAS: AreaConfig[] = [
     icon: ICONS.flask,
     tabs: [
       { slug: 'utiles', name: 'Útiles' },
-      { slug: 'colchon', name: 'Colchón' },
       { slug: 'cumpleanos', name: 'Cumpleaños' },
-      { slug: 'flujo', name: 'Flujo' },
-      { slug: 'permisos-odoo', name: 'Permisos Odoo' },
-      { slug: 'diagrama-er', name: 'Diagrama ER' },
-      { slug: 'encuesta-ia', name: 'Encuesta IA' },
       { slug: 'uso-base-datos', name: 'Uso de la base de datos' },
-      { slug: 'mapa-destinos', name: 'Mapa de destinos' },
-      { slug: 'facturacion-productos-test', name: 'Facturación productos' },
-      { slug: 'costos-test', name: 'Costos' },
-      { slug: 'costos-productos-test', name: 'Costos productos' },
-      { slug: 'productividad', name: 'Productividad' },
+      { slug: 'compras-mp-test', name: 'Presupuesto y cumplimiento MP', menu: 'Pruebas' },
+      { slug: 'productividad', name: 'Productividad', menu: 'Pruebas' },
+      { slug: 'costos-productos-test', name: 'Costos productos', menu: 'Pruebas' },
+      { slug: 'costos-test', name: 'Costos', menu: 'Pruebas' },
+      { slug: 'facturacion-productos-test', name: 'Facturación productos', menu: 'Pruebas' },
+      { slug: 'mapa-destinos', name: 'Mapa de destinos', menu: 'Pruebas' },
+      { slug: 'encuesta-ia', name: 'Encuesta IA', menu: 'Pruebas' },
+      { slug: 'permisos-odoo', name: 'Permisos Odoo', menu: 'Pruebas' },
+      { slug: 'diagrama-er', name: 'Diagrama ER', menu: 'Pruebas' },
+      { slug: 'flujo', name: 'Flujo', menu: 'Pruebas' },
+      { slug: 'colchon', name: 'Colchón', menu: 'Pruebas' },
     ],
   },
   {

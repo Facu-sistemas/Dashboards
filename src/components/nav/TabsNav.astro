@@ -21,6 +21,16 @@ const pendientesSolicitudes = estadoInicial.pendientes;
 // navegador a /api/alertas-planificacion?resumen=1 para no sumar una lectura de Odoo al render de cada pestaña del área.
 const BADGE_ALERTAS: Record<string, 'insumos' | 'piezas'> = { 'compras/aviso-quiebre': 'insumos', 'manufactura/piezas-sin-orden': 'piezas' };
 const conAlertas = tabs.some((t) => BADGE_ALERTAS[`${area.slug}/${t.slug}`]);
+// Desplegables (TabConfig.menu): las pestañas con el mismo menú se juntan en un botón, ubicado donde está la primera.
+type Item = { tab: (typeof tabs)[number] } | { menu: string; tabs: typeof tabs };
+const items: Item[] = [];
+for (const t of tabs) {
+  if (!t.menu) { items.push({ tab: t }); continue; }
+  const m = items.find((x): x is { menu: string; tabs: typeof tabs } => 'menu' in x && x.menu === t.menu);
+  if (m) m.tabs.push(t);
+  else items.push({ menu: t.menu, tabs: [t] });
+}
+const hayMenu = items.some((x) => 'menu' in x);
 const grupos: { nombre: string; tabs: typeof tabs }[] = [];
 for (const t of tabs) {
   const nombre = t.grupo ?? '';
@@ -62,32 +72,63 @@ for (const t of tabs) {
     </nav>
   ) : (
     <nav class="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-800 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible [&::-webkit-scrollbar]:hidden" aria-label={`Secciones de ${area.name}`}>
-      {tabs.map((tab, i) => (
-        <a
-          href={`/${area.slug}/${tab.slug}`}
-          aria-current={tab.slug === activeTabSlug ? 'page' : undefined}
-          style={`--i:${i}`}
-          class={`tab-link-enter shrink-0 whitespace-nowrap rounded-t-lg border border-b-0 px-4 py-2 text-sm font-medium transition-colors ${
-            tab.slug === activeTabSlug
-              ? 'border-slate-800 bg-slate-900 text-slate-100'
-              : 'border-transparent text-slate-500 hover:text-slate-300'
-          }`}
-        >
-          {tab.name}
-          {BADGE_ALERTAS[`${area.slug}/${tab.slug}`] && (
-            <span
-              data-alerta={BADGE_ALERTAS[`${area.slug}/${tab.slug}`]}
-              title={BADGE_ALERTAS[`${area.slug}/${tab.slug}`] === 'insumos' ? 'Insumos que el reabastecimiento no ve por consumo sin planificar' : 'Órdenes con piezas sin stock ni orden de fabricación'}
-              class="ml-1.5 hidden rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-950"
-            />
-          )}
-          {tab.slug === 'solicitudes' && (
-            <span id="badge-solicitudes" class={`ml-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-950 ${pendientesSolicitudes > 0 ? '' : 'hidden'}`}>
-              {pendientesSolicitudes}
-            </span>
-          )}
-        </a>
-      ))}
+      {items.map((it, i) =>
+        'menu' in it ? (
+          <>
+            <button
+              type="button"
+              popovertarget={`menu-${i}`}
+              data-menu-btn
+              aria-haspopup="true"
+              style={`--i:${i}`}
+              class={`tab-link-enter shrink-0 whitespace-nowrap rounded-t-lg border border-b-0 px-4 py-2 text-sm font-medium transition-colors ${
+                it.tabs.some((t) => t.slug === activeTabSlug)
+                  ? 'border-slate-800 bg-slate-900 text-slate-100'
+                  : 'border-transparent text-slate-500 hover:text-slate-300'
+              }`}
+            >
+              {it.menu} <span aria-hidden="true" class="ml-0.5 text-[10px]">▾</span>
+              {it.tabs.some((t) => t.slug === activeTabSlug) && <span class="sr-only"> (pestaña activa: {it.tabs.find((t) => t.slug === activeTabSlug)?.name})</span>}
+            </button>
+            <div id={`menu-${i}`} popover="auto" data-menu class="m-0 min-w-56 rounded-lg border border-slate-700 bg-slate-900 p-1 text-sm text-slate-200 shadow-xl">
+              {it.tabs.map((tab) => (
+                <a
+                  href={`/${area.slug}/${tab.slug}`}
+                  aria-current={tab.slug === activeTabSlug ? 'page' : undefined}
+                  class={`block rounded px-3 py-1.5 hover:bg-slate-800 ${tab.slug === activeTabSlug ? 'bg-slate-800 font-semibold text-slate-50' : 'text-slate-300'}`}
+                >
+                  {tab.name}
+                </a>
+              ))}
+            </div>
+          </>
+        ) : (
+          <a
+            href={`/${area.slug}/${it.tab.slug}`}
+            aria-current={it.tab.slug === activeTabSlug ? 'page' : undefined}
+            style={`--i:${i}`}
+            class={`tab-link-enter shrink-0 whitespace-nowrap rounded-t-lg border border-b-0 px-4 py-2 text-sm font-medium transition-colors ${
+              it.tab.slug === activeTabSlug
+                ? 'border-slate-800 bg-slate-900 text-slate-100'
+                : 'border-transparent text-slate-500 hover:text-slate-300'
+            }`}
+          >
+            {it.tab.name}
+            {BADGE_ALERTAS[`${area.slug}/${it.tab.slug}`] && (
+              <span
+                data-alerta={BADGE_ALERTAS[`${area.slug}/${it.tab.slug}`]}
+                title={BADGE_ALERTAS[`${area.slug}/${it.tab.slug}`] === 'insumos' ? 'Insumos que el reabastecimiento no ve por consumo sin planificar' : 'Órdenes con piezas sin stock ni orden de fabricación'}
+                class="ml-1.5 hidden rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-950"
+              />
+            )}
+            {it.tab.slug === 'solicitudes' && (
+              <span id="badge-solicitudes" class={`ml-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-950 ${pendientesSolicitudes > 0 ? '' : 'hidden'}`}>
+                {pendientesSolicitudes}
+              </span>
+            )}
+          </a>
+        ),
+      )}
     </nav>
   )
 }
@@ -107,6 +148,25 @@ for (const t of tabs) {
           });
         })
         .catch(() => {});
+    </script>
+  )
+}
+{
+  hayMenu && (
+    <script is:inline>
+      // El panel del desplegable es un popover (capa superior: no lo recorta el scroll de la barra); se ubica debajo de su botón.
+      document.querySelectorAll('[data-menu]').forEach((m) => {
+        m.addEventListener('beforetoggle', (e) => {
+          if (e.newState !== 'open') return;
+          const b = document.querySelector('[popovertarget="' + m.id + '"]');
+          if (!b) return;
+          const r = b.getBoundingClientRect();
+          m.style.position = 'fixed';
+          m.style.inset = 'auto';
+          m.style.top = r.bottom + 4 + 'px';
+          m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 240)) + 'px';
+        });
+      });
     </script>
   )
 }
