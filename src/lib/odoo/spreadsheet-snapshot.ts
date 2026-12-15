@@ -163,7 +163,15 @@ async function applyPendingRevisions(doc: SheetDoc, dashboardId: number): Promis
   }
 
   const STRUCTURAL = new Set(['ADD_COLUMNS_ROWS', 'REMOVE_COLUMNS_ROWS', 'CREATE_SHEET', 'DELETE_SHEET', 'DUPLICATE_SHEET', 'MOVE_COLUMNS_ROWS']);
-  const sheetOf = (sheetId: string | undefined) => doc.sheets.find((sh) => (sh as { id?: string }).id === sheetId) ?? doc.sheets[0];
+  // Una hoja creada o duplicada DESPUÉS del último snapshot todavía no está en `doc.sheets`: sus ediciones se ignoran. Antes caían
+  // sobre la primera hoja y la pisaban (15/12/2026: armar la hoja "2026" rompió «Gerencia General» en la web). Solo si el snapshot
+  // viejo no trae ids de hoja se usa la primera.
+  const conIds = doc.sheets.some((sh) => (sh as { id?: string }).id !== undefined);
+  const sheetOf = (sheetId: string | undefined) => {
+    const hoja = doc.sheets.find((sh) => (sh as { id?: string }).id === sheetId);
+    if (hoja) return hoja;
+    return conIds && sheetId !== undefined ? undefined : doc.sheets[0];
+  };
   for (const rev of parsed) {
     if (undone.has(rev.id)) continue;
     for (const cmd of rev.commands) {
