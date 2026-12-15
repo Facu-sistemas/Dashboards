@@ -84,10 +84,10 @@ export interface OpcionesVivo {
 const ESTADOS = ['Debajo del stock de seguridad', 'Debajo del objetivo', 'En rango', 'Exceso'];
 
 const sinCodigo = (s: string) => s.replace(/^\[[^\]]*\]\s*/, '').trim().toUpperCase();
-const plano = (s: string) =>
+export const plano = (s: string) =>
   sinCodigo(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Z0-9]+/g, ' ').trim();
 
-function indexar(insumos: InsumoBase[]) {
+export function indexar(insumos: InsumoBase[]) {
   const porClave = (f: (n: string) => string) => {
     const m = new Map<string, InsumoBase[]>();
     for (const i of insumos) {
@@ -104,8 +104,8 @@ function indexar(insumos: InsumoBase[]) {
   return (sku: string) => unico(exacto, sku) ?? unico(sc, sinCodigo(sku)) ?? unico(pl, plano(sku));
 }
 
-const tokens = (s: string) => new Set(plano(s).split(' ').filter(Boolean));
-const parecido = (a: Set<string>, b: Set<string>) => {
+export const tokens = (s: string) => new Set(plano(s).split(' ').filter(Boolean));
+export const parecido = (a: Set<string>, b: Set<string>) => {
   let i = 0;
   for (const x of a) if (b.has(x)) i++;
   return i / (a.size + b.size - i || 1);

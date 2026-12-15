@@ -89,6 +89,7 @@ export const AREAS: AreaConfig[] = [
     tabs: [
       { slug: 'compras-mp', name: 'Presupuesto y cumplimiento MP' },
       { slug: 'aviso-quiebre', name: 'Aviso de quiebre' },
+      { slug: 'inventario-inmovilizado', name: 'Inventario inmovilizado' },
       { slug: 'facturacion', name: 'Facturación' },
       { slug: 'cumplimiento-proveedores', name: 'Cumplimiento proveedores' },
       { slug: 'compras-urgentes', name: 'Compras urgentes' },

@@ -1,0 +1,14 @@
+---
+import InventarioInmovilizadoApp from './InventarioInmovilizadoApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Inventario y capital inmovilizado</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Escenarios del presupuesto de compras de materia prima con el stock, el costo y las OC en camino de Odoo de hoy. Política: compra por punto de pedido (lead time + seguridad); exceso = lo que supera el punto de pedido + 1 mes de consumo. Pasá el mouse por los títulos para ver de dónde sale cada número. Solo lectura.
+    </p>
+  </header>
+
+  <InventarioInmovilizadoApp client:only="react" />
+</div>
