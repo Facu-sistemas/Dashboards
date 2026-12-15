@@ -169,7 +169,7 @@ export function familiaDe(categoria: string, nombre: string): Emparejado {
   }
   if (categoria === 'Colchones / Resorte') {
     if (!/^POCKET\b/.test(n)) {
-      return { familia: null, regla: 'Sin regla: la planilla no dice si un "Resorte" sin la palabra Pocket es Bicónico o Pocket.' };
+      return { familia: 'RESORTE BICONICO EURO', regla: 'Confirmado por Mejora Continua: un resorte sin la palabra Pocket es Bicónico Euro.' };
     }
     if (noVol) return { familia: 'RESORTE POCKET NOVOL + AIREADOR', regla: 'Pocket con "No vol".' };
     if (euro && MODELOS_REMALLADO.includes(modelo)) return { familia: 'RESORTE POCKET EURO + AIREADOR + REMALLADO', regla: `Pocket Euro de ${modelo} (lleva remallado).` };
