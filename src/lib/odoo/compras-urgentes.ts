@@ -5,7 +5,7 @@ import { withTtlCache } from '@/lib/cache';
 /**
  * Compras urgentes / imprevistas: órdenes de compra (purchase.order) con el campo de Studio "Urgencia" en Sí
  * (x_studio_urgencia = 'si'), con el motivo que cargó el comprador (x_studio_motivo). Solo lectura.
- * Se excluyen las canceladas. El rango filtra por fecha de la orden (date_order).
+ * Se excluyen las canceladas y las que no tienen motivo cargado (no se consideran urgencias reales). El rango filtra por fecha de la orden (date_order).
  */
 export interface CompraUrgente {
   id: number;
@@ -52,11 +52,12 @@ const RECEPCION: Record<string, string> = { pending: 'No recibido', partial: 'Re
 const FACTURACION: Record<string, string> = { no: 'Nada por facturar', 'to invoice': 'Por facturar', invoiced: 'Facturado' };
 
 export function getComprasUrgentes(desde: string, hasta: string): Promise<ComprasUrgentesData> {
-  return withTtlCache(`${CACHE_PREFIX_COMPRAS_URGENTES}${desde}:${hasta}`, 10 * 60_000, async () => {
+  return withTtlCache(`${CACHE_PREFIX_COMPRAS_URGENTES}v2:${desde}:${hasta}`, 10 * 60_000, async () => {
     const rows = await searchReadAll<Row>({
       model: 'purchase.order',
       domain: [
         ['x_studio_urgencia', '=', 'si'],
+        ['x_studio_motivo', '!=', false],
         ['state', '!=', 'cancel'],
         ['date_order', '>=', `${desde} 03:00:00`],
         ['date_order', '<', `${addDaysIso(hasta, 1)} 03:00:00`],
@@ -67,7 +68,7 @@ export function getComprasUrgentes(desde: string, hasta: string): Promise<Compra
     return {
       desde,
       hasta,
-      ordenes: rows.map((r) => ({
+      ordenes: rows.filter((r) => String(r.x_studio_motivo || '').trim() !== '').map((r) => ({
         id: r.id,
         orden: r.name,
         proveedor: r.partner_id ? r.partner_id[1] : '—',
