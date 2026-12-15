@@ -20,7 +20,7 @@ const irAlDetalle = () => document.getElementById(ID_DETALLE)?.scrollIntoView({ 
 const TIP =
   'Índice a mix constante = unidades del plan de venta × ticket real ÷ las mismas unidades × ticket objetivo. Es el mismo indicador del Tablero central.\n\n' +
   'Ticket real: $ facturados sin IVA, con descuento y sin flete ÷ unidades facturadas.\n' +
-  'Ticket objetivo: consensuado en $ (hoja «Facturacion($)» del tablero de gestión de Odoo) ÷ unidades del plan de venta (hoja «Gerencia General»).\n\n' +
+  'Ticket objetivo: consensuado en $ (hoja del año del tablero de gestión de Odoo) ÷ unidades del plan de venta (misma hoja).\n\n' +
   'Objetivo: 100%. No se prorratea por días hábiles, porque un precio no depende de cuánto va del mes. El detalle por categoría está más abajo.';
 
 export function IndiceMixCard({ indice }: { indice: IndiceMixPeriodo }) {

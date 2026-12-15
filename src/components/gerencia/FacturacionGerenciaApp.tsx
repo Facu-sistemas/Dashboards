@@ -207,7 +207,7 @@ function FacturacionGerenciaInner() {
                   <VentasGerenciaKpiCard label="Flete $" tip={fuenteDe('facturacion', "Flete $")} real={fletePesos} objetivoProrrateado={0} format="currency" sinObjetivo />
                 </div>
                 <p className="mt-3 text-[10px] text-slate-500">
-                  El objetivo del total es la suma de las categorías de la hoja «Facturacion($)» del tablero de gestión de Odoo. El
+                  El objetivo del total es la suma de las categorías de la hoja del año («2026», «2027»…) del tablero de gestión de Odoo. El
                   cumplimiento de cada categoría, sin el recargo de flete, se ve en la pestaña Facturación ($).
                 </p>
               </div>

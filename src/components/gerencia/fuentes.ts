@@ -8,7 +8,7 @@ import { EQ_BLO, EQ_COL, EQ_COL_PROD } from './equivalencias';
 
 export type TabGerencia = 'ventas' | 'produccion' | 'facturacion';
 
-const PLANILLA = 'tablero «Reunión de equipo de gestión» de Odoo (Hoja1, bloque del año elegido)';
+const PLANILLA = 'tablero «Reunión de equipo de gestión» de Odoo (hoja del año elegido: «2026», «2027»…)';
 
 const PRORRATEO =
   'Se prorratea a los días hábiles transcurridos del mes (calendario laboral de la compañía en Odoo, feriados incluidos): objetivo × días transcurridos ÷ días hábiles del mes. En meses cerrados es el objetivo completo.';
@@ -80,7 +80,7 @@ function produccion(l: string): Fuente | null {
 }
 
 const SIN_OBJ_FACT = 'Objetivo: el flete no tiene objetivo cargado; por eso solo se muestra el real.';
-const OBJ_PESOS = `Objetivo: ${PLANILLA.replace('Hoja1, bloque del año elegido', 'hoja «Facturacion($)», bloque del año elegido (se ve en la pestaña Facturacion($) de Gerencia General)')}, fila «Consensuado {X} $».\n${PRORRATEO}`;
+const OBJ_PESOS = `Objetivo: ${PLANILLA}, categoría en pesos de la hoja del año, fila «Consensuado {X} $».\n${PRORRATEO}`;
 const FACT_BASE = 'facturas de cliente posteadas en Odoo (ambas compañías), por fecha de factura. Las notas de crédito restan, salvo las que no son una devolución real (acuerdo comercial, descuento, publicidad).';
 
 function facturacion(l: string): Fuente | null {

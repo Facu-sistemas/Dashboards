@@ -86,7 +86,7 @@ function DesvioChart({ data, desde, hasta }: { data: { mes: string; desvio: numb
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4">
       <h3 className="text-sm font-medium text-slate-300">
-        <Tip text={"Toma: $ neto de los ajustes de inventario (Odoo stock.valuation.layer, is_inventory) de cada mes ÷ $ de materia prima consumida en producción ese mes. Sigue el filtro de categoría y producto (el $ de materia prima de la base no cambia con el filtro).\nObjetivo: hoja «Objetivos Inventario» del dashboard Equipo de gestión de Odoo (un valor por mes).\nCalcula: la barra es el desvío en valor absoluto (sobrante o faltante); verde si no pasa el objetivo, rojo si lo pasa. Las opacas son el período elegido."} className="cursor-help border-b border-dotted border-slate-500">
+        <Tip text={"Toma: $ neto de los ajustes de inventario (Odoo stock.valuation.layer, is_inventory) de cada mes ÷ $ de materia prima consumida en producción ese mes. Sigue el filtro de categoría y producto (el $ de materia prima de la base no cambia con el filtro).\nObjetivo: hoja del año («2026», «2027»…), bloque «OBJETIVOS INVENTARIO», del dashboard Equipo de gestión de Odoo (un valor por mes).\nCalcula: la barra es el desvío en valor absoluto (sobrante o faltante); verde si no pasa el objetivo, rojo si lo pasa. Las opacas son el período elegido."} className="cursor-help border-b border-dotted border-slate-500">
           Desvío % s/ materia prima vs objetivo
         </Tip>
       </h3>
@@ -384,7 +384,7 @@ function AjustesInner() {
               text={`Total: $ neto ajustado de todo el inventario en ${periodo} (${money.format(totalNeto)}, sin filtro) ÷ $ de materia prima consumida en producción en el mismo período (${money.format(baseMp)}).
 Filtro (solo si elegís categoría o producto): $ neto ajustado de lo filtrado (${money.format(sel!.netoValor)}) ÷ la materia prima consumida en producción solo de lo filtrado (${money.format(baseMpFiltro)}). Si lo filtrado no es materia prima o no se consumió, no hay base y muestra —. Puede superar el 100% si el ajuste de ese material fue mayor a lo que se consumió de él en el período.
 Base: Odoo stock.valuation.layer de movimientos de consumo de órdenes de fabricación (raw_material_production_id), productos de Materia Prima.
-Objetivo: hoja «Objetivos Inventario» del dashboard Equipo de gestión de Odoo (promedio de los meses del período). Verde si el desvío, en valor absoluto, no lo pasa.
+Objetivo: hoja del año («2026», «2027»…), bloque «OBJETIVOS INVENTARIO», del dashboard Equipo de gestión de Odoo (promedio de los meses del período). Verde si el desvío, en valor absoluto, no lo pasa.
 El objetivo se compara contra el Total. La facturación (tarjeta de al lado) no se puede abrir por producto: ahí el filtro usa la facturación total.`}
               className="block h-full cursor-help"
             >
@@ -493,7 +493,7 @@ Base: la misma de Gerencia > Facturación (Odoo account.move.line de facturas y 
                   <Th tip={"Calcula: Unid. (+) + Unid. (−). Es el saldo del ajuste del mes. Mezcla kg, unidades y metros."} className="p-3 text-right font-medium">Unid. netas</Th>
                   <Th tip={"Calcula: $ (+) + $ (−). Es lo que el ajuste suma o resta al inventario valorizado."} className="p-3 text-right font-medium">$ neto</Th>
                   <Th tip={"Calcula: $ neto del mes ÷ $ de materia prima consumida en producción ese mes.\nBase: Odoo stock.valuation.layer de movimientos de consumo de órdenes de fabricación (raw_material_production_id), productos de Materia Prima, en valor absoluto."} className="p-3 text-right font-medium">% s/ MP</Th>
-                  <Th tip={"Objetivo de desvío del mes: hoja «Objetivos Inventario» del dashboard Equipo de gestión de Odoo.\nSe compara contra el valor absoluto del % s/ MP: verde si no lo pasa, rojo si lo pasa."} className="p-3 text-right font-medium">Objetivo</Th>
+                  <Th tip={"Objetivo de desvío del mes: hoja del año («2026», «2027»…), bloque «OBJETIVOS INVENTARIO», del dashboard Equipo de gestión de Odoo.\nSe compara contra el valor absoluto del % s/ MP: verde si no lo pasa, rojo si lo pasa."} className="p-3 text-right font-medium">Objetivo</Th>
                   <Th tip={"Calcula: $ neto del mes ÷ facturación total del mes.\nBase: la misma de Gerencia > Facturación (account.move.line de facturas y NC posteadas, sin IVA; las NC reales restan)."} className="p-3 text-right font-medium">% s/ fact.</Th>
                   <Th tip={"Toma: Odoo stock.move.line (Inventario > Reportes > Historial de movimientos).\nCalcula: unidades en que la suma de las capas de un movimiento no coincide con la cantidad del historial."} className="p-3 text-right font-medium">Dif. vs historial</Th>
                   <Th tip={"Calcula: movimientos de ajuste cuya cantidad en Valoración no coincide con el Historial ÷ total de movimientos del mes.\nSe compara contra todas las capas del movimiento, no solo las del mes."} className="p-3 text-right font-medium">Mov. con dif.</Th>

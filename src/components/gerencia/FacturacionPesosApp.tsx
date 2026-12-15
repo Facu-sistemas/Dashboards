@@ -68,7 +68,7 @@ function FacturacionPesosInner() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs text-slate-400">
             {data?.year ?? ''} · $ facturados reales desde Odoo (facturas de cliente posteadas, sin IVA, netas de notas de crédito). Objetivo $ por
-            categoría desde la hoja «Facturacion($)» del tablero de gestión de Odoo.
+            categoría desde la hoja del año («2026», «2027»…) del tablero de gestión de Odoo.
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <GerenciaSyncButton />
@@ -167,7 +167,7 @@ function FacturacionPesosInner() {
                 />
               </div>
               <p className="-mt-3 text-[10px] text-slate-500">
-                Objetivo: hoja «Facturacion($)» del tablero de gestión de Odoo; el del total es la suma de las cuatro categorías. Sillones, Colchones, Block y Reventa van sin el recargo de flete, que se ve aparte en «Flete (recargo)». Ese no tiene objetivo, por eso muestra solo el real.
+                Objetivo: hoja del año («2026», «2027»…) del tablero de gestión de Odoo; el del total es la suma de las cuatro categorías. Sillones, Colchones, Block y Reventa van sin el recargo de flete, que se ve aparte en «Flete (recargo)». Ese no tiene objetivo, por eso muestra solo el real.
               </p>
 
               <CumplimientoBars
