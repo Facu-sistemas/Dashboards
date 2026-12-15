@@ -19,6 +19,7 @@ export interface SheetCell {
 }
 
 export interface Sheet {
+  id?: string;
   name?: string;
   cells?: Record<string, SheetCell>;
 }
@@ -110,10 +111,47 @@ type RevisionRow = {
 interface SheetCommand {
   type: string;
   sheetId?: string;
+  sheetIdTo?: string;
+  sheetNameTo?: string;
+  name?: string;
+  newName?: string;
   col?: number;
   row?: number;
   content?: string;
   target?: { left: number; right: number; top: number; bottom: number }[];
+  dimension?: 'ROW' | 'COL';
+  position?: 'before' | 'after';
+  base?: number;
+  quantity?: number;
+  elements?: number[];
+}
+
+/** Corre las celdas de `sheet` cuya fila/columna es >= `desde` (`cantidad` negativa = hacia arriba o la izquierda). */
+function desplazarCeldas(sheet: Sheet, dimension: 'ROW' | 'COL', desde: number, cantidad: number): void {
+  const nuevas: Record<string, SheetCell> = {};
+  for (const [key, cell] of Object.entries(sheet.cells ?? {})) {
+    const m = /^([A-Z]+)(\d+)$/.exec(key);
+    if (!m) continue;
+    let col = colLetterToIndex(m[1]!);
+    let row = Number(m[2]) - 1;
+    if (dimension === 'ROW' && row >= desde) row += cantidad;
+    if (dimension === 'COL' && col >= desde) col += cantidad;
+    nuevas[`${indexToColLetter(col)}${row + 1}`] = cell;
+  }
+  sheet.cells = nuevas;
+}
+
+/** Borra las filas/columnas `elementos` de `sheet` y corre lo que había después. */
+function quitarElementos(sheet: Sheet, dimension: 'ROW' | 'COL', elementos: number[]): void {
+  for (const e of [...elementos].sort((a, b) => b - a)) {
+    for (const key of Object.keys(sheet.cells ?? {})) {
+      const m = /^([A-Z]+)(\d+)$/.exec(key);
+      if (!m) continue;
+      const idx = dimension === 'ROW' ? Number(m[2]) - 1 : colLetterToIndex(m[1]!);
+      if (idx === e) delete sheet.cells![key];
+    }
+    desplazarCeldas(sheet, dimension, e + 1, -1);
+  }
 }
 
 
@@ -162,7 +200,7 @@ async function applyPendingRevisions(doc: SheetDoc, dashboardId: number): Promis
     else if (Array.isArray(body.commands)) parsed.push({ id: rev.revision_id, commands: body.commands });
   }
 
-  const STRUCTURAL = new Set(['ADD_COLUMNS_ROWS', 'REMOVE_COLUMNS_ROWS', 'CREATE_SHEET', 'DELETE_SHEET', 'DUPLICATE_SHEET', 'MOVE_COLUMNS_ROWS']);
+  const STRUCTURAL = new Set(['MOVE_COLUMNS_ROWS']);
   // Una hoja creada o duplicada DESPUÉS del último snapshot todavía no está en `doc.sheets`: sus ediciones se ignoran. Antes caían
   // sobre la primera hoja y la pisaban (15/12/2026: armar la hoja "2026" rompió «Gerencia General» en la web). Solo si el snapshot
   // viejo no trae ids de hoja se usa la primera.
@@ -175,6 +213,37 @@ async function applyPendingRevisions(doc: SheetDoc, dashboardId: number): Promis
   for (const rev of parsed) {
     if (undone.has(rev.id)) continue;
     for (const cmd of rev.commands) {
+      // Hojas nuevas, duplicadas, renombradas o borradas, y filas/columnas agregadas o quitadas: se reproducen para que lo que
+      // se ve en Odoo (por ejemplo una hoja "2026" recién armada) lo vea también la web sin esperar al próximo snapshot.
+      if (cmd.type === 'CREATE_SHEET' && cmd.sheetId) {
+        doc.sheets.push({ id: cmd.sheetId, name: cmd.name ?? '', cells: {} });
+        continue;
+      }
+      if (cmd.type === 'DUPLICATE_SHEET' && cmd.sheetId && cmd.sheetIdTo) {
+        const origen = doc.sheets.find((sh) => sh.id === cmd.sheetId);
+        doc.sheets.push({ id: cmd.sheetIdTo, name: cmd.sheetNameTo ?? '', cells: origen?.cells ? structuredClone(origen.cells) : {} });
+        continue;
+      }
+      if (cmd.type === 'RENAME_SHEET' && cmd.sheetId) {
+        const hoja = doc.sheets.find((sh) => sh.id === cmd.sheetId);
+        if (hoja) hoja.name = cmd.name ?? cmd.newName ?? hoja.name;
+        continue;
+      }
+      if (cmd.type === 'DELETE_SHEET' && cmd.sheetId) {
+        const i = doc.sheets.findIndex((sh) => sh.id === cmd.sheetId);
+        if (i >= 0) doc.sheets.splice(i, 1);
+        continue;
+      }
+      if (cmd.type === 'ADD_COLUMNS_ROWS' && cmd.dimension && cmd.base !== undefined && cmd.quantity) {
+        const hoja = sheetOf(cmd.sheetId);
+        if (hoja) desplazarCeldas(hoja, cmd.dimension, cmd.position === 'after' ? cmd.base + 1 : cmd.base, cmd.quantity);
+        continue;
+      }
+      if (cmd.type === 'REMOVE_COLUMNS_ROWS' && cmd.dimension && cmd.elements) {
+        const hoja = sheetOf(cmd.sheetId);
+        if (hoja) quitarElementos(hoja, cmd.dimension, cmd.elements);
+        continue;
+      }
       const sheet = sheetOf(cmd.sheetId);
       if (!sheet) continue;
       sheet.cells ??= {};

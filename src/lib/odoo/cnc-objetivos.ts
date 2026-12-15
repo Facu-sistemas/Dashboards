@@ -1,4 +1,5 @@
 import { searchReadAll } from './client';
+import { fetchDashboardSnapshotOrLatestShare } from './spreadsheet-snapshot';
 
 /**
  * Objetivo mensual de CNC en pesos, cargado a mano por Gerencia en la hoja "CNC" (antes "Home/Planta/Calidad (CNC)"
@@ -214,7 +215,20 @@ export function objetivosDeCeldas(celdas: Celdas, year?: number): ObjetivosCnc {
         ? Math.min(...filasConMes)
         : undefined;
   if (fila === undefined) return vacio;
+  return leerBloqueCnc(celdas, fila);
+}
 
+/** Objetivos de CNC de una hoja anual ("2026", "2027"…): están bajo la fila «Objetivos CNC». */
+export function objetivosDeHojaAnual(celdas: Celdas): ObjetivosCnc {
+  for (const [clave, v] of celdas) {
+    const [col, row] = clave.split(',').map(Number) as [number, number];
+    if (col === 0 && sinTildes(String(v)) === 'objetivos cnc') return leerBloqueCnc(celdas, row);
+  }
+  return { empresa: {}, duenos: {} };
+}
+
+/** Lee las filas de áreas que están debajo de la fila de encabezado `fila` (la de los meses). */
+function leerBloqueCnc(celdas: Celdas, fila: number): ObjetivosCnc {
   const mesDeColumna = new Map<number, number>(); // columna → mes 1–12
   for (const [clave, v] of celdas) {
     const [col, row] = clave.split(',').map(Number) as [number, number];
@@ -272,6 +286,20 @@ export async function cargarCeldasDeGestion(esHoja: (nombre: string) => boolean)
 
 export async function getCncObjetivos(year?: number): Promise<ObjetivosCnc> {
   try {
+    // Hoja del año, si existe ("2026"…): trae los objetivos de CNC junto con los demás. Si no, la hoja "CNC" con un bloque por año.
+    if (year !== undefined) {
+      const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, 'Reunión de equipo de gestión');
+      const hoja = doc.sheets.find((sh) => normNombre(sh.name ?? '') === String(year));
+      if (hoja?.cells) {
+        const celdasAnual: Celdas = new Map();
+        for (const [a, c] of Object.entries(hoja.cells)) {
+          const d = direccion(a);
+          if (d && c.content !== undefined) celdasAnual.set(d, c.content);
+        }
+        const o = objetivosDeHojaAnual(celdasAnual);
+        if (Object.keys(o.empresa).length || Object.keys(o.duenos).length) return o;
+      }
+    }
     const celdas = await cargarCeldasDeGestion(esHojaCnc);
     return celdas ? objetivosDeCeldas(celdas, year) : { empresa: {}, duenos: {} };
   } catch (err) {

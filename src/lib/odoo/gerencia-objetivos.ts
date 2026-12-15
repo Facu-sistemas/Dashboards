@@ -188,6 +188,10 @@ function esEncabezadoDeAnio(sheet: { cells?: Record<string, { content?: string }
 export async function getAniosConObjetivos(): Promise<number[]> {
   const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, DASHBOARD_LABEL);
   const years = new Set<number>();
+  for (const sh of doc.sheets) {
+    const n = Number(normalize(sh.name));
+    if (Number.isInteger(n) && n > 2000) years.add(n);
+  }
   for (const [sheet, nombres] of [[hojaDe(doc, HOJAS_GERENCIA) ?? doc.sheets[0], HOJAS_GERENCIA], [hojaDe(doc, HOJAS_PESOS), HOJAS_PESOS]] as const) {
     for (const [key, cell] of Object.entries(sheet?.cells ?? {})) {
       const m = /^B(\d+)$/.exec(key);
@@ -202,7 +206,11 @@ export async function getAniosConObjetivos(): Promise<number[]> {
 /** @param year año del bloque de la planilla a leer (por defecto, el año en curso en Argentina). */
 export async function getObjetivosGerencia(year: number = Number(getArgentinaTodayIso().slice(0, 4))): Promise<ObjetivosGerencia> {
   const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, DASHBOARD_LABEL);
-  const rows = rowsDelAnio(doc, readRows(doc), year);
+  // Hoja del año ("2026", "2027"…): todos los objetivos del año en una sola hoja. Si todavía no existe, se lee el formato anterior
+  // (un bloque por año dentro de «Gerencia General» y de «Facturacion($)»).
+  const nombreAnio = [String(year)];
+  const hojaAnual = hojaDe(doc, nombreAnio);
+  const rows = hojaAnual ? readRows(doc, nombreAnio) : rowsDelAnio(doc, readRows(doc), year);
 
   const produccionStart = sectionStart(rows, 'produccion consensuado');
   const facturacionStart = sectionStart(rows, 'facturacion consensuado');
@@ -232,7 +240,7 @@ export async function getObjetivosGerencia(year: number = Number(getArgentinaTod
 
   // Hoja "Facturacion($)": objetivo en $ por categoría y el total, que es su suma. El total NO sale de «Concensuado en $» de
   // Gerencia General: ese número no coincide con las categorías y en 2027 repite el de 2026 (decidido 10/12/2026).
-  const rowsPesos = rowsDelAnio(doc, readRows(doc, HOJAS_PESOS, true), year, HOJAS_PESOS);
+  const rowsPesos = hojaAnual ? rows : rowsDelAnio(doc, readRows(doc, HOJAS_PESOS, true), year, HOJAS_PESOS);
   const facturacionPesosRow = find(rowsPesos, 0, rowsPesos.length, 'objetivo $ consensuado');
   const pesosSillonesRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado sillones $', 'concensuado sillones $');
   const pesosColchonesRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado colchones $', 'concensuado colchones $');

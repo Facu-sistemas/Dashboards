@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { celdasDeHoja, objetivosDeCeldas } from './cnc-objetivos';
+import { celdasDeHoja, objetivosDeCeldas, objetivosDeHojaAnual } from './cnc-objetivos';
 
 const MESES = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
 const LETRAS = 'CDEFGHIJKLMN';
@@ -103,5 +103,33 @@ describe('celdasDeHoja: estructura de la hoja', () => {
       esCnc,
     )!;
     expect(c.get('0,0')).toBe('a');
+  });
+});
+
+describe('objetivosDeHojaAnual', () => {
+  it('lee el bloque «Objetivos CNC» de una hoja que trae todos los objetivos del año', () => {
+    const c = new Map<string, unknown>();
+    c.set('0,0', 'Objetivos');
+    c.set('1,0', 2027);
+    c.set('0,32', 'Objetivos CNC');
+    MESES.forEach((m, i) => c.set(`${i + 2},32`, m));
+    c.set('0,33', 'Empresa');
+    c.set('0,34', 'Produccion');
+    c.set('0,35', 'Comercial ');
+    c.set('0,36', 'Logistica ');
+    for (let i = 0; i < 12; i++) {
+      c.set(`${i + 2},33`, `=SUM(${LETRAS[i]}35:${LETRAS[i]}37)`);
+      c.set(`${i + 2},34`, 4000000);
+      c.set(`${i + 2},35`, 1500000);
+      c.set(`${i + 2},36`, 500000);
+    }
+    const o = objetivosDeHojaAnual(c);
+    expect(o.empresa[1]).toBe(6000000);
+    expect(o.duenos['Producción']![12]).toBe(4000000);
+    expect(o.duenos['Logística']![6]).toBe(500000);
+  });
+
+  it('sin la fila «Objetivos CNC» no hay objetivos', () => {
+    expect(objetivosDeHojaAnual(new Map([['0,0', 'Objetivos']]))).toEqual({ empresa: {}, duenos: {} });
   });
 });
