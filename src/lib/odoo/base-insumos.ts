@@ -47,11 +47,11 @@ type Producto = {
 
 type Seller = { id: number; partner_id: [number, string]; product_tmpl_id: [number, string] | false; product_id: [number, string] | false; sequence: number };
 
-export async function getBaseInsumos(ambito: 'mp' | 'reventa' = 'mp'): Promise<BaseInsumos> {
+export async function getBaseInsumos(ambito: 'mp' | 'reventa' | 'todo' = 'mp'): Promise<BaseInsumos> {
   return withTtlCache(ambito === 'mp' ? 'base-insumos' : `base-insumos:${ambito}`, CACHE_TTL_MS, async () => {
     const todos = await searchReadAll<Producto>({
       model: 'product.product',
-      domain: [['categ_id', 'child_of', ambito === 'reventa' ? CATEGORIA_REVENTA : CATEGORIA_MATERIA_PRIMA], ['detailed_type', '=', 'product']],
+      domain: [['categ_id', 'child_of', ambito === 'reventa' ? CATEGORIA_REVENTA : ambito === 'todo' ? [CATEGORIA_MATERIA_PRIMA, CATEGORIA_REVENTA] : CATEGORIA_MATERIA_PRIMA], ['detailed_type', '=', 'product']],
       fields: ['display_name', 'product_tmpl_id', 'free_qty', 'incoming_qty', 'outgoing_qty', 'virtual_available', 'qty_available', 'categ_id', 'standard_price', 'active', 'default_code'],
       context: { active_test: false },
     });

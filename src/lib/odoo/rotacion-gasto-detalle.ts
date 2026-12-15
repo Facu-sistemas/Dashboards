@@ -16,10 +16,10 @@ import type { OdooDomain, OdooReadGroupResult } from './types';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_PARALLEL = 4;
 
-/** Qué productos recorre cada descarga: Materia Prima (default) o Reventa (categoría 11 de Odoo, con subcategorías). */
-export type Ambito = 'mp' | 'reventa';
+/** Qué productos recorre cada descarga: Materia Prima (default), Reventa o 'todo' (las dos; categoría 11 de Odoo, con subcategorías). */
+export type Ambito = 'mp' | 'reventa' | 'todo';
 export const REVENTA_CATEG_ID = 11;
-const categDe = (a: Ambito) => (a === 'reventa' ? REVENTA_CATEG_ID : MATERIA_PRIMA_CATEG_ID);
+const categDe = (a: Ambito): number | number[] => (a === 'reventa' ? REVENTA_CATEG_ID : a === 'todo' ? [MATERIA_PRIMA_CATEG_ID, REVENTA_CATEG_ID] : MATERIA_PRIMA_CATEG_ID);
 const domainDe = (a: Ambito): OdooDomain => [['product_id.categ_id', 'child_of', categDe(a)]];
 
 export interface GastoLinea {
@@ -492,11 +492,11 @@ export async function getStockDetalle(empresaIds?: number[], ambito: Ambito = 'm
 
     const [productos, porCorte] = await Promise.all([
       // Materia Prima conserva su comportamiento (todos los productos con movimiento); Reventa se limita a su categoría.
-      getProductos(ambito === 'reventa', ambito),
+      getProductos(ambito !== 'mp', ambito),
       inBatches(cortes, MAX_PARALLEL, async (c) => {
         const groups = (await readGroup({
           model: 'stock.valuation.layer',
-          domain: [['company_id', 'in', seleccion], ['create_date', '<', `${c.limite} 00:00:00`], ...(ambito === 'reventa' ? domainDe(ambito) : [])],
+          domain: [['company_id', 'in', seleccion], ['create_date', '<', `${c.limite} 00:00:00`], ...(ambito !== 'mp' ? domainDe(ambito) : [])],
           fields: ['quantity:sum', 'value:sum'],
           groupBy: ['product_id'],
           lazy: false,

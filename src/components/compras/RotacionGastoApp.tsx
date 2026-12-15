@@ -472,18 +472,18 @@ function Inner() {
         </a>
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4 text-sm text-slate-300">
-        <span className="font-medium text-slate-200">Detalle por producto · Reventa (Excel, con ID y nombre en pantalla)</span>
+        <span className="font-medium text-slate-200">Detalle por producto · Materia Prima + Reventa juntas (Excel, con ID y nombre en pantalla)</span>
         {[
           ['gasto', 'Descargar gasto real (líneas de factura)', true],
           ['stock', 'Descargar stock de fin de mes', true],
           ['oc', 'Descargar OC pendientes de recibir', true],
           ['sin-facturar', 'Descargar recepciones sin facturar', true],
-          ['base-insumos', 'Descargar base de productos de Reventa (con archivados con stock)', false],
+          ['base-insumos', 'Descargar base de insumos + Reventa (con archivados con stock)', false],
         ].map(([tipo, label, conEmpresa]) => (
           <a
             key={tipo as string}
-            href={`/api/rotacion-gasto-export?tipo=${tipo}&ambito=reventa${conEmpresa ? empresasParam(seleccion) : ''}`}
-            title="Mismos criterios que la descarga de Materia Prima, pero con los productos de la categoría Reventa (y sus subcategorías). Solo lectura."
+            href={`/api/rotacion-gasto-export?tipo=${tipo}&ambito=todo${conEmpresa ? empresasParam(seleccion) : ''}`}
+            title="Mismos criterios que la descarga de Materia Prima del bloque de arriba, pero sumando los productos de la categoría Reventa (y sus subcategorías) en el mismo archivo. Solo lectura."
             className="rounded-md border border-slate-700 px-3 py-1.5 hover:bg-slate-800"
           >
             {label as string}

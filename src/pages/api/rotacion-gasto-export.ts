@@ -60,7 +60,7 @@ function addTotalRow(sheet: ExcelJS.Worksheet, colCount: number, labelCol: numbe
 async function gastoWorkbook(empresas?: number[], ambito: Ambito = 'mp'): Promise<ExcelJS.Workbook> {
   const lineas = await getGastoLineas(empresas, ambito);
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet(ambito === 'mp' ? 'Gasto real MP' : 'Gasto real Reventa');
+  const ws = wb.addWorksheet(ambito === 'mp' ? 'Gasto real MP' : ambito === 'reventa' ? 'Gasto real Reventa' : 'Gasto real MP + Reventa');
   addReportHeader(wb, ws);
   const headers = ['Producto', 'ID producto', 'Nombre en pantalla', 'Ref. interna', 'Fecha contable', 'Cantidad', 'Importe ARS (con signo)', 'Proveedor', 'Comprobante', 'Categoría'];
   ws.getRow(HEADER_ROW).values = headers;
@@ -223,8 +223,8 @@ const querySchema = z.object({
     .string()
     .optional()
     .transform((v) => (v ? v.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0) : undefined)),
-  // Materia Prima (default) o Reventa; solo aplica a las descargas por producto.
-  ambito: z.enum(['mp', 'reventa']).optional().default('mp'),
+  // Materia Prima (default), Reventa o todo (MP + Reventa); solo aplica a las descargas por producto.
+  ambito: z.enum(['mp', 'reventa', 'todo']).optional().default('mp'),
 });
 
 // GET /api/rotacion-gasto-export?tipo=gasto|stock|oc|sin-facturar|desembolsos|base-insumos&empresas=1,2 — Excel de detalle por producto, con ID y nombre en pantalla.
@@ -245,7 +245,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
       : tipo === 'oc-historico' ? await ocHistoricoWorkbook(empresas)
       : await stockWorkbook(empresas, ambito);
     const buffer = await wb.xlsx.writeBuffer();
-    const sufijo = ambito === 'reventa' ? '_reventa' : '';
+    const sufijo = ambito === 'reventa' ? '_reventa' : ambito === 'todo' ? '_mp_reventa' : '';
     return new Response(buffer, {
       status: 200,
       headers: {
