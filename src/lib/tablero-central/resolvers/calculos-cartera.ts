@@ -13,9 +13,12 @@ export function inicioConHistorial(minDate: string, umbralDormido: number): stri
   return new Date(Date.parse(`${minDate}T00:00:00Z`) + umbralDormido * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** Meta de clientes activos de la pestaña: promedio de los cierres de los meses anteriores, +10%. null si todavía no hay meses anteriores. */
-export function metaClientesActivos(cierresAnteriores: number[]): { baseline: number; meta: number } | null {
-  if (cierresAnteriores.length === 0) return null;
-  const baseline = cierresAnteriores.reduce((a, b) => a + b, 0) / cierresAnteriores.length;
-  return { baseline, meta: Math.round(baseline * 1.1) };
+/** Meta de clientes activos del mes "YYYY-MM", de las metas por año del tablero de Odoo. null si ese mes no tiene meta cargada. */
+export function metaDelMes(metas: Record<string, (number | null)[]>, mes: string): number | null {
+  return metas[mes.slice(0, 4)]?.[Number(mes.slice(5, 7)) - 1] ?? null;
+}
+
+/** Cumplimiento en % entero, truncado como en la pestaña: 99,6% se muestra 99%, no 100%. */
+export function cumplimiento(valor: number, meta: number): number {
+  return Math.floor((valor / meta) * 100 + 1e-9);
 }

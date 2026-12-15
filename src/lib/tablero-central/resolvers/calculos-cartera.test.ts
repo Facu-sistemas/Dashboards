@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { corteDelMes, inicioConHistorial, metaClientesActivos } from './calculos-cartera';
+import { corteDelMes, cumplimiento, inicioConHistorial, metaDelMes } from './calculos-cartera';
 
 describe('cartera para el tablero central', () => {
   it('corte: fin de mes si ya terminó, hoy si está en curso', () => {
@@ -10,8 +10,16 @@ describe('cartera para el tablero central', () => {
   it('el historial útil arranca a los 180 días de la primera compra', () => {
     expect(inicioConHistorial('2025-05-02', 180)).toBe('2025-10-29');
   });
-  it('meta = promedio de cierres anteriores +10%', () => {
-    expect(metaClientesActivos([])).toBeNull();
-    expect(metaClientesActivos([300, 340, 320])).toEqual({ baseline: 320, meta: 352 });
+  it('meta: la del mes en la hoja del año; null si no está cargada', () => {
+    const metas = { '2026': [350, null, 350, 350, 350, 350, 350, 350, 350, 355, 355, 355] };
+    expect(metaDelMes(metas, '2026-01')).toBe(350);
+    expect(metaDelMes(metas, '2026-12')).toBe(355);
+    expect(metaDelMes(metas, '2026-02')).toBeNull();
+    expect(metaDelMes(metas, '2025-12')).toBeNull();
+  });
+  it('cumplimiento truncado, sin redondear a 100', () => {
+    expect(cumplimiento(325, 355)).toBe(91);
+    expect(cumplimiento(354, 355)).toBe(99);
+    expect(cumplimiento(355, 355)).toBe(100);
   });
 });

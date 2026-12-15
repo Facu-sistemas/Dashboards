@@ -337,7 +337,7 @@ export const INDICADORES: Indicador[] = [
     direccion: "+",
     tolerancia: 0.1,
     acumulado: false,
-    formula: "Clientes activos al cierre del mes / meta × 100. Meta = promedio de los cierres de los meses anteriores de la ventana de 12 meses, +10%. Activo = compró en los últimos 90 días por más de $1.000.000. Alerta desde 90%, como en la pestaña",
+    formula: "Clientes activos al cierre del mes / meta × 100. Meta = la del mes en el tablero de Odoo Reunión de equipo de gestión (hoja del año, fila Cliente Activo). Activo = compró en los últimos 90 días por más de $1.000.000. Alerta desde 90%, como en la pestaña",
     frecuencia: "Mensual",
     responsable: "Gerente Comercial",
     fuenteDato: "Comercial > Salud de la Cartera: pedidos confirmados de Odoo (objetivo principal de la pestaña)",
