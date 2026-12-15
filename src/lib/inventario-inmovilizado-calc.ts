@@ -5,7 +5,8 @@
 // (c1, cm), clase ABC (k), compras a emitir (em), escenario dic–feb (c3), consumo y stock promedio de 12 meses (cr, sp) y las marcas
 // "sin movimiento" / "discontinuado" (m). Lo que sale de Odoo en vivo: stock, costo y OC en camino.
 
-export type Grupo = 'ss' | 'rop' | 'ok' | 'ex' | 'ag' | 'sc' | 'no';
+/** 'nv' = producto de Materia Prima que está en Odoo pero no en la foto de escenarios: tiene stock y costo, todavía no tiene política. */
+export type Grupo = 'ss' | 'rop' | 'ok' | 'ex' | 'ag' | 'sc' | 'no' | 'nv';
 export type Motivo = 'sinmov' | 'disc' | 'noabs' | 'abs' | '';
 
 /** Fila de la foto de escenarios (nombres cortos de columna, igual que el archivo original). */
@@ -27,8 +28,18 @@ const GRUPOS_POLITICA: Grupo[] = ['ss', 'rop', 'ok', 'ex'];
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** Devuelve la fila recalculada con el stock, el costo y las OC en camino de hoy. Sin `vivo`, devuelve la foto tal cual. */
+/** Fila de un insumo que Odoo tiene y la foto no: sin política ni consumo conocidos. */
+export function filaNueva(nombre: string, categoria: string): FilaBase {
+  return { s: nombre, c: categoria, k: '', g: 'nv', u: 0, v: 0, ss: 0, pp: 0, mx: 0, pos: 0, oc: 0, c3: 0, id: 0, im: 0, m: '', smv: 0, cr: 0, sp: 0, cob: null, o: '', un: '', co: 0, c1: 0, oe: 0, em: 0, cm: 0 };
+}
+
 export function recalcular(b: FilaBase, vivo?: Vivo): FilaBase {
   if (!vivo) return { ...b };
+  if (b.g === 'nv') {
+    const vp = Math.max(0, vivo.stock) * vivo.costo;
+    const oe = Math.max(0, vivo.oc);
+    return { ...b, u: r2(Math.max(0, vivo.stock)), v: r2(vp), oe: r2(oe), pos: r2(Math.max(0, vivo.stock) + oe), oc: r2(oe * vivo.costo), co: r2(vivo.costo), im: 0, m: '', smv: 0 };
+  }
   const costo = vivo.costo > 0 ? vivo.costo : b.co || 0;
   const u = Math.max(0, vivo.stock);
   const oe = Math.max(0, vivo.oc);
