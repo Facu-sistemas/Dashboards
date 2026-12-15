@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
-import { getGastoLineas, getOcPendientes, getRecepcionesSinFacturarDetalle, getStockDetalle } from '@/lib/odoo/rotacion-gasto-detalle';
+import { type Ambito, getGastoLineas, getOcPendientes, getRecepcionesSinFacturarDetalle, getStockDetalle } from '@/lib/odoo/rotacion-gasto-detalle';
 import { getFinanzasMp, getTipoCambio } from '@/lib/odoo/finanzas-mp';
 import { ApiValidationError, jsonResponse } from '@/lib/api-helpers';
 import { OdooError } from '@/lib/odoo/types';
@@ -57,10 +57,10 @@ function addTotalRow(sheet: ExcelJS.Worksheet, colCount: number, labelCol: numbe
   styleBand(row, colCount);
 }
 
-async function gastoWorkbook(empresas?: number[]): Promise<ExcelJS.Workbook> {
-  const lineas = await getGastoLineas(empresas);
+async function gastoWorkbook(empresas?: number[], ambito: Ambito = 'mp'): Promise<ExcelJS.Workbook> {
+  const lineas = await getGastoLineas(empresas, ambito);
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Gasto real MP');
+  const ws = wb.addWorksheet(ambito === 'mp' ? 'Gasto real MP' : 'Gasto real Reventa');
   addReportHeader(wb, ws);
   const headers = ['Producto', 'ID producto', 'Nombre en pantalla', 'Ref. interna', 'Fecha contable', 'Cantidad', 'Importe ARS (con signo)', 'Proveedor', 'Comprobante', 'Categoría'];
   ws.getRow(HEADER_ROW).values = headers;
@@ -74,8 +74,8 @@ async function gastoWorkbook(empresas?: number[]): Promise<ExcelJS.Workbook> {
   return wb;
 }
 
-async function ocPendientesWorkbook(empresas?: number[]): Promise<ExcelJS.Workbook> {
-  const lineas = await getOcPendientes(empresas);
+async function ocPendientesWorkbook(empresas?: number[], ambito: Ambito = 'mp'): Promise<ExcelJS.Workbook> {
+  const lineas = await getOcPendientes(empresas, ambito);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('OC pendientes');
   addReportHeader(wb, ws);
@@ -97,8 +97,8 @@ async function ocPendientesWorkbook(empresas?: number[]): Promise<ExcelJS.Workbo
   return wb;
 }
 
-async function stockWorkbook(empresas?: number[]): Promise<ExcelJS.Workbook> {
-  const { cortes, productos } = await getStockDetalle(empresas);
+async function stockWorkbook(empresas?: number[], ambito: Ambito = 'mp'): Promise<ExcelJS.Workbook> {
+  const { cortes, productos } = await getStockDetalle(empresas, ambito);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Stock fin de mes');
   addReportHeader(wb, ws);
@@ -152,8 +152,8 @@ function addTableSheet(wb: ExcelJS.Workbook, name: string, headers: string[], wi
   ws.views = [{ state: 'frozen', ySplit: HEADER_ROW }];
 }
 
-async function sinFacturarWorkbook(empresas?: number[]): Promise<ExcelJS.Workbook> {
-  const lineas = await getRecepcionesSinFacturarDetalle(empresas);
+async function sinFacturarWorkbook(empresas?: number[], ambito: Ambito = 'mp'): Promise<ExcelJS.Workbook> {
+  const lineas = await getRecepcionesSinFacturarDetalle(empresas, ambito);
   const wb = new ExcelJS.Workbook();
   addTableSheet(
     wb,
@@ -188,8 +188,8 @@ async function desembolsosWorkbook(): Promise<ExcelJS.Workbook> {
  * IN_Base: mismo formato que el export manual de Odoo, que el libro lee por posición y nombre de columna.
  * Hoja "Sheet1", encabezado en la fila 1 (sin logo ni fecha) y una fila extra por cada proveedor adicional, con todo vacío salvo Proveedores y País.
  */
-async function baseInsumosWorkbook(): Promise<ExcelJS.Workbook> {
-  const { insumos } = await getBaseInsumos();
+async function baseInsumosWorkbook(ambito: Ambito = 'mp'): Promise<ExcelJS.Workbook> {
+  const { insumos } = await getBaseInsumos(ambito);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Sheet1');
   const headers = ['Nombre en pantalla', 'Cantidad disponible para uso', 'Entrante', 'Saliente', 'Cantidad pronosticada', 'Categoría del producto', 'Proveedores', 'Costo', 'Activo', 'Referencia interna', 'País proveedor'];
@@ -223,6 +223,8 @@ const querySchema = z.object({
     .string()
     .optional()
     .transform((v) => (v ? v.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0) : undefined)),
+  // Materia Prima (default) o Reventa; solo aplica a las descargas por producto.
+  ambito: z.enum(['mp', 'reventa']).optional().default('mp'),
 });
 
 // GET /api/rotacion-gasto-export?tipo=gasto|stock|oc|sin-facturar|desembolsos|base-insumos&empresas=1,2 — Excel de detalle por producto, con ID y nombre en pantalla.
@@ -233,21 +235,22 @@ export const GET: APIRoute = async ({ url, locals }) => {
   try {
     const parsed = querySchema.safeParse(Object.fromEntries(url.searchParams.entries()));
     if (!parsed.success) throw new ApiValidationError(parsed.error.issues.map((i) => i.message).join('; '));
-    const { tipo, empresas } = parsed.data;
+    const { tipo, empresas, ambito } = parsed.data;
     const wb =
-      tipo === 'gasto' ? await gastoWorkbook(empresas)
-      : tipo === 'oc' ? await ocPendientesWorkbook(empresas)
-      : tipo === 'sin-facturar' ? await sinFacturarWorkbook(empresas)
+      tipo === 'gasto' ? await gastoWorkbook(empresas, ambito)
+      : tipo === 'oc' ? await ocPendientesWorkbook(empresas, ambito)
+      : tipo === 'sin-facturar' ? await sinFacturarWorkbook(empresas, ambito)
       : tipo === 'desembolsos' ? await desembolsosWorkbook()
-      : tipo === 'base-insumos' ? await baseInsumosWorkbook()
+      : tipo === 'base-insumos' ? await baseInsumosWorkbook(ambito)
       : tipo === 'oc-historico' ? await ocHistoricoWorkbook(empresas)
-      : await stockWorkbook(empresas);
+      : await stockWorkbook(empresas, ambito);
     const buffer = await wb.xlsx.writeBuffer();
+    const sufijo = ambito === 'reventa' ? '_reventa' : '';
     return new Response(buffer, {
       status: 200,
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'Content-Disposition': `attachment; filename="${{ gasto: 'gasto_real_mp', stock: 'stock_fin_de_mes', oc: 'oc_pendientes_mp', 'sin-facturar': 'recepciones_sin_facturar_mp', desembolsos: 'desembolsos_mp', 'base-insumos': 'IN_Base', 'oc-historico': 'oc_historico_12m' }[tipo]}.xlsx"`,
+        'Content-Disposition': `attachment; filename="${{ gasto: 'gasto_real_mp', stock: 'stock_fin_de_mes', oc: 'oc_pendientes_mp', 'sin-facturar': 'recepciones_sin_facturar_mp', desembolsos: 'desembolsos_mp', 'base-insumos': 'IN_Base', 'oc-historico': 'oc_historico_12m' }[tipo]}${sufijo}.xlsx"`,
         'Cache-Control': 'no-store',
       },
     });

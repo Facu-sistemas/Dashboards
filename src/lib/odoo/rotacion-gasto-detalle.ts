@@ -3,8 +3,8 @@ import { withTtlCache } from '@/lib/cache';
 import { monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
 import { MATERIA_PRIMA_CATEG_ID } from './raw-material-consumption';
-import { inBatches, MP_DOMAIN, resolverEmpresas } from './rotacion-gasto';
-import type { OdooReadGroupResult } from './types';
+import { inBatches, resolverEmpresas } from './rotacion-gasto';
+import type { OdooDomain, OdooReadGroupResult } from './types';
 
 /**
  * Detalle por producto para exportar a Excel (solo lectura). Cada fila lleva
@@ -15,6 +15,12 @@ import type { OdooReadGroupResult } from './types';
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_PARALLEL = 4;
+
+/** Qué productos recorre cada descarga: Materia Prima (default) o Reventa (categoría 11 de Odoo, con subcategorías). */
+export type Ambito = 'mp' | 'reventa';
+export const REVENTA_CATEG_ID = 11;
+const categDe = (a: Ambito) => (a === 'reventa' ? REVENTA_CATEG_ID : MATERIA_PRIMA_CATEG_ID);
+const domainDe = (a: Ambito): OdooDomain => [['product_id.categ_id', 'child_of', categDe(a)]];
 
 export interface GastoLinea {
   producto: string;
@@ -93,11 +99,11 @@ type ProductoDetalle = {
   categ_id: [number, string];
 };
 
-async function getProductos(soloMp: boolean): Promise<Map<number, ProductoDetalle>> {
-  return withTtlCache(`rotacion-gasto-detalle:productos:${soloMp}`, CACHE_TTL_MS, async () => {
+async function getProductos(soloMp: boolean, ambito: Ambito = 'mp'): Promise<Map<number, ProductoDetalle>> {
+  return withTtlCache(`rotacion-gasto-detalle:productos:${soloMp}${ambito === 'mp' ? '' : ':' + ambito}`, CACHE_TTL_MS, async () => {
     const rows = await searchReadAll<ProductoDetalle>({
       model: 'product.product',
-      domain: soloMp ? [['categ_id', 'child_of', MATERIA_PRIMA_CATEG_ID]] : [],
+      domain: soloMp ? [['categ_id', 'child_of', categDe(ambito)]] : [],
       fields: ['name', 'display_name', 'default_code', 'uom_id', 'categ_id'],
       context: { active_test: false },
     });
@@ -115,10 +121,10 @@ async function getUoms(): Promise<Map<number, Uom>> {
 }
 
 /** Una fila por línea de factura / nota de crédito de proveedor de materia prima, desde el 1/1 del año. Importe = balance (pesos, con signo). */
-export async function getGastoLineas(empresaIds?: number[]): Promise<GastoLinea[]> {
+export async function getGastoLineas(empresaIds?: number[], ambito: Ambito = 'mp'): Promise<GastoLinea[]> {
   const { seleccion } = await resolverEmpresas(empresaIds);
   const year = Number(getArgentinaTodayIso().slice(0, 4));
-  return withTtlCache(`rotacion-gasto-detalle:gasto:${year}:${seleccion.join(',')}`, CACHE_TTL_MS, async () => {
+  return withTtlCache(`rotacion-gasto-detalle:gasto:${year}:${seleccion.join(',')}${ambito === 'mp' ? '' : ':' + ambito}`, CACHE_TTL_MS, async () => {
     type Line = {
       product_id: [number, string];
       date: string;
@@ -136,13 +142,13 @@ export async function getGastoLineas(empresaIds?: number[]): Promise<GastoLinea[
           ['parent_state', '=', 'posted'],
           ['company_id', 'in', seleccion],
           ['display_type', '=', 'product'],
-          ...MP_DOMAIN,
+          ...domainDe(ambito),
           ['date', '>=', `${year}-01-01`],
         ],
         fields: ['product_id', 'date', 'quantity', 'balance', 'product_uom_id', 'partner_id', 'move_name'],
         order: 'date asc, id asc',
       }),
-      getProductos(true),
+      getProductos(true, ambito),
       getUoms(),
     ]);
 
@@ -176,9 +182,9 @@ function aUnidadProducto(qty: number, lineUom: Uom | undefined, prodUom: Uom | u
 }
 
 /** Líneas de órdenes de compra confirmadas de Materia Prima que todavía no se recibieron completas, con su fecha prevista de entrega. */
-export async function getOcPendientes(empresaIds?: number[]): Promise<OcPendienteLinea[]> {
+export async function getOcPendientes(empresaIds?: number[], ambito: Ambito = 'mp'): Promise<OcPendienteLinea[]> {
   const { seleccion } = await resolverEmpresas(empresaIds);
-  return withTtlCache(`rotacion-gasto-detalle:oc-pendientes:${seleccion.join(',')}`, CACHE_TTL_MS, async () => {
+  return withTtlCache(`rotacion-gasto-detalle:oc-pendientes:${seleccion.join(',')}${ambito === 'mp' ? '' : ':' + ambito}`, CACHE_TTL_MS, async () => {
     type Line = {
       id: number;
       product_id: [number, string];
@@ -197,12 +203,12 @@ export async function getOcPendientes(empresaIds?: number[]): Promise<OcPendient
           ['order_id.state', 'in', ['purchase', 'done']],
           ['order_id.company_id', 'in', seleccion],
           ['display_type', '=', false],
-          ...MP_DOMAIN,
+          ...domainDe(ambito),
         ],
         fields: ['product_id', 'order_id', 'product_qty', 'qty_received', 'product_uom', 'date_planned', 'price_unit', 'currency_id'],
         order: 'date_planned asc, id asc',
       }),
-      getProductos(true),
+      getProductos(true, ambito),
       getUoms(),
     ]);
     const pendientes = lines.filter((l) => l.product_qty - l.qty_received > 0);
@@ -295,9 +301,9 @@ export interface RecepcionSinFacturarLinea {
  * Líneas de OC confirmadas de Materia Prima con más cantidad recibida que facturada. Sin límite de antigüedad:
  * las facturas viejas cargadas sin vincular a la OC dejan `qty_invoiced` en 0, por eso va la fecha de la orden para filtrar.
  */
-export async function getRecepcionesSinFacturarDetalle(empresaIds?: number[]): Promise<RecepcionSinFacturarLinea[]> {
+export async function getRecepcionesSinFacturarDetalle(empresaIds?: number[], ambito: Ambito = 'mp'): Promise<RecepcionSinFacturarLinea[]> {
   const { seleccion } = await resolverEmpresas(empresaIds);
-  return withTtlCache(`rotacion-gasto-detalle:sin-facturar:${seleccion.join(',')}`, CACHE_TTL_MS, async () => {
+  return withTtlCache(`rotacion-gasto-detalle:sin-facturar:${seleccion.join(',')}${ambito === 'mp' ? '' : ':' + ambito}`, CACHE_TTL_MS, async () => {
     type Line = {
       id: number;
       product_id: [number, string];
@@ -313,11 +319,11 @@ export async function getRecepcionesSinFacturarDetalle(empresaIds?: number[]): P
     const [lines, productos] = await Promise.all([
       searchReadAll<Line>({
         model: 'purchase.order.line',
-        domain: [['order_id.state', 'in', ['purchase', 'done']], ['order_id.company_id', 'in', seleccion], ['display_type', '=', false], ...MP_DOMAIN],
+        domain: [['order_id.state', 'in', ['purchase', 'done']], ['order_id.company_id', 'in', seleccion], ['display_type', '=', false], ...domainDe(ambito)],
         fields: ['product_id', 'order_id', 'partner_id', 'product_qty', 'qty_received', 'qty_invoiced', 'price_unit', 'product_uom', 'currency_id'],
         order: 'order_id asc, id asc',
       }),
-      getProductos(true),
+      getProductos(true, ambito),
     ]);
     const sinFacturar = lines.filter((l) => l.qty_received - l.qty_invoiced > 1e-6);
     const orderIds = [...new Set(sinFacturar.map((l) => l.order_id[0]))];
@@ -471,12 +477,12 @@ const MES_ABBR = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep',
 type SvlGroup = OdooReadGroupResult & { product_id: [number, string] | false; quantity: number; value: number };
 
 /** Stock y valor al cierre de dic del año anterior y de cada mes cerrado del año, de todos los productos con movimiento. */
-export async function getStockDetalle(empresaIds?: number[]): Promise<StockDetalleResult> {
+export async function getStockDetalle(empresaIds?: number[], ambito: Ambito = 'mp'): Promise<StockDetalleResult> {
   const { seleccion } = await resolverEmpresas(empresaIds);
   const today = getArgentinaTodayIso();
   const year = Number(today.slice(0, 4));
   const lastClosed = Number(today.slice(5, 7)) - 1; // el mes en curso no se incluye
-  return withTtlCache(`rotacion-gasto-detalle:stock:${today.slice(0, 7)}:${seleccion.join(',')}`, CACHE_TTL_MS, async () => {
+  return withTtlCache(`rotacion-gasto-detalle:stock:${today.slice(0, 7)}:${seleccion.join(',')}${ambito === 'mp' ? '' : ':' + ambito}`, CACHE_TTL_MS, async () => {
     const cortes = [{ label: `31-dic-${year - 1}`, limite: `${year}-01-01` }];
     for (let m = 1; m <= lastClosed; m++) {
       const { endExclusive } = monthBounds(`${year}-${String(m).padStart(2, '0')}`);
@@ -485,11 +491,12 @@ export async function getStockDetalle(empresaIds?: number[]): Promise<StockDetal
     }
 
     const [productos, porCorte] = await Promise.all([
-      getProductos(false),
+      // Materia Prima conserva su comportamiento (todos los productos con movimiento); Reventa se limita a su categoría.
+      getProductos(ambito === 'reventa', ambito),
       inBatches(cortes, MAX_PARALLEL, async (c) => {
         const groups = (await readGroup({
           model: 'stock.valuation.layer',
-          domain: [['company_id', 'in', seleccion], ['create_date', '<', `${c.limite} 00:00:00`]],
+          domain: [['company_id', 'in', seleccion], ['create_date', '<', `${c.limite} 00:00:00`], ...(ambito === 'reventa' ? domainDe(ambito) : [])],
           fields: ['quantity:sum', 'value:sum'],
           groupBy: ['product_id'],
           lazy: false,
