@@ -158,7 +158,7 @@ function rowsDelAnio(doc: SheetDoc, rows: Row[], year: number, nombres: string[]
   const yearOfRow = (r: number): number | null => {
     const raw = sheet.cells?.[`B${r + 1}`]?.content;
     const n = Number(String(raw ?? '').trim());
-    return normalize(rows[r]?.label) === 'objetivos' && Number.isInteger(n) && n > 2000 ? n : null;
+    return esEncabezadoDeAnio(sheet, r + 1, nombres) && Number.isInteger(n) && n > 2000 ? n : null;
   };
   const headers: { row: number; year: number }[] = [];
   for (let r = 0; r < rows.length; r++) {
@@ -173,17 +173,27 @@ function rowsDelAnio(doc: SheetDoc, rows: Row[], year: number, nombres: string[]
   return rows.slice(from, to);
 }
 
+/**
+ * ¿La fila `fila` (1-based) es el encabezado de un bloque anual? En «Gerencia General» el título tiene que ser exactamente
+ * "Objetivos" (ahí hay otros bloques con año, como "Objetivos activo", que no son un bloque de objetivos). En «Facturacion($)»
+ * el título lo retocan a mano ("Objetivos FACTURACION $", "IVENTARIO"...): alcanza con año en B y "ENERO" en C, y se perdía el
+ * año entero con solo cambiar el título.
+ */
+function esEncabezadoDeAnio(sheet: { cells?: Record<string, { content?: string }> }, fila: number, nombres: string[]): boolean {
+  if (nombres === HOJAS_PESOS) return normalize(sheet.cells?.[`C${fila}`]?.content) === 'enero';
+  return normalize(sheet.cells?.[`A${fila}`]?.content) === 'objetivos';
+}
+
 /** Años que tienen bloque cargado en la planilla de objetivos (en "Gerencia General" o en "Facturacion($)": alcanza con que una de las dos lo tenga). */
 export async function getAniosConObjetivos(): Promise<number[]> {
   const doc = await fetchDashboardSnapshotOrLatestShare(DASHBOARD_ID, DASHBOARD_LABEL);
   const years = new Set<number>();
-  for (const sheet of [hojaDe(doc, HOJAS_GERENCIA) ?? doc.sheets[0], hojaDe(doc, HOJAS_PESOS)]) {
+  for (const [sheet, nombres] of [[hojaDe(doc, HOJAS_GERENCIA) ?? doc.sheets[0], HOJAS_GERENCIA], [hojaDe(doc, HOJAS_PESOS), HOJAS_PESOS]] as const) {
     for (const [key, cell] of Object.entries(sheet?.cells ?? {})) {
       const m = /^B(\d+)$/.exec(key);
       if (!m) continue;
-      const label = sheet!.cells![`A${m[1]}`]?.content;
       const n = Number(String(cell?.content ?? '').trim());
-      if (normalize(label) === 'objetivos' && Number.isInteger(n) && n > 2000) years.add(n);
+      if (esEncabezadoDeAnio(sheet!, Number(m[1]), nombres) && Number.isInteger(n) && n > 2000) years.add(n);
     }
   }
   return [...years].sort((a, b) => a - b);
