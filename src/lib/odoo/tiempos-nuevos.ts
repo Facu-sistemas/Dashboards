@@ -110,7 +110,7 @@ export async function leerFamiliasPlanilla(): Promise<FamiliaPlanilla[]> {
 /** Reglas escritas al pie de la planilla (celdas G28:G32): qué modelos pertenecen a cada familia. */
 const MODELOS_POR_FAMILIA: { familia: string; modelos: string[] }[] = [
   { familia: 'ESPUMA EURO + MANIJA + AIREADOR', modelos: ['ZAFIRO', 'ESMERALDA', 'ELIOS'] },
-  // GEMA: Mejora Continua (15/12/2026) la corrigió a Soft + Euro + Manija + Aireador, familia que todavía no está en la planilla: queda "sin match" hasta que la agreguen.
+  // GEMA: Mejora Continua (15/12/2026) la corrigió a Soft + Euro + Manija + Aireador (fila "SOFT+EURO+MANIJA+ AIREADOR" de la planilla).
   { familia: 'ESPUMA SOFT EURO + MANIJA + AIREADOR', modelos: ['GEMA'] },
   { familia: 'EPS EURO', modelos: ['MAGNUM'] },
   { familia: 'ESPUMA SOFT EURO', modelos: ['COMFY', 'PURITY'] },
@@ -255,7 +255,9 @@ export async function getTiemposNuevos(): Promise<TiemposNuevosResultado> {
 
     const emp = familiaDe(categoria, t.name);
     const grupo = grupoDe(t.name, emp.familia);
-    const fam = emp.familia ? porClave.get(claveTexto(emp.familia)) : undefined;
+    // La planilla escribe a veces la familia sin "ESPUMA" adelante (p. ej. "SOFT+EURO+MANIJA+ AIREADOR"): se prueba también así.
+    const clave = emp.familia ? claveTexto(emp.familia) : '';
+    const fam = emp.familia ? (porClave.get(clave) ?? porClave.get(clave.replace(/^ESPUMA /, ''))) : undefined;
     let regla = emp.regla;
     let planillaHs: number | null = null;
     let planillaUe: number | null = null;
