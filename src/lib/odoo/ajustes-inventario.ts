@@ -152,6 +152,10 @@ export interface AjustesBase {
   facturacion: number[];
   /** Objetivo de desvío (puntos porcentuales) por mes; null = el mes no tiene objetivo cargado. */
   objetivo: (number | null)[];
+  /** Objetivo de producto terminado: $ de diferencia neta por mes (fila «Producto Terminado» de la hoja del año); null = sin cargar. */
+  objetivoProductoTerminado: (number | null)[];
+  /** Objetivo de materia prima (puntos porcentuales por mes, fila «Materia Prima» de la hoja del año; si no está, el «Total»). */
+  objetivoMateriaPrima: (number | null)[];
 }
 
 export interface AjustesInventarioResult {
@@ -294,8 +298,9 @@ export async function getAjusteMovimientos(year: number, mes: string, productId:
  * con "Objetivos" en la columna A, el año en la B y ENERO…DICIEMBRE a la derecha, y debajo los valores
  * en puntos porcentuales (2,5 = 2,5%). Si la hoja falla o falta el año, no hay objetivo (no rompe el tab).
  */
-async function cargarObjetivos(year: number): Promise<(number | null)[]> {
+async function cargarObjetivos(year: number): Promise<{ total: (number | null)[]; materiaPrima: (number | null)[]; productoTerminado: (number | null)[] }> {
   const vacio = Array<number | null>(12).fill(null);
+  const sinPt = { total: vacio, materiaPrima: [...vacio], productoTerminado: [...vacio] };
   try {
     // Hoja del año ("2026"…): bloque «OBJETIVOS INVENTARIO», fila «Total», meses en la fila 1.
     const anual = await celdasDeHojaAnual(year);
@@ -307,20 +312,32 @@ async function cargarObjetivos(year: number): Promise<(number | null)[]> {
         if (c === 0 && /objetivos?/.test(norm(v)) && /inventario|iventario/.test(norm(v))) filaBloque = r;
       }
       if (filaBloque >= 0 && norm(anual.get(`0,${filaBloque + 1}`)) === 'total') {
-        const out = [...vacio];
-        for (const [k, w] of anual) {
-          const [c, r] = k.split(',').map(Number) as [number, number];
-          const m = r === 0 ? MESES_OBJETIVO.indexOf(norm(w)) : -1;
-          if (m < 0) continue;
-          const raw = anual.get(`${c},${filaBloque + 1}`);
-          const val = Number(String(raw ?? '').replace(',', '.'));
-          if (raw !== undefined && String(raw).trim() !== '' && Number.isFinite(val)) out[m] = val;
+        // Filas del bloque: «Total» (la de siempre), «Materia Prima» (%) y «Producto Terminado» ($ de diferencia neta por mes).
+        const leerFila = (fila: number) => {
+          const out = [...vacio];
+          for (const [k, w] of anual) {
+            const [c, r] = k.split(',').map(Number) as [number, number];
+            const m = r === 0 ? MESES_OBJETIVO.indexOf(norm(w)) : -1;
+            if (m < 0) continue;
+            const raw = anual.get(`${c},${fila}`);
+            const val = Number(String(raw ?? '').replace(',', '.'));
+            if (raw !== undefined && String(raw).trim() !== '' && Number.isFinite(val)) out[m] = val;
+          }
+          return out;
+        };
+        let filaPt = -1;
+        let filaMp = -1;
+        for (let r = filaBloque + 1; r <= filaBloque + 8; r++) {
+          const et = norm(anual.get(`0,${r}`)).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          if (et === 'producto terminado') filaPt = r;
+          if (et === 'materia prima') filaMp = r;
         }
-        return out;
+        const total = leerFila(filaBloque + 1);
+        return { total, materiaPrima: filaMp >= 0 ? leerFila(filaMp) : total, productoTerminado: filaPt >= 0 ? leerFila(filaPt) : [...vacio] };
       }
     }
     const celdas = await cargarCeldasDeGestion((n) => /objetivo/i.test(n) && /inventario/i.test(n));
-    if (!celdas) return vacio;
+    if (!celdas) return sinPt;
     const out = [...vacio];
     for (const [clave, v] of celdas) {
       const [col, row] = clave.split(',').map(Number) as [number, number];
@@ -335,16 +352,16 @@ async function cargarObjetivos(year: number): Promise<(number | null)[]> {
         if (raw !== undefined && String(raw).trim() !== '' && Number.isFinite(val)) out[m] = val;
       }
     }
-    return out;
+    return { total: out, materiaPrima: [...out], productoTerminado: [...vacio] };
   } catch (err) {
     console.error('[ajustes-objetivos]', err instanceof Error ? err.message : err);
-    return vacio;
+    return sinPt;
   }
 }
 
 async function cargarBase(year: number, months: string[]): Promise<AjustesBase> {
   type Grupo = OdooReadGroupResult & { value: number; __range?: Record<string, { from: string | false }> };
-  const [grupos, facturacion, objetivo] = await Promise.all([
+  const [grupos, facturacion, objetivos] = await Promise.all([
     readGroup({
       model: 'stock.valuation.layer',
       domain: [
@@ -368,7 +385,7 @@ async function cargarBase(year: number, months: string[]): Promise<AjustesBase> 
     const desde = g.__range?.['create_date:month']?.from;
     if (desde) porMes.set(desde.slice(0, 7), Math.abs(g.value));
   }
-  return { materiaPrima: months.map((m) => porMes.get(m) ?? 0), facturacion, objetivo };
+  return { materiaPrima: months.map((m) => porMes.get(m) ?? 0), facturacion, objetivo: objetivos.total, objetivoMateriaPrima: objetivos.materiaPrima, objetivoProductoTerminado: objetivos.productoTerminado };
 }
 
 type MpProducto = { categoria: string; valor: number[] };
@@ -664,7 +681,8 @@ function agregar(raw: Raw, filtro: AjustesFiltro): AjustesInventarioResult {
 
   const productoFinal = new Set(CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
   const vistas = {
-    almacen: armarVista(raw, (c) => !productoFinal.has(c) && !/scrap/i.test(c)),
+    // Materia prima e intermedios = Materia Prima, PI (productos intermedios) e Indumentaria; sin Scrap ni producto terminado.
+    almacen: armarVista(raw, (c) => /^(Materia Prima|PI|Indumentaria)( \/ |$)/.test(c)),
     logistica: armarVista(raw, (c) => productoFinal.has(c)),
   };
 

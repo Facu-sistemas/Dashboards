@@ -49,8 +49,8 @@ debajo, porque «Logística» en la app es envíos/despachos y acá son los ajus
 
 | Selector | Alcance | Responsable | Objetivo |
 |---|---|---|---|
-| Materia prima e intermedios (diseño: Almacén) | Todas las categorías salvo las 10 de producto final y Scrap | Jefe de Almacén | % s/ materia prima consumida, objetivo mensual de la hoja del año del tablero de gestión |
-| Producto terminado (diseño: Logística) | Las 10 categorías de `CATEGORIAS_PRODUCTO_FINAL_AJUSTES` | Jefe de Logística | $ 600.000 de diferencia neta por mes × meses del período |
+| Materia prima e intermedios (diseño: Almacén) | Categorías Materia Prima, PI e Indumentaria (sin Scrap) | Jefe de Almacén | % s/ materia prima consumida; fila «Materia Prima» de la hoja del año del tablero de gestión |
+| Producto terminado (diseño: Logística) | Las 10 categorías de `CATEGORIAS_PRODUCTO_FINAL_AJUSTES` | Jefe de Logística | $ de diferencia neta por mes; fila «Producto Terminado» de la hoja del año (2026: $ 600.000), se suman los meses del período |
 
 - Tercera opción «Detalle completo»: la pantalla anterior, intacta (filtros, tarjetas Total/Filtro, trimestre por categoría).
 - Cada vista: tarjetas (objetivo con cumplimiento, diferencia neta, diferencia absoluta con sobrante/faltante), evolutivo vs objetivo, detalle mensual
@@ -59,6 +59,8 @@ debajo, porque «Logística» en la app es envíos/despachos y acá son los ajus
 - Diferencia absoluta = sobrante + |faltante| con cada producto compensado dentro del mes (neto por producto y mes; el signo del neto lo manda a sobrante o faltante).
 - Servidor: `AjustesInventarioResult.vistas` (`armarVista`): filas por sub rubro × mes × UdM y productos (hasta 300 por mes), sin filtro de la pantalla.
 - Archivos: `src/components/gerencia/AjustesVistas.tsx` (nuevo), `AjustesInventarioApp.tsx` (selector), `src/lib/odoo/ajustes-inventario.ts`.
-- **Pendiente de validar:** el objetivo de $ 600.000 sale del diseño; el catálogo del Tablero central (LOG-01) dice 0,5 % s/ facturación. Hay que confirmar cuál manda.
+- Objetivos: bloque «OBJETIVOS INVENTARIO» de la hoja del año del tablero de gestión de Odoo, con filas «Total», «Materia Prima» (%) y «Producto Terminado» ($). Antes solo se leía «Total». `AjustesBase.objetivoMateriaPrima` y `objetivoProductoTerminado`.
+- Conciliación (nov-2026, Odoo real): neto sin filtro −$ 42.983.211 = las dos vistas (−$ 43.828.241) + Scrap (+$ 845.030). «Colchones» sin subcategoría ($ 224.265 en el año) no entra en ninguna vista, igual que el diseño; sí está en Detalle completo.
+- **Pendiente:** el catálogo del Tablero central (LOG-01) sigue con objetivo 0,5 % s/ facturación; la hoja usa $ de diferencia neta. Confirmar cuál manda.
 - **Sin probar en navegador al subir** (el chequeo de tipos pasa en todo el proyecto).
 - Rollback: `git revert` del commit de esta sección. La pantalla anterior sigue como «Detalle completo», no se borró nada.

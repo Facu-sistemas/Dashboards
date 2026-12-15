@@ -8,9 +8,6 @@ export type VistaId = 'almacen' | 'logistica';
 
 const MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
-/** Objetivo de Producto terminado: $ de diferencia neta por mes (tablero de gestión de Odoo). Se multiplica por los meses del período. */
-const OBJETIVO_PT_POR_MES = 600_000;
-
 const VISTAS: Record<VistaId, { titulo: string; resp: string; alcance: string }> = {
   almacen: {
     titulo: 'Materia prima e intermedios',
@@ -104,12 +101,13 @@ export default function AjustesVistas({ data, vista, ms, periodo, year }: Props)
       const net = tot.p + tot.n;
       if (esAlm) {
         const base = arr.reduce((a, i) => a + (data.base.materiaPrima[i] ?? 0), 0);
-        const objs = arr.map((i) => data.base.objetivo[i]).filter((o): o is number => o !== null && o !== undefined);
+        const objs = arr.map((i) => data.base.objetivoMateriaPrima[i]).filter((o): o is number => o !== null && o !== undefined);
         const tgt = objs.length ? objs.reduce((a, o) => a + o, 0) / objs.length : null;
         const val = base > 0 ? (net / base) * 100 : 0;
         return { net, val, tgt, cum: base > 0 ? cumplimiento(val, tgt) : null };
       }
-      const tgt = OBJETIVO_PT_POR_MES * arr.length;
+      const objs = arr.map((i) => data.base.objetivoProductoTerminado[i]).filter((o): o is number => o !== null && o !== undefined);
+      const tgt = objs.length ? objs.reduce((a, o) => a + o, 0) : null;
       return { net, val: net, tgt, cum: cumplimiento(net, tgt) };
     };
 
@@ -150,15 +148,17 @@ export default function AjustesVistas({ data, vista, ms, periodo, year }: Props)
     ? area.tgt === null
       ? 'Sin objetivo cargado para el período'
       : `Objetivo: ${nf(area.tgt, 1)}% (Materia Prima, hoja «Objetivos Inventario» del tablero de gestión de Odoo)`
-    : ms.length <= 1
-      ? `Objetivo: ${pesos(OBJETIVO_PT_POR_MES)} de diferencia neta`
-      : `Objetivo: ${pesos(area.tgt ?? 0)} (${pesos(OBJETIVO_PT_POR_MES)} por mes × ${ms.length} meses)`;
+    : area.tgt === null
+      ? 'Sin objetivo cargado para el período'
+      : ms.length <= 1
+        ? `Objetivo: ${pesos(area.tgt)} de diferencia neta (Producto Terminado, hoja «Objetivos Inventario» del tablero de gestión de Odoo)`
+        : `Objetivo: ${pesos(area.tgt)} (suma de los objetivos mensuales de ${ms.length} meses, Producto Terminado)`;
 
   // Evolutivo: sin sub rubro, la diferencia contra el objetivo de cada mes; con sub rubro, el $ neto del mes.
   const barras = calc.porMes.map((x) => {
     if (cat === null) {
       const cum = x.med.cum;
-      return { mes: x.m, v: esAlm ? x.med.val : x.med.net, abs: Math.abs(esAlm ? x.med.val : x.med.net), objetivo: esAlm ? x.med.tgt : OBJETIVO_PT_POR_MES, cum, en: ms.includes(x.i) };
+      return { mes: x.m, v: esAlm ? x.med.val : x.med.net, abs: Math.abs(esAlm ? x.med.val : x.med.net), objetivo: x.med.tgt, cum, en: ms.includes(x.i) };
     }
     return { mes: x.m, v: x.net, abs: x.net, objetivo: null, cum: null, en: ms.includes(x.i) };
   });
@@ -189,8 +189,8 @@ export default function AjustesVistas({ data, vista, ms, periodo, year }: Props)
           title={`Objetivo ${periodo} · ${esAlm ? '% s/ materia prima' : 'diferencia neta'}`}
           className={area.cum ? ESTADO_BORDER[area.cum.estado] : 'border-slate-800'}
           tip={esAlm
-            ? `Calcula: $ neto de todos los ajustes del alcance (${money(area.net)}) ÷ $ de materia prima consumida en producción del período.\nObjetivo: hoja «Objetivos Inventario» del tablero de gestión de Odoo (promedio de los meses).\nCumplimiento = objetivo ÷ diferencia real, tope 100%: verde 100%, amarillo 90 a 99%, rojo menos de 90%.\nEl objetivo es del total del alcance, no de un sub rubro.`
-            : `Calcula: $ neto de todos los ajustes de producto terminado del período (${money(area.net)}).\nObjetivo: ${pesos(OBJETIVO_PT_POR_MES)} de diferencia neta por mes, por la cantidad de meses del período.\nCumplimiento = objetivo ÷ diferencia real, tope 100%: verde 100%, amarillo 90 a 99%, rojo menos de 90%.\nEl objetivo es del total del alcance, no de un sub rubro.`}
+            ? `Calcula: $ neto de todos los ajustes del alcance (${money(area.net)}) ÷ $ de materia prima consumida en producción del período.\nObjetivo: fila «Materia Prima» de la hoja «Objetivos Inventario» del tablero de gestión de Odoo (promedio de los meses).\nCumplimiento = objetivo ÷ diferencia real, tope 100%: verde 100%, amarillo 90 a 99%, rojo menos de 90%.\nEl objetivo es del total del alcance, no de un sub rubro.`
+            : `Calcula: $ neto de todos los ajustes de producto terminado del período (${money(area.net)}).\nObjetivo: fila «Producto Terminado» de la hoja «Objetivos Inventario» del tablero de gestión de Odoo ($ de diferencia neta por mes); en un período se suman los meses.\nCumplimiento = objetivo ÷ diferencia real, tope 100%: verde 100%, amarillo 90 a 99%, rojo menos de 90%.\nEl objetivo es del total del alcance, no de un sub rubro.`}
         >
           <p className={`mt-2 text-3xl font-extrabold ${area.cum ? ESTADO_CLASS[area.cum.estado] : 'text-slate-300'}`}>{esAlm ? pctTxt(area.val) : money(area.val)}</p>
           <p className="mt-2 text-sm text-slate-300">
@@ -280,7 +280,7 @@ export default function AjustesVistas({ data, vista, ms, periodo, year }: Props)
                 <Th tip="Calcula: Unid. (+) + |Unid. (−)|.">Unid. abs.</Th>
                 <Th tip="Calcula: $ (+) + |$ (−)|. Es cuánto se movió el inventario sin que se cancele un producto con otro.">$ abs.</Th>
                 {esAlm && <Th tip="Calcula: $ neta del mes ÷ $ de materia prima consumida en producción ese mes. Solo con todos los sub rubros.">% s/ MP</Th>}
-                <Th tip={esAlm ? 'Objetivo de desvío del mes (hoja «Objetivos Inventario» del tablero de gestión). Solo con todos los sub rubros.' : `Objetivo de diferencia neta del mes: ${pesos(OBJETIVO_PT_POR_MES)}. Solo con todos los sub rubros.`}>Objetivo</Th>
+                <Th tip={esAlm ? 'Objetivo de desvío del mes: fila «Materia Prima» de la hoja «Objetivos Inventario» del tablero de gestión. Solo con todos los sub rubros.' : 'Objetivo de diferencia neta del mes: fila «Producto Terminado» de la hoja «Objetivos Inventario» del tablero de gestión. Solo con todos los sub rubros.'}>Objetivo</Th>
                 <Th tip="Calcula: objetivo ÷ diferencia real, tope 100%. Verde 100%, amarillo 90 a 99%, rojo menos de 90%. Solo con todos los sub rubros.">Cumplim.</Th>
               </tr>
             </thead>
@@ -306,7 +306,7 @@ export default function AjustesVistas({ data, vista, ms, periodo, year }: Props)
                       <td className="p-2 text-slate-300">{qty(r.qp - r.qn, false)}</td>
                       <td className="p-2 text-slate-300">{money(r.abs, false)}</td>
                       {esAlm && <td className={`p-2 ${cum ? ESTADO_CLASS[cum.estado] : 'text-slate-500'}`}>{cat === null && !vacio ? pctTxt(r.med.val) : '—'}</td>}
-                      <td className="p-2 text-slate-400">{cat !== null || vacio ? '—' : esAlm ? (r.med.tgt === null ? '—' : `${nf(r.med.tgt, 1)}%`) : pesos(OBJETIVO_PT_POR_MES)}</td>
+                      <td className="p-2 text-slate-400">{cat !== null || vacio ? '—' : esAlm ? (r.med.tgt === null ? '—' : `${nf(r.med.tgt, 1)}%`) : r.med.tgt === null ? '—' : pesos(r.med.tgt)}</td>
                       <td className={`p-2 font-bold ${cum && !vacio ? ESTADO_CLASS[cum.estado] : 'text-slate-500'}`}>{cum && !vacio ? `${cum.pc}%` : '—'}</td>
                     </tr>
                     {abierto && (
