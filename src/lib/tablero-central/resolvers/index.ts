@@ -10,6 +10,8 @@ import { difInventarioMp } from './difInventarioMp';
 import { ausentismo } from './ausentismo';
 import { califProveedores } from './califProveedores';
 import { comprasUrgentes } from './comprasUrgentes';
+import { inventarioInmovilizado } from './inventarioInmovilizado';
+import { costoFinanciero } from './costoFinanciero';
 import { presupuestoCompras } from './presupuestoCompras';
 import { rotacionPersonal } from './rotacionPersonal';
 import { desvioEntrega } from './desvioEntrega';
@@ -43,6 +45,8 @@ export const RESOLVERS: Record<string, Resolver> = {
   ausentismo,
   califProveedores,
   comprasUrgentes,
+  inventarioInmovilizado,
+  costoFinanciero,
   presupuestoCompras,
   rotacionPersonal,
   presupuestoRrhh,
