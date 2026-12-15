@@ -107,9 +107,9 @@ export async function leerFamiliasPlanilla(): Promise<FamiliaPlanilla[]> {
 
 // ---------------------------------------------------------------- reglas de emparejamiento
 
-/** Reglas escritas al pie de la planilla (celdas G28:G32): qué modelos pertenecen a cada familia. */
+/** Reglas escritas al pie de la planilla (celdas G28:G32): qué modelos pertenecen a cada familia. GEMA = Esmeralda: agregado a pedido de Mejora Continua (15/12/2026). */
 const MODELOS_POR_FAMILIA: { familia: string; modelos: string[] }[] = [
-  { familia: 'ESPUMA EURO + MANIJA + AIREADOR', modelos: ['ZAFIRO', 'ESMERALDA', 'ELIOS'] },
+  { familia: 'ESPUMA EURO + MANIJA + AIREADOR', modelos: ['ZAFIRO', 'ESMERALDA', 'ELIOS', 'GEMA'] },
   { familia: 'EPS EURO', modelos: ['MAGNUM'] },
   { familia: 'ESPUMA SOFT EURO', modelos: ['COMFY', 'PURITY'] },
   { familia: 'ESPUMA SOFT EURO + REMALLADO', modelos: ['HARMONY', 'SOFTY', 'SERENITY'] },
