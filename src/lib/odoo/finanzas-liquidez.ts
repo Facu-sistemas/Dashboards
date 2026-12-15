@@ -2,7 +2,8 @@ import { readGroup, searchReadAll } from './client';
 import type { OdooDomain, OdooReadGroupResult } from './types';
 import { getFronteraCompany } from './reference';
 import { getArgentinaTodayIso } from './oee';
-import { getNumerosFinanzas, type ClienteDso } from './finanzas-numeros';
+import { getNumerosFinanzas, type ClienteDso, type TerminoDso } from './finanzas-numeros';
+import { cuotasDelTermino } from './plazos';
 import { withTtlCache } from '@/lib/cache';
 import { leerEstadoPresupuestoMp } from '@/lib/supabase/presupuesto-mp-estado';
 import snapshotMp from '@/data/presupuesto-mp.json';
@@ -11,16 +12,18 @@ import snapshotMp from '@/data/presupuesto-mp.json';
  * Finanzas > Liquidez y cumplimiento: la segunda columna de "Objetivos Área Finanzas 2027" (cuadro de Anto), en vivo
  * desde Odoo. Solo lectura. Frontera Living S.A (la empresa Presupuesto queda afuera, como en Números).
  *
- *  2.1 Precisión del cash flow: lo previsto para el mes (facturas de clientes y de proveedores que vencen en el mes)
- *      contra lo cobrado y pagado de verdad (recibos y órdenes de pago). Precisión = 100 − |real − previsto| ÷ previsto.
+ *  2.1 Precisión del cash flow: lo previsto para el mes contra lo que de verdad entró y salió. Cobros previstos = cada
+ *      factura de cliente en las cuotas de su término de pago pactado (30, 60, 90, 120 días… ver plazos.ts); cobros reales =
+ *      plata disponible (cada cheque en su fecha de cobro, el resto en la fecha del recibo). Pagos previstos = cuotas de las
+ *      facturas de proveedor por su vencimiento; pagos reales = órdenes de pago. Precisión = 100 − |real − previsto| ÷ previsto.
  *  2.2 Financiación no planificada: lo pagado de las órdenes de compra marcadas como urgentes (x_studio_urgencia = Sí),
  *      por fecha del pago, contra el total pagado a proveedores en el mes.
  *  2.3 Cobertura de liquidez: activo corriente ÷ pasivo corriente al cierre de cada mes (tipos de cuenta de Odoo).
  *  2.4 Fondo ocioso promedio: saldo diario promedio del libro mayor de la cuenta comitente (excedente colocado).
  *  2.5 Cumplimiento del presupuesto de compra de materia prima: presupuestado ÷ real × 100, de los meses medidos en
  *      Compras > Presupuesto y cumplimiento MP (julio a septiembre retrospectivo, desde octubre contra la versión aprobada).
- *  2.6 Cumplimiento de plazos acordados: plazo acordado (vencimiento − fecha de la factura) contra DSO efectivo, de los
- *      mismos recibos que usa Números.
+ *  2.6 Cumplimiento de plazos acordados: plazo pactado con cada cliente (nombre del término de pago de la factura: 30, 60, 90,
+ *      120 días…) contra DSO efectivo, de los mismos recibos que usa Números, y el detalle por término de pago.
  */
 
 type M2O = [number, string] | false;
@@ -63,6 +66,8 @@ export interface MesLiquidez {
   // 2.1
   cobrosPrevistos: number;
   cobrosReales: number;
+  /** Recibos emitidos en el mes (la plata de los cheques a plazo todavía no está disponible): solo como referencia. */
+  cobrosRecibos: number;
   pagosPrevistos: number;
   pagosReales: number;
   precision: number | null;
@@ -79,12 +84,14 @@ export interface MesLiquidez {
   diasFondo: number;
   fondoPorCuenta: { codigo: string; nombre: string; promedio: number }[];
   // 2.6
+  /** Todo sobre las mismas facturas (las que tienen término de pago legible): cobradoDso = montoPlazo. */
   plazoAcordado: number | null;
   dsoEfectivo: number | null;
   cobradoDso: number;
   diasPlazo: number;
   montoPlazo: number;
   diasEfectivo: number;
+  enPlazo: number;
 }
 
 export interface MesPresupuestoMp {
@@ -104,6 +111,7 @@ export interface LiquidezFinanzas {
   presupuestoMp: MesPresupuestoMp[];
   presupuestoMpOrigen: 'publicado' | 'foto';
   clientesDso: Record<string, ClienteDso[]>;
+  terminosDso: Record<string, TerminoDso[]>;
   cuentasFondo: { codigo: string; nombre: string }[];
 }
 
@@ -123,16 +131,119 @@ async function sumaPorMes(model: string, domain: OdooDomain, campoFecha: string,
   return out;
 }
 
-/** 2.1 — vencimientos del mes (previsto) y recibos / órdenes de pago del mes (real), en pesos. */
-async function previstoVsReal(desde: string, hasta: string, companyId: number) {
-  const facturas = (tipos: string[]): OdooDomain => [
-    ['move_type', 'in', tipos],
-    ['state', '=', 'posted'],
-    ['company_id', '=', companyId],
-    ['invoice_date_due', '>=', desde],
-    ['invoice_date_due', '<', hasta],
+const sumarDias = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const sumar = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
+
+/**
+ * 2.1 — cobros previstos: cada factura de cliente se reparte en las cuotas de su término pactado ("30, 60 y 90 días" = un tercio
+ * a los 30, otro a los 60 y otro a los 90 días de la fecha de la factura). Las notas de crédito y las facturas sin término legible
+ * caen en su vencimiento de Odoo. La cuota más larga es de 210 días, por eso se leen las facturas de más de un año atrás.
+ */
+async function cobrosPrevistosPorTermino(desde: string, hasta: string, companyId: number) {
+  const facturas = await searchReadAll<{ move_type: string; invoice_date: string | false; invoice_date_due: string | false; invoice_payment_term_id: M2O; amount_total_signed: number }>({
+    model: 'account.move',
+    domain: [
+      ['move_type', 'in', ['out_invoice', 'out_refund']],
+      ['state', '=', 'posted'],
+      ['company_id', '=', companyId],
+      ['invoice_date', '>=', sumarDias(desde, -400)],
+      ['invoice_date', '<', hasta],
+    ],
+    fields: ['move_type', 'invoice_date', 'invoice_date_due', 'invoice_payment_term_id', 'amount_total_signed'],
+  });
+  const previsto = new Map<string, number>();
+  const enRango = (mes: string) => mes >= desde.slice(0, 7) && mes < hasta.slice(0, 7);
+  for (const f of facturas) {
+    const cuotas = f.move_type === 'out_invoice' && f.invoice_date ? cuotasDelTermino(f.invoice_payment_term_id ? f.invoice_payment_term_id[1] : null) : null;
+    if (cuotas && f.invoice_date) {
+      for (const d of cuotas) {
+        const mes = sumarDias(f.invoice_date, d).slice(0, 7);
+        if (enRango(mes)) sumar(previsto, mes, f.amount_total_signed / cuotas.length);
+      }
+    } else if (f.invoice_date_due) {
+      const mes = f.invoice_date_due.slice(0, 7);
+      if (enRango(mes)) sumar(previsto, mes, f.amount_total_signed);
+    }
+  }
+  return previsto;
+}
+
+/**
+ * 2.1 — cobros reales = plata disponible: cada cheque del recibo cuenta en su fecha de cobro, y la parte que no es cheque
+ * (transferencia, efectivo) en la fecha del recibo. Es la misma "disponibilidad" que usa el DSO efectivo de Números.
+ */
+async function cobrosDisponibles(desde: string, hasta: string, companyId: number) {
+  const delCliente = (extra: OdooDomain): OdooDomain => [
+    ['payment_id.payment_type', '=', 'inbound'],
+    ['payment_id.partner_type', '=', 'customer'],
+    ['payment_id.state', '=', 'posted'],
+    ['payment_id.company_id', '=', companyId],
+    ...extra,
   ];
-  const pagos = (tipo: string, socio: string): OdooDomain => [
+  const [pagos, chequesDelAnio, chequesDeAntes] = await Promise.all([
+    searchReadAll<{ id: number; date: string; amount: number; amount_company_currency_signed: number }>({
+      model: 'account.payment',
+      domain: [
+        ['payment_type', '=', 'inbound'],
+        ['partner_type', '=', 'customer'],
+        ['state', '=', 'posted'],
+        ['company_id', '=', companyId],
+        ['date', '>=', desde],
+        ['date', '<', hasta],
+      ],
+      fields: ['date', 'amount', 'amount_company_currency_signed'],
+    }),
+    searchReadAll<{ payment_id: M2O; amount: number; payment_date: string | false }>({
+      model: 'account.third.check',
+      domain: delCliente([
+        ['payment_id.date', '>=', desde],
+        ['payment_id.date', '<', hasta],
+      ]),
+      fields: ['payment_id', 'amount', 'payment_date'],
+    }),
+    // Cheques de recibos del año anterior que se cobran este año.
+    searchReadAll<{ payment_id: M2O; amount: number; payment_date: string | false }>({
+      model: 'account.third.check',
+      domain: delCliente([
+        ['payment_id.date', '<', desde],
+        ['payment_date', '>=', desde],
+        ['payment_date', '<', hasta],
+      ]),
+      fields: ['payment_id', 'amount', 'payment_date'],
+    }),
+  ]);
+  const chequesDe = new Map<number, { amount: number; payment_date: string }[]>();
+  for (const c of chequesDelAnio) {
+    if (!c.payment_id || !c.payment_date || c.amount <= 0) continue;
+    const l = chequesDe.get(c.payment_id[0]) ?? [];
+    l.push({ amount: c.amount, payment_date: c.payment_date });
+    chequesDe.set(c.payment_id[0], l);
+  }
+  const disponible = new Map<string, number>();
+  for (const p of pagos) {
+    const cheques = chequesDe.get(p.id) ?? [];
+    const enCheques = cheques.reduce((a, c) => a + c.amount, 0);
+    // Si el recibo es en otra moneda, se pasa todo a pesos con la relación del propio recibo.
+    const aPesos = p.amount > 0 ? p.amount_company_currency_signed / p.amount : 1;
+    for (const c of cheques) sumar(disponible, c.payment_date.slice(0, 7), c.amount * aPesos);
+    sumar(disponible, p.date.slice(0, 7), Math.max(0, p.amount - enCheques) * aPesos);
+  }
+  for (const c of chequesDeAntes) if (c.payment_date && c.amount > 0) sumar(disponible, c.payment_date.slice(0, 7), c.amount);
+  return disponible;
+}
+
+/** 2.1 — cobros y pagos, previstos y reales, por mes, en pesos. */
+async function previstoVsReal(desde: string, hasta: string, companyId: number) {
+  // Pagos previstos: cuotas de las facturas de proveedor (una línea por cuota, con su vencimiento).
+  const cuotasProveedor: OdooDomain = [
+    ['account_type', '=', 'liability_payable'],
+    ['parent_state', '=', 'posted'],
+    ['company_id', '=', companyId],
+    ['move_id.move_type', 'in', ['in_invoice', 'in_refund']],
+    ['date_maturity', '>=', desde],
+    ['date_maturity', '<', hasta],
+  ];
+  const ordenes = (tipo: string, socio: string): OdooDomain => [
     ['payment_type', '=', tipo],
     ['partner_type', '=', socio],
     ['state', '=', 'posted'],
@@ -140,13 +251,14 @@ async function previstoVsReal(desde: string, hasta: string, companyId: number) {
     ['date', '>=', desde],
     ['date', '<', hasta],
   ];
-  const [cobrosPrev, pagosPrev, cobrosReal, pagosReal] = await Promise.all([
-    sumaPorMes('account.move', facturas(['out_invoice', 'out_refund']), 'invoice_date_due', 'amount_total_signed'),
-    sumaPorMes('account.move', facturas(['in_invoice', 'in_refund']), 'invoice_date_due', 'amount_total_signed'),
-    sumaPorMes('account.payment', pagos('inbound', 'customer'), 'date', 'amount_company_currency_signed'),
-    sumaPorMes('account.payment', pagos('outbound', 'supplier'), 'date', 'amount_company_currency_signed'),
+  const [cobrosPrev, pagosPrev, cobrosReal, cobrosRecibos, pagosReal] = await Promise.all([
+    cobrosPrevistosPorTermino(desde, hasta, companyId),
+    sumaPorMes('account.move.line', cuotasProveedor, 'date_maturity', 'balance'),
+    cobrosDisponibles(desde, hasta, companyId),
+    sumaPorMes('account.payment', ordenes('inbound', 'customer'), 'date', 'amount_company_currency_signed'),
+    sumaPorMes('account.payment', ordenes('outbound', 'supplier'), 'date', 'amount_company_currency_signed'),
   ]);
-  return { cobrosPrev, pagosPrev, cobrosReal, pagosReal };
+  return { cobrosPrev, pagosPrev, cobrosReal, cobrosRecibos, pagosReal };
 }
 
 /** 2.2 — órdenes de compra urgentes (todas las fechas) y lo pagado de sus facturas, por fecha de la conciliación. */
@@ -414,6 +526,7 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
       enCurso: mes === mesHoy,
       cobrosPrevistos,
       cobrosReales,
+      cobrosRecibos: flujo.cobrosRecibos.get(mes) ?? 0,
       pagosPrevistos,
       pagosReales,
       precision,
@@ -431,11 +544,12 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
             .sort((a, b) => b.promedio - a.promedio)
         : [],
       plazoAcordado: nm.dso.plazo,
-      dsoEfectivo: nm.dso.efectivo,
-      cobradoDso: nm.dso.cobrado,
+      dsoEfectivo: nm.dso.efectivoPlazo,
+      cobradoDso: nm.dso.montoPlazo,
       diasPlazo: nm.dso.diasPlazo,
       montoPlazo: nm.dso.montoPlazo,
-      diasEfectivo: nm.dso.diasEfectivo,
+      diasEfectivo: nm.dso.diasEfectivoPlazo,
+      enPlazo: nm.dso.enPlazo,
     };
   });
 
@@ -447,6 +561,7 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
     presupuestoMp: mp.meses,
     presupuestoMpOrigen: mp.origen,
     clientesDso: numeros.clientes,
+    terminosDso: numeros.terminos,
     cuentasFondo: CUENTAS_FONDO_OCIOSO,
   };
 }

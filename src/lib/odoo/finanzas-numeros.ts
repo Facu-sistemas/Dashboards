@@ -6,6 +6,7 @@ import { getFacturacionTotalPesosMensual } from './facturacion-gerencia';
 import { getArgentinaTodayIso } from './oee';
 import { withTtlCache } from '@/lib/cache';
 import { getBadlarMensual } from '@/lib/bcra';
+import { nombreTermino, plazoDelTermino } from './plazos';
 
 /**
  * Finanzas > Números: los objetivos del área Finanzas ("Objetivos Área Finanzas", cuadro de mando de Anto), armados en vivo
@@ -81,8 +82,22 @@ export interface ClienteDso {
   /** Σ monto × días, para poder promediar ponderado. */
   diasComercial: number;
   diasEfectivo: number;
+  /** Solo de lo imputado a facturas con término de pago legible: Σ monto × plazo pactado, monto, y Σ monto × días efectivos (misma base, para compararlos). */
   diasPlazo: number;
   montoPlazo: number;
+  diasEfectivoPlazo: number;
+}
+
+/** DSO de un término de pago (agrupado por plazo pactado: 30, 60, 90, 120 días…), en un mes. */
+export interface TerminoDso {
+  /** Plazo pactado en días (promedio de las cuotas del término). */
+  plazo: number;
+  /** Nombre del término más usado dentro del grupo (sin "(copia)"). */
+  nombre: string;
+  cobrado: number;
+  diasEfectivo: number;
+  /** Monto cobrado que llegó dentro del plazo pactado (días efectivos ≤ plazo). */
+  enPlazo: number;
 }
 
 export interface MesNumeros {
@@ -99,8 +114,21 @@ export interface MesNumeros {
   vv: { cheques: number; volumen: number; volumenDias: number; costo: number; plazo: number | null; tasa: number | null; excluidos: number };
   badlar: number | null;
   // 3. Costo de financiar a los clientes
-  /** diasPlazo/montoPlazo/plazo: plazo acordado (vencimiento − fecha de la factura), ponderado por lo imputado; solo facturas con vencimiento. */
-  dso: { cobrado: number; diasComercial: number; diasEfectivo: number; comercial: number | null; efectivo: number | null; excluidos: number; diasPlazo: number; montoPlazo: number; plazo: number | null };
+  /** plazo: plazo pactado (nombre del término de pago de la factura), ponderado por lo imputado. Se compara con efectivoPlazo (DSO efectivo de esas mismas facturas). */
+  dso: {
+    cobrado: number;
+    diasComercial: number;
+    diasEfectivo: number;
+    comercial: number | null;
+    efectivo: number | null;
+    excluidos: number;
+    diasPlazo: number;
+    montoPlazo: number;
+    diasEfectivoPlazo: number;
+    enPlazo: number;
+    plazo: number | null;
+    efectivoPlazo: number | null;
+  };
   costoClientes: number | null;
   // 4. Proveedores
   difCambio: number;
@@ -113,6 +141,8 @@ export interface NumerosFinanzas {
   meses: MesNumeros[];
   /** Detalle del DSO por cliente, por mes (clave yyyy-MM). */
   clientes: Record<string, ClienteDso[]>;
+  /** DSO por término de pago (plazo pactado), por mes (clave yyyy-MM). */
+  terminos: Record<string, TerminoDso[]>;
   badlarDisponible: boolean;
   metaCostoFinanciero: number;
 }
@@ -210,10 +240,10 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
       ],
       fields: ['date', 'amount', 'partner_id'],
     }),
-    searchReadAll<{ payment_id: M2O; invoice_date: string | false; invoice_date_due: string | false; amount: number }>({
+    searchReadAll<{ payment_id: M2O; move_id: M2O; invoice_date: string | false; amount: number }>({
       model: 'payment.imputation.move',
       domain: dominioPago,
-      fields: ['payment_id', 'invoice_date', 'invoice_date_due', 'amount'],
+      fields: ['payment_id', 'move_id', 'invoice_date', 'amount'],
     }),
     searchReadAll<{ payment_id: M2O; amount: number; payment_date: string | false }>({
       model: 'account.third.check',
@@ -221,6 +251,13 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
       fields: ['payment_id', 'amount', 'payment_date'],
     }),
   ]);
+
+  // Plazo pactado de cada factura: sale del nombre de su término de pago (ver plazos.ts).
+  const facturaIds = [...new Set(imputaciones.map((i) => (i.move_id ? i.move_id[0] : 0)).filter(Boolean))];
+  const facturas = facturaIds.length
+    ? await searchReadAll<{ id: number; invoice_payment_term_id: M2O }>({ model: 'account.move', domain: [['id', 'in', facturaIds]], fields: ['invoice_payment_term_id'] })
+    : [];
+  const terminoDe = new Map(facturas.map((f) => [f.id, f.invoice_payment_term_id ? f.invoice_payment_term_id[1] : null]));
 
   const chequesDe = new Map<number, { amount: number; payment_date: string | false }[]>();
   for (const c of cheques) {
@@ -245,15 +282,16 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
     if (monto > 0) disponibilidad.set(p.id, ponderado / monto);
   }
 
-  const porMes = new Map<string, { cobrado: number; diasComercial: number; diasEfectivo: number; excluidos: number; diasPlazo: number; montoPlazo: number }>();
+  const porMes = new Map<string, { cobrado: number; diasComercial: number; diasEfectivo: number; excluidos: number; diasPlazo: number; montoPlazo: number; diasEfectivoPlazo: number; enPlazo: number }>();
   const clientes = new Map<string, Map<string, ClienteDso>>();
+  const terminos = new Map<string, Map<string, TerminoDso & { nombres: Map<string, number> }>>();
   for (const i of imputaciones) {
     if (!i.payment_id || !i.invoice_date || i.amount <= 0) continue;
     const pago = pagoPorId.get(i.payment_id[0]);
     const dispo = pago ? disponibilidad.get(pago.id) : undefined;
     if (!pago || dispo === undefined) continue;
     const mes = pago.date.slice(0, 7);
-    const v = porMes.get(mes) ?? { cobrado: 0, diasComercial: 0, diasEfectivo: 0, excluidos: 0, diasPlazo: 0, montoPlazo: 0 };
+    const v = porMes.get(mes) ?? { cobrado: 0, diasComercial: 0, diasEfectivo: 0, excluidos: 0, diasPlazo: 0, montoPlazo: 0, diasEfectivoPlazo: 0, enPlazo: 0 };
     const efectivo = dispo - dias(i.invoice_date);
     const comercial = dias(pago.date) - dias(i.invoice_date);
     // Factura posterior al cobro (anticipos imputados después): como en el proyecto de Anto, no entra.
@@ -269,25 +307,44 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
 
     const nombre = pago.partner_id ? pago.partner_id[1] : 'Sin cliente';
     const delMes = clientes.get(mes) ?? new Map<string, ClienteDso>();
-    const c = delMes.get(nombre) ?? { cliente: nombre, cobrado: 0, diasComercial: 0, diasEfectivo: 0, diasPlazo: 0, montoPlazo: 0 };
+    const c = delMes.get(nombre) ?? { cliente: nombre, cobrado: 0, diasComercial: 0, diasEfectivo: 0, diasPlazo: 0, montoPlazo: 0, diasEfectivoPlazo: 0 };
     c.cobrado += i.amount;
     c.diasComercial += i.amount * comercial;
     c.diasEfectivo += i.amount * efectivo;
-    if (i.invoice_date_due) {
-      const plazo = dias(i.invoice_date_due) - dias(i.invoice_date);
-      if (plazo >= 0) {
-        c.diasPlazo += i.amount * plazo;
-        c.montoPlazo += i.amount;
-        v.diasPlazo += i.amount * plazo;
-        v.montoPlazo += i.amount;
-      }
+    const termino = i.move_id ? terminoDe.get(i.move_id[0]) : null;
+    const plazo = plazoDelTermino(termino);
+    if (termino && plazo !== null) {
+      c.diasPlazo += i.amount * plazo;
+      c.montoPlazo += i.amount;
+      c.diasEfectivoPlazo += i.amount * efectivo;
+      v.diasPlazo += i.amount * plazo;
+      v.montoPlazo += i.amount;
+      v.diasEfectivoPlazo += i.amount * efectivo;
+      const dentro = efectivo <= plazo;
+      if (dentro) v.enPlazo += i.amount;
+      const grupos = terminos.get(mes) ?? new Map<string, TerminoDso & { nombres: Map<string, number> }>();
+      const clave = plazo.toFixed(1);
+      const t = grupos.get(clave) ?? { plazo, nombre: '', cobrado: 0, diasEfectivo: 0, enPlazo: 0, nombres: new Map<string, number>() };
+      t.cobrado += i.amount;
+      t.diasEfectivo += i.amount * efectivo;
+      if (dentro) t.enPlazo += i.amount;
+      const limpio = nombreTermino(termino);
+      t.nombres.set(limpio, (t.nombres.get(limpio) ?? 0) + i.amount);
+      grupos.set(clave, t);
+      terminos.set(mes, grupos);
     }
     delMes.set(nombre, c);
     clientes.set(mes, delMes);
   }
   const clientesObj: Record<string, ClienteDso[]> = {};
   for (const [mes, m] of clientes) clientesObj[mes] = [...m.values()].sort((a, b) => b.cobrado - a.cobrado);
-  return { porMes, clientes: clientesObj };
+  const terminosObj: Record<string, TerminoDso[]> = {};
+  for (const [mes, m] of terminos) {
+    terminosObj[mes] = [...m.values()]
+      .map(({ nombres, ...t }) => ({ ...t, nombre: [...nombres.entries()].sort((a, b) => b[1] - a[1])[0]![0] }))
+      .sort((a, b) => a.plazo - b.plazo);
+  }
+  return { porMes, clientes: clientesObj, terminos: terminosObj };
 }
 
 /** Facturación del año anterior al pedido (sin IVA, neta de NC, criterio de Gerencia) y su costo, para la línea de comparación. */
@@ -347,7 +404,7 @@ async function calcular(year: number): Promise<NumerosFinanzas> {
     const costoVv = saldos.debe.get(`${mes}|${COD_INTERESES_DESCUENTO}`) ?? 0;
     const tasa = costoVv > 0 && ch.volumenDias > 0 ? (costoVv * 365) / ch.volumenDias : null;
 
-    const d = dso.porMes.get(mes) ?? { cobrado: 0, diasComercial: 0, diasEfectivo: 0, excluidos: 0, diasPlazo: 0, montoPlazo: 0 };
+    const d = dso.porMes.get(mes) ?? { cobrado: 0, diasComercial: 0, diasEfectivo: 0, excluidos: 0, diasPlazo: 0, montoPlazo: 0, diasEfectivoPlazo: 0, enPlazo: 0 };
     const dsoEfectivo = d.cobrado > 0 ? d.diasEfectivo / d.cobrado : null;
 
     const f = fechasDolar[i]!;
@@ -374,7 +431,10 @@ async function calcular(year: number): Promise<NumerosFinanzas> {
         excluidos: d.excluidos,
         diasPlazo: d.diasPlazo,
         montoPlazo: d.montoPlazo,
+        diasEfectivoPlazo: d.diasEfectivoPlazo,
+        enPlazo: d.enPlazo,
         plazo: d.montoPlazo > 0 ? d.diasPlazo / d.montoPlazo : null,
+        efectivoPlazo: d.montoPlazo > 0 ? d.diasEfectivoPlazo / d.montoPlazo : null,
       },
       costoClientes: tasa !== null && dsoEfectivo !== null ? (tasa / 365) * dsoEfectivo : null,
       difCambio: saldos.saldo.get(`${mes}|${COD_DIFERENCIA_CAMBIO}`) ?? 0,
@@ -382,5 +442,5 @@ async function calcular(year: number): Promise<NumerosFinanzas> {
     };
   });
 
-  return { year, hoy, meses, clientes: dso.clientes, badlarDisponible: badlar !== null, metaCostoFinanciero: META_COSTO_FINANCIERO };
+  return { year, hoy, meses, clientes: dso.clientes, terminos: dso.terminos, badlarDisponible: badlar !== null, metaCostoFinanciero: META_COSTO_FINANCIERO };
 }

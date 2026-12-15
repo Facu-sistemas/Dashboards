@@ -361,17 +361,18 @@ function CostoClientes({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
                   <tr>
                     <th className={thL}>Cliente</th>
                     <th className={th}>Cobrado</th>
-                    <th className={th} title="Días entre la fecha de la factura y su vencimiento (término de pago), ponderado por monto.">Plazo acordado</th>
+                    <th className={th} title="Plazo pactado con el cliente: lo que dice el nombre del término de pago de cada factura ('30, 60 y 90 días' = 60), ponderado por monto. Se lee del nombre porque la definición contable de los términos en Odoo no es confiable.">Plazo acordado</th>
                     <th className={th}>DSO comercial</th>
                     <th className={th}>DSO efectivo</th>
-                    <th className={th} title="DSO efectivo − plazo acordado: días de más que tarda la plata respecto de lo pactado.">Mora real</th>
+                    <th className={th} title="DSO efectivo − plazo acordado, calculado sobre las mismas facturas (las que tienen término de pago legible): días de más que tarda la plata respecto de lo pactado.">Mora real</th>
                   </tr>
                 </thead>
                 <tbody>
                   {clientes.map((c) => {
                     const plazo = c.montoPlazo > 0 ? c.diasPlazo / c.montoPlazo : null;
                     const efectivo = c.cobrado > 0 ? c.diasEfectivo / c.cobrado : null;
-                    const mora = plazo !== null && efectivo !== null ? efectivo - plazo : null;
+                    const efectivoConPlazo = c.montoPlazo > 0 ? c.diasEfectivoPlazo / c.montoPlazo : null;
+                    const mora = plazo !== null && efectivoConPlazo !== null ? efectivoConPlazo - plazo : null;
                     return (
                       <tr key={c.cliente} className="border-t border-slate-800">
                         <td className={`${tdL} max-w-[18rem] truncate`} title={c.cliente}>
