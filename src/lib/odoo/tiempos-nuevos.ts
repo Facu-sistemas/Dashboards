@@ -125,11 +125,13 @@ export function modeloDe(nombre: string): string {
   return s.split('-')[0]!.trim();
 }
 
-/** Grupo por ancho: hasta 120 cm Grupo 1; 130 a 150 Grupo 2; 160 o más Grupo 3 (misma regla que usa Finanzas para los colchones). */
-export function grupoDe(nombre: string): Grupo | null {
+/** Grupo por ancho: hasta 120 cm Grupo 1; 130 a 150 Grupo 2; 160 o más Grupo 3 (misma regla que usa Finanzas para los colchones). En bicónico, de 130 para arriba es Grupo 2. */
+export function grupoDe(nombre: string, familia?: string | null): Grupo | null {
   const m = /(\d{2,3})\s*X\s*(\d{2,3})/.exec(nombre.toUpperCase());
   if (!m) return null;
   const ancho = Number(m[1]);
+  // Resorte bicónico: la planilla (hoja Complemento de Tiempos, "RESORTE BICÓNICO 130 A 200") junta todo lo de 130 para arriba; Maia confirmó que el de 160 es Grupo 2.
+  if (familia?.startsWith('RESORTE BICONICO')) return ancho <= 120 ? 1 : 2;
   return ancho <= 120 ? 1 : ancho <= 150 ? 2 : 3;
 }
 
@@ -250,7 +252,7 @@ export async function getTiemposNuevos(): Promise<TiemposNuevosResultado> {
     }
 
     const emp = familiaDe(categoria, t.name);
-    const grupo = grupoDe(t.name);
+    const grupo = grupoDe(t.name, emp.familia);
     const fam = emp.familia ? porClave.get(claveTexto(emp.familia)) : undefined;
     let regla = emp.regla;
     let planillaHs: number | null = null;
