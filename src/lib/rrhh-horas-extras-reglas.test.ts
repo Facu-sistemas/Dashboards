@@ -138,7 +138,7 @@ describe('B.4 totalQuincena y truncado R4', () => {
     ['482 Rossi', 11.93, 11],
     ['74 Usandivares', 8.75, 8],
     ['738 Monges', 1.51, 1],
-    ['701 Peyrano', 0.98, 0],
+    ['701 Peyrano', 0.98, 1],
     ['604 Luque', 12.0, 12],
   ])('2Q nov %s: %s h -> %s', (_n, horas, base) => {
     expect(truncarHoras(hs(horas))).toBe(base);
@@ -158,7 +158,7 @@ describe('B.4 totalQuincena y truncado R4', () => {
     [5.0, 5],
     [4.81, 4],
     [1.0, 1],
-    [0.99, 0],
+    [0.99, 1],
     [0.56, 0],
     [0.51, 0],
   ])('1Q nov con el truncado del 07/12: %s h -> %s', (horas, base) => {
@@ -167,7 +167,8 @@ describe('B.4 totalQuincena y truncado R4', () => {
 
   it('trunca: la media hora no sube y la hora justa sí cuenta', () => {
     expect(truncarHoras(hs(12.5))).toBe(12);
-    expect(truncarHoras(seg('00:59:59'))).toBe(0);
+    expect(truncarHoras(seg('00:56:59'))).toBe(0);
+    expect(truncarHoras(seg('00:57:00'))).toBe(1); // tolerancia de 3 min
     expect(truncarHoras(seg('01:00:00'))).toBe(1);
     expect(truncarHoras(seg('10:49:12'))).toBe(10);
   });

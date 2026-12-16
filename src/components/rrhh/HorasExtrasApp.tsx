@@ -446,7 +446,7 @@ function HorasExtrasInner({ hoy, puedeEditar = false }: Props) {
                 <ThOrden col="exactas" orden={orden} alternar={alternar} className={th} title="Suma de esos días. Hábil: salida − 14:18. Sábado, domingo y feriado: todo lo trabajado.">
                   Horas exactas
                 </ThOrden>
-                <ThOrden col="base" orden={orden} alternar={alternar} className={th} title="Horas exactas truncadas a la hora entera (10,82 → 10; no se redondea hacia arriba). Criterio de RRHH del 07/12.">
+                <ThOrden col="base" orden={orden} alternar={alternar} className={th} title="Horas exactas truncadas a la hora entera (10,82 → 10), con 3 minutos de tolerancia: 0 h 57 min ya cuenta como 1. Criterio de RRHH del 07/12 y 16/12.">
                   Base
                 </ThOrden>
                 <ThOrden col="excepcion" orden={orden} alternar={alternar} className={`${th} text-left`} title="Atributo del legajo: no cobra o solo sábados. Se guarda para las próximas quincenas. Los mensualizados (tipo de liquidación Mensual en Odoo) no cobran.">

@@ -132,10 +132,11 @@ export function cuentaDia(segundos: number): boolean {
 /**
  * R4 (definición de RRHH del 07/12): el total de la quincena se TRUNCA a la hora entera (10,82 → 10; 12,5 → 12). Antes se redondeaba
  * a la más cercana (desde la media hora subía) y RRHH corregía a mano; los casos puntuales se siguen ajustando en "a pagar".
- * En segundos, sin coma flotante.
+ * En segundos, sin coma flotante. Con 3 min de tolerancia (RRHH, 16/12): si al total le faltan 3 min o menos para la hora, cuenta.
  */
+export const TOLERANCIA_HORA_SEG = 3 * 60;
 export function truncarHoras(segundos: number): number {
-  return Math.floor(segundos / 3600);
+  return Math.floor((segundos + TOLERANCIA_HORA_SEG) / 3600);
 }
 
 export interface DiaParaTotal {
