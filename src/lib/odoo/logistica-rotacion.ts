@@ -9,8 +9,7 @@ import { COLCHONES_CATEG_IDS, LIVING_CATEG_IDS, getArgentinaTodayIso } from './o
  *
  * Para cada producto final (colchones, bases, sillones y reventa):
  *  - Stock y valor a costo al corte = suma de las capas de valoración (stock.valuation.layer) hasta esa fecha, igual que Ajustes de inventario.
- *  - Consumo diario = unidades despachadas a clientes en los 90 días anteriores al corte, menos las devoluciones, ÷ 90 (como la
- *    medida "Consumo diario promedio" del Power BI de logística).
+ *  - Consumo diario = unidades vendidas (pedidos de venta confirmados, por fecha del pedido) en los 90 días anteriores al corte ÷ 90.
  *  - Cobertura (días de rotación) = stock ÷ consumo diario. Sin ventas en los 90 días = "sin movimiento" (cobertura infinita).
  * Un producto es de rotación lenta si tiene stock y su cobertura es de 90 días o más (o no tuvo movimiento). Lo que cuesta tenerlo
  * parado = su valor a costo × tasa financiera anual (29 %, la de la planilla de rentabilidad) ÷ 12 por mes.
@@ -19,7 +18,6 @@ import { COLCHONES_CATEG_IDS, LIVING_CATEG_IDS, getArgentinaTodayIso } from './o
 /** Categoría "Reventa" de Odoo (la misma que usa Gerencia); se incluye con sus subcategorías. */
 const REVENTA_CATEG_ID = 11;
 const PF_CATEG_IDS = [...COLCHONES_CATEG_IDS, ...LIVING_CATEG_IDS, REVENTA_CATEG_ID];
-const CUSTOMERS = 'Partners/Customers';
 const VENTANA_DIAS = 90;
 /** Desde cuántos días de cobertura un producto cuenta como de rotación lenta. */
 export const DIAS_ROTACION_LENTA = 90;
@@ -44,7 +42,7 @@ export interface ProductoRotacion {
   stock: number;
   /** A costo, suma de las capas de valoración. */
   valor: number;
-  entregas90: number;
+  ventas90: number;
   consumoDiario: number;
   /** Días de rotación = stock ÷ consumo diario; null si no hubo ventas en la ventana. */
   coberturaDias: number | null;
@@ -72,10 +70,11 @@ interface GrupoProducto extends Record<string, unknown> {
   product_id: [number, string] | false;
   quantity: number;
   value: number;
+  product_uom_qty: number;
 }
 
 export function getRotacionMes(mes: string): Promise<RotacionMes> {
-  return withTtlCache(`logistica:rotacion4:${mes}`, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => compute(mes));
+  return withTtlCache(`logistica:rotacion5:${mes}`, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => compute(mes));
 }
 
 async function compute(mes: string): Promise<RotacionMes> {
@@ -88,9 +87,10 @@ async function compute(mes: string): Promise<RotacionMes> {
   const corteExclusive = enCurso ? addDaysIso(hoy, 1) : endExclusive;
   const corte = addDaysIso(corteExclusive, -1);
   const desdeVentana = addDaysIso(corteExclusive, -VENTANA_DIAS);
-  const ventana: OdooDomain = [['state', '=', 'done'], ['picking_id.date_done', '>=', utcInicioDia(desdeVentana)], ['picking_id.date_done', '<', utcInicioDia(corteExclusive)]];
+  // Pedidos confirmados por fecha del pedido: el mismo criterio de ventas de Gerencia.
+  const ventana: OdooDomain = [['order_id.state', '=', 'sale'], ['order_id.date_order', '>=', utcInicioDia(desdeVentana)], ['order_id.date_order', '<', utcInicioDia(corteExclusive)]];
 
-  const [capas, salidas, devoluciones] = await Promise.all([
+  const [capas, lineas] = await Promise.all([
     readGroup({
       model: 'stock.valuation.layer',
       domain: [['product_id.categ_id', 'child_of', PF_CATEG_IDS], ['create_date', '<', utcInicioDia(corteExclusive)], ['value', '<', MAX_VALUE], ['value', '>', -MAX_VALUE]],
@@ -99,24 +99,16 @@ async function compute(mes: string): Promise<RotacionMes> {
       lazy: false,
     }),
     readGroup({
-      model: 'stock.move',
-      domain: [...ventana, ['product_id.categ_id', 'child_of', PF_CATEG_IDS], ['location_dest_id.complete_name', '=', CUSTOMERS]],
-      fields: ['quantity'],
-      groupBy: ['product_id'],
-      lazy: false,
-    }),
-    readGroup({
-      model: 'stock.move',
-      domain: [...ventana, ['product_id.categ_id', 'child_of', PF_CATEG_IDS], ['location_id.complete_name', '=', CUSTOMERS]],
-      fields: ['quantity'],
+      model: 'sale.order.line',
+      domain: [...ventana, ['product_id.categ_id', 'child_of', PF_CATEG_IDS]],
+      fields: ['product_uom_qty'],
       groupBy: ['product_id'],
       lazy: false,
     }),
   ]);
 
-  const entregas = new Map<number, number>();
-  for (const g of salidas as unknown as GrupoProducto[]) if (g.product_id) entregas.set(g.product_id[0], (entregas.get(g.product_id[0]) ?? 0) + (Number(g.quantity) || 0));
-  for (const g of devoluciones as unknown as GrupoProducto[]) if (g.product_id) entregas.set(g.product_id[0], (entregas.get(g.product_id[0]) ?? 0) - (Number(g.quantity) || 0));
+  const ventas = new Map<number, number>();
+  for (const g of lineas as unknown as GrupoProducto[]) if (g.product_id) ventas.set(g.product_id[0], (ventas.get(g.product_id[0]) ?? 0) + (Number(g.product_uom_qty) || 0));
 
   const conStock = (capas as unknown as GrupoProducto[]).filter((g) => g.product_id && (Number(g.quantity) || 0) > 0.0001);
   const nombres = new Map<number, string>();
@@ -137,11 +129,11 @@ async function compute(mes: string): Promise<RotacionMes> {
   const productos: ProductoRotacion[] = conStock.map((g) => {
     const [id, nombreCorto] = g.product_id as [number, string];
     const stock = Number(g.quantity) || 0;
-    const entregas90 = Math.max(0, entregas.get(id) ?? 0);
-    const consumoDiario = entregas90 / VENTANA_DIAS;
+    const ventas90 = Math.max(0, ventas.get(id) ?? 0);
+    const consumoDiario = ventas90 / VENTANA_DIAS;
     const coberturaDias = consumoDiario > 0 ? stock / consumoDiario : null;
     const estado: EstadoRotacion = coberturaDias === null ? 'sin-movimiento' : coberturaDias >= DIAS_ROTACION_LENTA ? 'lenta' : 'normal';
-    return { id, nombre: nombres.get(id) ?? nombreCorto, categoria: categorias.get(id) ?? 'Sin categoría', stock, valor: Number(g.value) || 0, entregas90, consumoDiario, coberturaDias, estado };
+    return { id, nombre: nombres.get(id) ?? nombreCorto, categoria: categorias.get(id) ?? 'Sin categoría', stock, valor: Number(g.value) || 0, ventas90, consumoDiario, coberturaDias, estado };
   });
   // Mayor a menor rotación: menos días de cobertura primero; los sin movimiento, al final (por valor).
   productos.sort((a, b) => (a.coberturaDias === null ? 1 : 0) - (b.coberturaDias === null ? 1 : 0) || (a.coberturaDias ?? 0) - (b.coberturaDias ?? 0) || b.valor - a.valor);

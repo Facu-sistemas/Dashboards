@@ -13,7 +13,7 @@ interface Producto {
   categoria: string;
   stock: number;
   valor: number;
-  entregas90: number;
+  ventas90: number;
   consumoDiario: number;
   coberturaDias: number | null;
   estado: 'sin-movimiento' | 'lenta' | 'normal';
@@ -159,7 +159,7 @@ function Inner() {
               color={d.valorLento > 0 ? 'rgb(var(--status-red))' : undefined}
               exacto={pesosExactos(d.valorLento)}
               sub={`${d.productosLentos} productos · corte ${d.corte.split('-').reverse().join('/')}`}
-              hint={`DE DÓNDE SALE: valor a costo del stock de producto final (colchones, bases, sillones y reventa) que rota a ${DIAS_LENTA} días o más, o no se vendió en 90 días.\n• Stock y valor: suma de las capas de valoración (Odoo > Inventario > Valoración, stock.valuation.layer) hasta el corte.\n• Consumo diario: unidades de los remitos hechos hacia Partners/Customers menos las devoluciones, en los 90 días previos al corte, ÷ 90.\n• Cobertura = stock ÷ consumo diario.\nEs el valor de LOG-04 en el Tablero central.`}
+              hint={`DE DÓNDE SALE: valor a costo del stock de producto final (colchones, bases, sillones y reventa) que rota a ${DIAS_LENTA} días o más, o no se vendió en 90 días.\n• Stock y valor: suma de las capas de valoración (Odoo > Inventario > Valoración, stock.valuation.layer) hasta el corte.\n• Consumo diario: unidades vendidas (pedidos de venta confirmados, sale.order.line, por fecha del pedido) en los 90 días previos al corte, ÷ 90.\n• Cobertura = stock ÷ consumo diario.\nEs el valor de LOG-04 en el Tablero central.`}
             >
               {pesosM(d.valorLento)}
             </Kpi>
@@ -183,7 +183,7 @@ function Inner() {
               label="Sin movimiento"
               exacto={pesosExactos(d.valorSinMovimiento)}
               sub="Sin ventas en 90 días"
-              hint={`DE DÓNDE SALE: parte del stock lento de productos sin ningún remito a clientes (Partners/Customers) en los 90 días previos al corte, neto de devoluciones. No tienen cobertura calculable. Valor a costo de las capas de valoración de Odoo.`}
+              hint={`DE DÓNDE SALE: parte del stock lento de productos sin ningún pedido de venta confirmado en los 90 días previos al corte. No tienen cobertura calculable. Valor a costo de las capas de valoración de Odoo.`}
             >
               {pesosM(d.valorSinMovimiento)}
             </Kpi>
@@ -243,7 +243,7 @@ function Inner() {
                     <th className={th} title="Categoría de producto en Odoo.">Categoría</th>
                     <th className={thR} title="Unidades en stock al corte (suma de las capas de valoración de Odoo).">Stock</th>
                     <th className={thR} title="Valor a costo del stock: suma de las capas de valoración de Odoo.">Valor a costo</th>
-                    <th className={thR} title="Unidades despachadas a clientes menos devoluciones en los 90 días previos al corte.">Vendido 90 d</th>
+                    <th className={thR} title="Unidades vendidas en pedidos de venta confirmados (por fecha del pedido) en los 90 días previos al corte. De acá sale el Estado.">Vendido 90 d</th>
                     <th className={thR} title="Vendido en 90 días ÷ 90.">Consumo / día</th>
                     <th className={thR} title="Días que alcanza el stock al ritmo de consumo actual = stock ÷ consumo diario.">Rotación (días)</th>
                     <th className={th} title={`Rota bien: menos de ${DIAS_LENTA} días. ${DIAS_LENTA}+ días: cobertura de ${DIAS_LENTA} días o más. Sin ventas: no se vendió en 90 días.`}>Estado</th>
@@ -257,7 +257,7 @@ function Inner() {
                       <td className={td}>{p.categoria}</td>
                       <td className={tdR}>{n0.format(p.stock)}</td>
                       <td className={tdR}>{pesos(p.valor)}</td>
-                      <td className={tdR}>{n0.format(p.entregas90)}</td>
+                      <td className={tdR}>{n0.format(p.ventas90)}</td>
                       <td className={tdR}>{n1.format(p.consumoDiario)}</td>
                       <td className={tdR}>{p.coberturaDias === null ? '—' : n0.format(p.coberturaDias)}</td>
                       <td className={td} style={{ color: colorEstado(p.estado) }}>{textoEstado(p.estado)}</td>
