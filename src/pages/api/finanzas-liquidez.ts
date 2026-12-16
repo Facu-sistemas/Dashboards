@@ -19,5 +19,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
   const y = url.searchParams.get('year');
   const year = y && /^\d{4}$/.test(y) && Number(y) >= 2026 && Number(y) <= anioHoy + 1 ? Number(y) : anioHoy;
   if (url.searchParams.get('refresh') === '1') forzarSincronizacion(['finanzas-liquidez:', 'finanzas-numeros:', 'search_read::', 'read_group::', 'bcra:']);
-  return handleApiRoute(() => getLiquidezFinanzas(year));
+  const e = url.searchParams.get('empresa');
+  const empresa = e === 'frontera' || e === 'presupuesto' ? e : 'ambas';
+  return handleApiRoute(() => getLiquidezFinanzas(year, empresa));
 };

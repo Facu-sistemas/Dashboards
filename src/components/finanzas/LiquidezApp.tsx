@@ -8,12 +8,14 @@ import PeriodPicker, { idxsForPeriodo } from '@/components/gerencia/PeriodPicker
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { LiquidezFinanzas, MesLiquidez, MesPresupuestoMp } from '@/lib/odoo/finanzas-liquidez';
 import type { TerminoDso } from '@/lib/odoo/finanzas-numeros';
+import type { EmpresaFinanzas } from '@/lib/odoo/reference';
 import {
   BotonSync,
   Grafico,
   Objetivo,
   Plegable,
   Resumen,
+  SelectorEmpresa,
   colorEstado,
   diasTxt,
   estadoCumplimiento,
@@ -98,7 +100,7 @@ function agregar(meses: MesLiquidez[], d: LiquidezFinanzas): Periodo {
     precision: previsto > 0 ? Math.max(0, 100 - (desvio / previsto) * 100) : null,
     pagadoUrgente: m.reduce((a, x) => a + x.pagadoUrgente, 0),
     compradoUrgente: m.reduce((a, x) => a + x.compradoUrgente, 0),
-    pagosProveedores: m.reduce((a, x) => a + x.pagosReales, 0),
+    pagosProveedores: m.reduce((a, x) => a + x.ordenesProveedor, 0),
     cierre: ultimo ?? null,
     fondoOcioso: dias > 0 ? m.reduce((a, x) => a + (x.fondoOcioso ?? 0) * x.diasFondo, 0) / dias : null,
     mp,
@@ -159,12 +161,12 @@ function PrecisionCashFlow({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
         referencia="de precisión"
         detalle={`acumulado ${p.etiqueta} · desvío ${plata(p.desvio)} sobre ${plata(p.previsto)} previstos`}
         hint={
-          'Cobros previstos: cada factura de cliente de Frontera Living S.A repartida en las cuotas de su término de pago pactado: "30, 60 y 90 días" = un tercio a los 30, un tercio a los 60 y un tercio a los 90 días de la fecha de la factura (el plazo se lee del nombre del término, ver 2.6). Las notas de crédito y las facturas sin plazo legible van a su vencimiento de Odoo.\nCobros reales: plata disponible en el mes: cada cheque en su fecha de cobro y el resto del recibo (transferencia, efectivo) en la fecha del recibo. Los recibos con cheques a 60 o 90 días no cuentan hasta que el cheque se cobra.\nPagos previstos: cuotas de las facturas de proveedor por su vencimiento. Pagos reales: órdenes de pago confirmadas en el mes.\nPrecisión = 100 − (|cobros reales − cobros previstos| + |pagos reales − pagos previstos|) ÷ (cobros previstos + pagos previstos) × 100.'
+          'Cobros previstos: cada factura de cliente repartida en las cuotas de su término de pago pactado (el plazo se lee del nombre del término, ver 2.6). Las notas de crédito y las facturas sin plazo legible van a su vencimiento.\nPagos previstos: cuotas de las facturas de proveedor por su vencimiento, más el presupuesto de lo que se paga por asiento (sueldos, cargas…).\nReal: la base de tesorería (efectivo, banco y cheques), con los filtros de Apuntes contables que usa Finanzas. Los préstamos no cuentan como cobranza.\nPrecisión = 100 − (|cobros reales − previstos| + |pagos reales − previstos|) ÷ (cobros previstos + pagos previstos) × 100.'
         }
         lateral={{
           valor: pct(p.previsto > 0 ? precisionDe(p.meses.reduce((a, x) => a + x.cobrosPrevistos, 0), p.meses.reduce((a, x) => a + x.cobrosReales, 0)) : null, 0),
           etiqueta: 'precisión de cobros',
-          hint: 'Solo cobranzas: 100 − |cobros reales (plata disponible) − cobros previstos según el plazo pactado| ÷ cobros previstos × 100.',
+          hint: 'Solo cobranzas: 100 − |cobros reales − cobros previstos según el plazo pactado| ÷ cobros previstos × 100.',
         }}
       />
       <Grafico titulo={`Precisión mes a mes ${d.year}`} ayuda="Total, solo cobros y solo pagos. El mes en curso no se dibuja (está en la tabla). Mirá la tabla de abajo para ver previsto contra real de cada mes.">
@@ -179,35 +181,66 @@ function PrecisionCashFlow({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
           <Line dataKey="pagos" name="Pagos" stroke={t.warn} strokeWidth={1.5} strokeDasharray="5 4" dot={{ r: 3 }} isAnimationActive={false} />
         </LineChart>
       </Grafico>
+      {(
+        [
+          { titulo: 'Cobros: previsto contra real', ayuda: 'Lo que había que cobrar según el plazo de cada factura, contra lo cobrado en efectivo, banco y cheques (por su fecha de pago).', prev: 'cobrosPrevistos', real: 'cobrosReales' },
+          { titulo: 'Pagos: previsto contra real', ayuda: 'Cuotas de proveedores y presupuesto de sueldos y cargas, contra todo lo pagado en efectivo, banco y cheques.', prev: 'pagosPrevistos', real: 'pagosReales' },
+        ] as const
+      ).map((g) => (
+        <Grafico key={g.titulo} titulo={`${g.titulo} ${d.year}`} ayuda={g.ayuda} alto={320}>
+          <BarChart data={d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), previsto: m.futuro ? null : Math.round(m[g.prev]), real: m.futuro ? null : Math.round(m[g.real]) }))} margin={{ top: 12, right: 16, left: 0, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+            <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
+            <YAxis stroke={t.axis} fontSize={14} width={64} tickFormatter={(v) => `${n0.format(Number(v) / 1_000_000)} M`} />
+            <Tooltip {...tooltipProps(t)} formatter={(v, n) => [v == null ? '—' : pesos(Number(v)), n]} />
+            <Legend wrapperStyle={{ fontSize: 14 }} />
+            <Bar dataKey="previsto" name="Previsto" fill={t.axisSecondary} isAnimationActive={false} />
+            <Bar dataKey="real" name="Real" fill={t.primary} isAnimationActive={false} />
+          </BarChart>
+        </Grafico>
+      ))}
       <Plegable titulo="Previsto contra real por mes" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
-              <th className={th}><Explica text="Facturas de clientes (menos notas de crédito) repartidas en las cuotas de su plazo pactado: lo que se espera cobrar en el mes.">Cobros previstos</Explica></th>
-              <th className={th}><Explica text="Plata disponible en el mes: cheques cobrados en el mes y parte del recibo que no es cheque (incluye cobros de facturas de meses anteriores y anticipos).">Cobrado (disponible)</Explica></th>
-              <th className={th}><Explica text="Solo referencia: recibos emitidos en el mes. Los cheques a plazo de esos recibos se cobran en meses posteriores.">Recibos emitidos</Explica></th>
-              <th className={th}><Explica text="Cuotas de facturas de proveedor (menos notas de crédito) que vencen en el mes.">Pagos previstos</Explica></th>
-              <th className={th}><Explica text="Órdenes de pago a proveedores confirmadas en el mes.">Pagado</Explica></th>
+              <th className={th}><Explica text="Facturas de clientes en las cuotas de su plazo pactado.">Cobros previstos</Explica></th>
+              <th className={th}><Explica text="Cobrado en efectivo, banco y cheques (por fecha de pago del cheque). Click en la fila para verlo por medio.">Cobrado</Explica></th>
+              <th className={th}><Explica text="Cuotas de facturas de proveedor que vencen en el mes más el presupuesto de lo que se paga por asiento.">Pagos previstos</Explica></th>
+              <th className={th}><Explica text="Todo lo pagado en efectivo, banco y cheques. Click en la fila para verlo por medio.">Pagado</Explica></th>
               <th className={th}>Precisión</th>
             </tr>
           </thead>
           <tbody>
             {mesesConDatos(d).map((m) => (
-              <tr key={m.mes} className="border-t border-slate-800">
-                <td className={tdL}>
-                  {etiquetaMes(m.mes)}
-                  {m.enCurso && <span className="ml-1 text-status-yellow">(en curso)</span>}
-                </td>
-                <td className={td}>{pesos(m.cobrosPrevistos)}</td>
-                <td className={td}>{pesos(m.cobrosReales)}</td>
-                <td className={`${td} text-slate-500`}>{pesos(m.cobrosRecibos)}</td>
-                <td className={td}>{pesos(m.pagosPrevistos)}</td>
-                <td className={td}>{pesos(m.pagosReales)}</td>
-                <td className={`${td} font-semibold`} style={{ color: colorEstado(estadoCumplimiento(m.precision === null ? null : m.precision >= 90 ? 100 : m.precision >= 80 ? 95 : 0)) }}>
-                  {pct(m.precision, 1)}
-                </td>
-              </tr>
+              <Fragment key={m.mes}>
+                <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
+                  <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
+                  <td className={td}>{pesos(m.cobrosPrevistos)}</td>
+                  <td className={td}>{pesos(m.cobrosReales)}</td>
+                  <td className={td}>{pesos(m.pagosPrevistos)}</td>
+                  <td className={td}>{pesos(m.pagosReales)}</td>
+                  <td className={`${td} font-semibold`} style={{ color: colorEstado(estadoCumplimiento(m.precision === null ? null : m.precision >= 90 ? 100 : m.precision >= 80 ? 95 : 0)) }}>
+                    {pct(m.precision, 1)}
+                  </td>
+                </tr>
+                {det.mesAbierto === m.mes &&
+                  (
+                    [
+                      ['Efectivo', 'efectivo'],
+                      ['Banco', 'banco'],
+                      ['Cheques', 'cheque'],
+                    ] as const
+                  ).map(([nombre, medio]) => (
+                    <tr key={medio} className="bg-slate-950/40 text-slate-400">
+                      <td className={`${tdL} pl-6`} colSpan={2}>{nombre}</td>
+                      <td className={td}>{pesos(m.cobrado[medio])}</td>
+                      <td className={td} />
+                      <td className={td}>{pesos(m.pagado[medio])}</td>
+                      <td className={td} />
+                    </tr>
+                  ))}
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -288,34 +321,38 @@ function CoberturaLiquidez({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
   const det = useDetalle(d.meses);
   const c = p.cierre;
   const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), coeficiente: m.enCurso ? null : redondear(m.coeficiente) }));
+  const entra = (m: MesLiquidez) => m.efectivoInicial + m.cobertura.cobros;
+  const sale = (m: MesLiquidez) => m.cobertura.salidas;
   return (
-    <Objetivo numero="Objetivo 2.3" titulo="Cobertura de liquidez" subtitulo="Coeficiente de liquidez corriente: cuántos pesos de activo corriente hay por cada peso de deuda corriente. Por debajo de 1 no alcanza para cubrir las deudas de corto plazo.">
+    <Objetivo numero="Objetivo 2.3" titulo="Cobertura de liquidez" subtitulo="Con lo que había en caja más lo que entra en el mes, cuántas veces se cubre lo que sale. Los meses cerrados con lo real; el mes en curso, con lo proyectado. Por debajo de 1 no alcanza.">
       <Resumen
         valor={c?.coeficiente == null ? '—' : n2.format(c.coeficiente)}
-        referencia={c ? `al cierre de ${etiquetaMes(c.mes)}${c.enCurso ? ' (hasta hoy)' : ''}` : ''}
-        detalle={c ? `activo corriente ${plata(c.activoCorriente)} ÷ pasivo corriente ${plata(c.pasivoCorriente)}` : 'sin datos'}
+        referencia={c ? `en ${etiquetaMes(c.mes)} (${c.esReal ? 'real' : 'proyectado'})` : ''}
+        detalle={c ? `disponible ${plata(entra(c))} ÷ a pagar ${plata(sale(c))}` : 'sin datos'}
         hint={
-          'Saldo acumulado al último día del mes, de Frontera Living S.A, según el tipo de cuenta en Odoo.\nActivo corriente: Caja y bancos + Créditos por ventas + Otros activos corrientes (incluye bienes de cambio) + Pagos anticipados.\nPasivo corriente: Deudas comerciales + Otros pasivos corrientes + Tarjetas.\nCoeficiente = activo corriente ÷ pasivo corriente. En un período de varios meses se muestra el cierre del último.'
+          '(Efectivo al empezar el mes + lo que entra) ÷ lo que sale.\nMeses cerrados (real): la base de tesorería, con los préstamos incluidos en lo que entra.\nMes en curso (proyectado): cobros y pagos previstos del 2.1.\nEfectivo: cuenta 1.1.0.10.001 de las dos empresas.\nEn un período de varios meses se muestra el último.'
         }
       />
-      <Grafico titulo={`Coeficiente de liquidez ${d.year}`} ayuda="Al cierre de cada mes. La línea punteada marca 1 (activo corriente = pasivo corriente). Click en un mes para ver el desglose por tipo de cuenta.">
+      <Grafico titulo={`Cobertura de liquidez ${d.year}`} ayuda="Mes a mes. La línea punteada marca 1: alcanza justo. Click en un mes para ver el detalle.">
         <LineChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }} onClick={(s) => det.abrirMes(indiceClick(s))} style={{ cursor: 'pointer' }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
           <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
           <YAxis stroke={t.axis} fontSize={14} width={52} domain={[0, 'auto']} tickFormatter={(v) => n2.format(Number(v))} />
           <Tooltip {...tooltipProps(t)} formatter={(v, n) => [v == null ? '—' : n2.format(Number(v)), n]} />
           <ReferenceLine y={1} stroke={t.warn} strokeDasharray="4 4" label={{ value: '1,00', fill: t.warn, fontSize: 13, position: 'insideTopRight' }} />
-          <Line dataKey="coeficiente" name="Coeficiente" stroke={t.primary} strokeWidth={2.5} dot={{ r: 5 }} isAnimationActive={false} />
+          <Line dataKey="coeficiente" name="Cobertura" stroke={t.primary} strokeWidth={2.5} dot={{ r: 5 }} isAnimationActive={false} />
         </LineChart>
       </Grafico>
-      <Plegable titulo="Activo y pasivo corriente por mes" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+      <Plegable titulo="Lo que entra y lo que sale por mes" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
-              <th className={th}>Activo corriente</th>
-              <th className={th}>Pasivo corriente</th>
-              <th className={th}>Coeficiente</th>
+              <th className={th}><Explica text="Saldo de la cuenta Efectivo de las dos empresas al empezar el mes.">Efectivo inicial</Explica></th>
+              <th className={th}><Explica text="Mes cerrado: cobrado en efectivo, banco y cheques, más préstamos. Proyectado: cobros previstos.">Entra</Explica></th>
+              <th className={th}><Explica text="Mes cerrado: todo lo pagado. Proyectado: cuotas de proveedores más presupuesto de sueldos y cargas.">Sale</Explica></th>
+              <th className={th}><Explica text="Efectivo inicial + lo que entra − lo que sale.">Sobra / falta</Explica></th>
+              <th className={th}>Cobertura</th>
             </tr>
           </thead>
           <tbody>
@@ -323,17 +360,30 @@ function CoberturaLiquidez({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
               <Fragment key={m.mes}>
                 <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
                   <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
-                  <td className={td}>{pesos(m.activoCorriente)}</td>
-                  <td className={td}>{pesos(m.pasivoCorriente)}</td>
+                  <td className={td}>{pesos(m.efectivoInicial)}</td>
+                  <td className={td}>{pesos(m.cobertura.cobros)}</td>
+                  <td className={td}>{pesos(m.cobertura.salidas)}</td>
+                  <td className={td} style={{ color: colorEstado(entra(m) >= sale(m) ? 'verde' : 'rojo') }}>{pesos(entra(m) - sale(m))}</td>
                   <td className={`${td} font-semibold text-slate-100`}>{m.coeficiente === null ? '—' : n2.format(m.coeficiente)}</td>
                 </tr>
                 {det.mesAbierto === m.mes &&
-                  m.porTipo.map((x, i) => (
-                    <tr key={x.tipo} className="bg-slate-950/40 text-slate-400">
-                      <td className={`${tdL} pl-6`}>{x.nombre}</td>
-                      <td className={td}>{i < 4 ? pesos(x.saldo) : ''}</td>
-                      <td className={td}>{i >= 4 ? pesos(x.saldo) : ''}</td>
-                      <td className={td} />
+                  (m.esReal
+                    ? [
+                        ['Cobrado en efectivo', m.cobrado.efectivo, null],
+                        ['Cobrado por banco', m.cobrado.banco, null],
+                        ['Cobrado en cheques', m.cobrado.cheque, null],
+                        ['Préstamos', m.prestamos, null],
+                        ['Pagado en efectivo', null, m.pagado.efectivo],
+                        ['Pagado por banco', null, m.pagado.banco],
+                        ['Pagado con cheques', null, m.pagado.cheque],
+                      ]
+                    : m.partidas.map((x) => [`Presupuesto: ${x.nombre}`, null, x.monto])
+                  ).map(([nombre, ingreso, egreso]) => (
+                    <tr key={String(nombre)} className="bg-slate-950/40 text-slate-400">
+                      <td className={`${tdL} pl-6`} colSpan={2}>{nombre}</td>
+                      <td className={td}>{typeof ingreso === 'number' ? pesos(ingreso) : ''}</td>
+                      <td className={td}>{typeof egreso === 'number' ? pesos(egreso) : ''}</td>
+                      <td className={td} colSpan={2} />
                     </tr>
                   ))}
               </Fragment>
@@ -486,8 +536,12 @@ function PresupuestoCompra({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
 const cumplimientoPlazo = (plazo: number | null, efectivo: number | null) => (plazo !== null && efectivo !== null && efectivo > 0 ? (plazo / efectivo) * 100 : null);
 const etiquetaPlazo = (dias: number) => (dias === 0 ? 'Contado' : `${n0.format(dias)} d`);
 
-function PlazosAcordados({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
+function PlazosAcordados({ d, p: delTab }: { d: LiquidezFinanzas; p: Periodo }) {
   const t = useChartTheme();
+  // Filtro propio de mes; vacío = el período elegido arriba.
+  const [mesFiltro, setMesFiltro] = useState('');
+  const elegido = d.meses.find((m) => m.mes === mesFiltro && !m.futuro);
+  const p = elegido ? agregar([elegido], d) : delTab;
   const det = useDetalle(d.meses);
   const [abiertoTerminos, setAbiertoTerminos] = useState(false);
   const cumplimiento = cumplimientoPlazo(p.plazo, p.efectivo);
@@ -502,13 +556,25 @@ function PlazosAcordados({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
   const pctEnPlazo = p.cobradoPlazo > 0 ? (p.enPlazo / p.cobradoPlazo) * 100 : null;
   return (
     <Objetivo numero="Objetivo 2.6" titulo="Cumplimiento de plazos acordados" subtitulo="Plazo pactado con cada cliente (30, 60, 90, 120 días…) contra el DSO efectivo: días desde la factura hasta que la plata está disponible.">
+      <label className="flex w-fit items-center gap-2 text-sm text-slate-400">
+        Mes
+        <select value={mesFiltro} onChange={(e) => setMesFiltro(e.target.value)} className="h-9 rounded border border-slate-700 bg-slate-900 px-2 text-sm text-slate-200">
+          <option value="">Período de arriba ({delTab.etiqueta.toLowerCase()})</option>
+          {mesesConDatos(d).map((m) => (
+            <option key={m.mes} value={m.mes}>
+              {etiquetaMes(m.mes)} {d.year}
+              {m.enCurso ? ' (en curso)' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
       <Resumen
         valor={diasTxt(p.efectivo)}
         referencia={`real / plazo acordado ${diasTxt(p.plazo)}`}
         detalle={`acumulado ${p.etiqueta} · ${p.plazo !== null && p.efectivo !== null ? `${n0.format(p.efectivo - p.plazo)} días de mora promedio` : ''} · ${pct(pctEnPlazo, 0)} de lo cobrado llegó dentro del plazo`}
         cumplimiento={cumplimiento}
         hint={
-          'Los mismos recibos de clientes que Finanzas > Costos financieros (Frontera Living S.A), por mes del recibo, y solo las facturas cuyo término de pago dice un plazo.\nPlazo acordado: el que dice el NOMBRE del término de pago de cada factura (promedio de sus cuotas: "30, 60, 90 y 120 días" = 75 d), ponderado por el monto imputado. Se lee del nombre porque la definición contable de los términos en Odoo no es confiable ("30 Days" está definido a 20 días y los de varias cuotas, a una sola cuota de 20 días).\nDSO efectivo: días entre la factura y la disponibilidad del recibo (fecha de cobro de sus cheques, o la del recibo para la parte que no es cheque), ponderado por el monto imputado, de esas mismas facturas.\n"Dentro del plazo": monto cuyo DSO efectivo fue menor o igual al plazo de su factura.'
+          'Los mismos recibos de clientes que Finanzas > Costos financieros (empresa elegida), por mes del recibo, y solo las facturas cuyo término de pago dice un plazo.\nPlazo acordado: el que dice el NOMBRE del término de pago de cada factura (promedio de sus cuotas: "30, 60, 90 y 120 días" = 75 d), ponderado por el monto imputado. Se lee del nombre porque la definición contable de los términos en Odoo no es confiable ("30 Days" está definido a 20 días y los de varias cuotas, a una sola cuota de 20 días).\nDSO efectivo: días entre la factura y la disponibilidad del recibo (fecha de cobro de sus cheques, o la del recibo para la parte que no es cheque), ponderado por el monto imputado, de esas mismas facturas.\n"Dentro del plazo": monto cuyo DSO efectivo fue menor o igual al plazo de su factura.'
         }
         hintCumplimiento="Plazo acordado ÷ DSO efectivo × 100. 100% o más = la plata llega dentro del plazo acordado."
       />
@@ -652,17 +718,20 @@ function Inner() {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const [per, setPer] = useState('ACU');
+  const [empresa, setEmpresa] = useState<EmpresaFinanzas>('ambas');
   usePeriodoGerenciaDeUrl(setYear, setPer);
   const nMeses = year === thisYear ? new Date().getMonth() + 1 : year < thisYear ? 12 : 0;
   // Como en Números: "Acumulado" corta en el último mes cerrado; el mes en curso se puede mirar eligiéndolo.
   const idxs = per === 'ACU' && year === thisYear && nMeses > 1 ? idxsForPeriodo(per, nMeses - 1) : idxsForPeriodo(per, nMeses);
-  const q = useApiQuery<LiquidezFinanzas>(['finanzas-liquidez', year], `/api/finanzas-liquidez?year=${year}`);
+  const url = `/api/finanzas-liquidez?year=${year}&empresa=${empresa}`;
+  const q = useApiQuery<LiquidezFinanzas>(['finanzas-liquidez', year, empresa], url);
   const d = q.data;
-  const { sincronizando, errorSync, forzarSync } = useForzarSync<LiquidezFinanzas>(['finanzas-liquidez', year], `/api/finanzas-liquidez?year=${year}&refresh=1`);
+  const { sincronizando, errorSync, forzarSync } = useForzarSync<LiquidezFinanzas>(['finanzas-liquidez', year, empresa], `${url}&refresh=1`);
   const p = d ? agregar(idxs.map((i) => d.meses[i]!).filter(Boolean), d) : null;
 
   return (
     <div className="flex flex-col gap-6">
+      <SelectorEmpresa empresa={empresa} onChange={setEmpresa} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
         <div className="flex flex-col items-end gap-2">

@@ -1,24 +1,26 @@
 import { readGroup, searchReadAll } from './client';
 import type { OdooDomain, OdooReadGroupResult } from './types';
-import { getEmpresasFinanzasIds, getFronteraCompany } from './reference';
+import { getEmpresasFinanzasIds, type EmpresaFinanzas } from './reference';
 import { getArgentinaTodayIso } from './oee';
 import { getNumerosFinanzas, type ClienteDso, type TerminoDso } from './finanzas-numeros';
 import { cuotasDelTermino } from './plazos';
+import { getTesoreria, type Medios } from './tesoreria';
 import { withTtlCache } from '@/lib/cache';
 import { leerEstadoPresupuestoMp } from '@/lib/supabase/presupuesto-mp-estado';
 import snapshotMp from '@/data/presupuesto-mp.json';
 
 /**
  * Finanzas > Liquidez y cumplimiento: la segunda columna de "Objetivos Área Finanzas 2027" (cuadro de Anto), en vivo
- * desde Odoo. Solo lectura. Frontera Living S.A (la empresa Presupuesto queda afuera, como en Números).
+ * desde Odoo. Solo lectura. Se puede mirar Frontera Living S.A, Presupuesto o las dos.
  *
  *  2.1 Precisión del cash flow: lo previsto para el mes contra lo que de verdad entró y salió. Cobros previstos = cada
- *      factura de cliente en las cuotas de su término de pago pactado (30, 60, 90, 120 días… ver plazos.ts); cobros reales =
- *      plata disponible (cada cheque en su fecha de cobro, el resto en la fecha del recibo). Pagos previstos = cuotas de las
- *      facturas de proveedor por su vencimiento; pagos reales = órdenes de pago. Precisión = 100 − |real − previsto| ÷ previsto.
+ *      factura de cliente en las cuotas de su término de pago pactado (30, 60, 90, 120 días… ver plazos.ts). Pagos previstos =
+ *      cuotas de las facturas de proveedor por su vencimiento más el presupuesto de lo que se paga por asiento. Lo real es la
+ *      base de tesorería (tesoreria.ts). Precisión = 100 − |real − previsto| ÷ previsto.
  *  2.2 Financiación no planificada: lo pagado de las órdenes de compra marcadas como urgentes (x_studio_urgencia = Sí),
  *      por fecha del pago, contra el total pagado a proveedores en el mes.
- *  2.3 Cobertura de liquidez: activo corriente ÷ pasivo corriente al cierre de cada mes (tipos de cuenta de Odoo).
+ *  2.3 Cobertura de liquidez: (efectivo al empezar el mes + lo que entra) ÷ lo que sale. Meses cerrados con la base de
+ *      tesorería; el mes en curso, con lo previsto del 2.1. El efectivo es el de las dos empresas (es una sola caja).
  *  2.4 Fondo ocioso promedio: saldo diario promedio de la cuenta Efectivo de Frontera más la de Presupuesto.
  *  2.5 Cumplimiento del presupuesto de compra de materia prima: presupuestado ÷ real × 100, de los meses medidos en
  *      Compras > Presupuesto y cumplimiento MP (julio a septiembre retrospectivo, desde octubre contra la versión aprobada).
@@ -33,19 +35,6 @@ type M2O = [number, string] | false;
  * y la diferencia es la plata disponible (definición de Anto).
  */
 export const CUENTAS_FONDO_OCIOSO: { codigo: string; nombre: string }[] = [{ codigo: '1.1.0.10.001', nombre: 'Efectivo' }];
-
-/** Tipos de cuenta de Odoo que forman el activo y el pasivo corriente. */
-const TIPOS_ACTIVO_CORRIENTE = ['asset_cash', 'asset_receivable', 'asset_current', 'asset_prepayments'] as const;
-const TIPOS_PASIVO_CORRIENTE = ['liability_payable', 'liability_current', 'liability_credit_card'] as const;
-export const NOMBRE_TIPO: Record<string, string> = {
-  asset_cash: 'Caja y bancos',
-  asset_receivable: 'Créditos por ventas',
-  asset_current: 'Otros activos corrientes (incluye bienes de cambio)',
-  asset_prepayments: 'Pagos anticipados',
-  liability_payable: 'Deudas comerciales',
-  liability_current: 'Otros pasivos corrientes',
-  liability_credit_card: 'Tarjetas de crédito',
-};
 
 export interface CompraUrgentePagada {
   orden: string;
@@ -65,19 +54,26 @@ export interface MesLiquidez {
   // 2.1
   cobrosPrevistos: number;
   cobrosReales: number;
-  /** Recibos emitidos en el mes (la plata de los cheques a plazo todavía no está disponible): solo como referencia. */
-  cobrosRecibos: number;
   pagosPrevistos: number;
   pagosReales: number;
+  /** Lo real abierto por medio de pago (base de tesorería). */
+  cobrado: Medios;
+  pagado: Medios;
+  prestamos: number;
   precision: number | null;
   // 2.2
   pagadoUrgente: number;
   compradoUrgente: number;
+  /** Órdenes de pago a proveedores del mes (base del % del 2.2). */
+  ordenesProveedor: number;
   // 2.3
-  activoCorriente: number;
-  pasivoCorriente: number;
+  efectivoInicial: number;
+  /** true = mes cerrado, con lo real; false = proyectado. */
+  esReal: boolean;
+  cobertura: { cobros: number; salidas: number };
   coeficiente: number | null;
-  porTipo: { tipo: string; nombre: string; saldo: number }[];
+  /** Presupuesto de lo que se paga por asiento (sueldos, cargas…): parte de los pagos previstos. */
+  partidas: { nombre: string; monto: number }[];
   // 2.4
   fondoOcioso: number | null;
   diasFondo: number;
@@ -103,6 +99,7 @@ export interface MesPresupuestoMp {
 }
 
 export interface LiquidezFinanzas {
+  empresa: EmpresaFinanzas;
   year: number;
   hoy: string;
   meses: MesLiquidez[];
@@ -138,13 +135,13 @@ const sumar = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(
  * a los 30, otro a los 60 y otro a los 90 días de la fecha de la factura). Las notas de crédito y las facturas sin término legible
  * caen en su vencimiento de Odoo. La cuota más larga es de 210 días, por eso se leen las facturas de más de un año atrás.
  */
-async function cobrosPrevistosPorTermino(desde: string, hasta: string, companyId: number) {
+async function cobrosPrevistosPorTermino(desde: string, hasta: string, companyIds: number[]) {
   const facturas = await searchReadAll<{ move_type: string; invoice_date: string | false; invoice_date_due: string | false; invoice_payment_term_id: M2O; amount_total_signed: number }>({
     model: 'account.move',
     domain: [
       ['move_type', 'in', ['out_invoice', 'out_refund']],
       ['state', '=', 'posted'],
-      ['company_id', '=', companyId],
+      ['company_id', 'in', companyIds],
       ['invoice_date', '>=', sumarDias(desde, -400)],
       ['invoice_date', '<', hasta],
     ],
@@ -167,107 +164,102 @@ async function cobrosPrevistosPorTermino(desde: string, hasta: string, companyId
   return previsto;
 }
 
+/** No es plata que sale: ya viene descontado de lo que se cobra. */
+const PARTIDAS_SIN_CAJA = ['DESCUENTOS CONCEDIDOS'];
+
 /**
- * 2.1 — cobros reales = plata disponible: cada cheque del recibo cuenta en su fecha de cobro, y la parte que no es cheque
- * (transferencia, efectivo) en la fecha del recibo. Es la misma "disponibilidad" que usa el DSO efectivo de Números.
+ * Presupuesto por mes de lo que se paga por asiento (sueldos, cargas, impuestos…). Las partidas que en la contabilidad
+ * llegan mayormente por factura de proveedor (alquiler de camiones, energía, fletes…) se dejan afuera porque ya están en las
+ * cuotas de proveedores.
  */
-async function cobrosDisponibles(desde: string, hasta: string, companyId: number) {
-  const delCliente = (extra: OdooDomain): OdooDomain => [
-    ['payment_id.payment_type', '=', 'inbound'],
-    ['payment_id.partner_type', '=', 'customer'],
-    ['payment_id.state', '=', 'posted'],
-    ['payment_id.company_id', '=', companyId],
-    ...extra,
+async function presupuestoPorAsiento(year: number, companyIds: number[]) {
+  const rango: OdooDomain = [
+    ['parent_state', '=', 'posted'],
+    ['company_id', 'in', companyIds],
+    ['date', '>=', `${year}-01-01`],
+    ['date', '<', `${year + 1}-01-01`],
+    ['move_id.ref', 'not ilike', 'cierre de resultado'],
   ];
-  const [pagos, chequesDelAnio, chequesDeAntes] = await Promise.all([
-    searchReadAll<{ id: number; date: string; amount: number; amount_company_currency_signed: number }>({
-      model: 'account.payment',
-      domain: [
-        ['payment_type', '=', 'inbound'],
-        ['partner_type', '=', 'customer'],
-        ['state', '=', 'posted'],
-        ['company_id', '=', companyId],
-        ['date', '>=', desde],
-        ['date', '<', hasta],
-      ],
-      fields: ['date', 'amount', 'amount_company_currency_signed'],
-    }),
-    searchReadAll<{ payment_id: M2O; amount: number; payment_date: string | false }>({
-      model: 'account.third.check',
-      domain: delCliente([
-        ['payment_id.date', '>=', desde],
-        ['payment_id.date', '<', hasta],
-      ]),
-      fields: ['payment_id', 'amount', 'payment_date'],
-    }),
-    // Cheques de recibos del año anterior que se cobran este año.
-    searchReadAll<{ payment_id: M2O; amount: number; payment_date: string | false }>({
-      model: 'account.third.check',
-      domain: delCliente([
-        ['payment_id.date', '<', desde],
-        ['payment_date', '>=', desde],
-        ['payment_date', '<', hasta],
-      ]),
-      fields: ['payment_id', 'amount', 'payment_date'],
+  const [partidas, lineas] = await Promise.all([
+    searchReadAll<{ id: number; name: string; account_ids: number[] }>({ model: 'account.budget.post', domain: [['company_id', 'in', companyIds]], fields: ['name', 'account_ids'] }),
+    searchReadAll<{ general_budget_id: M2O; date_from: string; planned_amount: number }>({
+      model: 'crossovered.budget.lines',
+      domain: [['date_from', '>=', `${year}-01-01`], ['date_from', '<', `${year + 1}-01-01`], ['company_id', 'in', companyIds]],
+      fields: ['general_budget_id', 'date_from', 'planned_amount'],
     }),
   ]);
-  const chequesDe = new Map<number, { amount: number; payment_date: string }[]>();
-  for (const c of chequesDelAnio) {
-    if (!c.payment_id || !c.payment_date || c.amount <= 0) continue;
-    const l = chequesDe.get(c.payment_id[0]) ?? [];
-    l.push({ amount: c.amount, payment_date: c.payment_date });
-    chequesDe.set(c.payment_id[0], l);
+  const cuentaIds = [...new Set(partidas.flatMap((p) => p.account_ids))];
+  const agrupar = (domain: OdooDomain) => readGroup({ model: 'account.move.line', domain, fields: ['balance:sum'], groupBy: ['account_id'] });
+  const [todo, porFactura] = await Promise.all([
+    agrupar([...rango, ['account_id', 'in', cuentaIds]]),
+    agrupar([...rango, ['account_id', 'in', cuentaIds], ['move_id.move_type', 'in', ['in_invoice', 'in_refund']]]),
+  ]);
+  const porCuenta = (rows: OdooReadGroupResult[]) => new Map(rows.map((r) => [(r.account_id as [number, string])[0], Number(r.balance ?? 0)]));
+  const real = porCuenta(todo);
+  const facturado = porCuenta(porFactura);
+
+  // La misma partida existe en cada empresa (y el plan de cuentas también): se juntan por nombre.
+  const cuentasDe = new Map<string, Set<number>>();
+  const nombreDe = new Map<number, string>();
+  for (const p of partidas) {
+    nombreDe.set(p.id, p.name);
+    const set = cuentasDe.get(p.name) ?? new Set<number>();
+    for (const c of p.account_ids) set.add(c);
+    cuentasDe.set(p.name, set);
   }
-  const disponible = new Map<string, number>();
-  for (const p of pagos) {
-    const cheques = chequesDe.get(p.id) ?? [];
-    const enCheques = cheques.reduce((a, c) => a + c.amount, 0);
-    // Si el recibo es en otra moneda, se pasa todo a pesos con la relación del propio recibo.
-    const aPesos = p.amount > 0 ? p.amount_company_currency_signed / p.amount : 1;
-    for (const c of cheques) sumar(disponible, c.payment_date.slice(0, 7), c.amount * aPesos);
-    sumar(disponible, p.date.slice(0, 7), Math.max(0, p.amount - enCheques) * aPesos);
+  const total = (datos: Map<number, number>, ids: Set<number>) => [...ids].reduce((a, id) => a + (datos.get(id) ?? 0), 0);
+  const porAsiento = new Set(
+    [...cuentasDe].filter(([nombre, ids]) => !PARTIDAS_SIN_CAJA.includes(nombre) && !(total(real, ids) > 0 && total(facturado, ids) > total(real, ids) / 2)).map(([nombre]) => nombre),
+  );
+
+  const presupuesto = new Map<string, Map<string, number>>();
+  for (const l of lineas) {
+    const nombre = l.general_budget_id ? nombreDe.get(l.general_budget_id[0]) : undefined;
+    if (!nombre || !porAsiento.has(nombre)) continue;
+    const mes = l.date_from.slice(0, 7);
+    const m = presupuesto.get(mes) ?? new Map<string, number>();
+    sumar(m, nombre, Math.abs(l.planned_amount));
+    presupuesto.set(mes, m);
   }
-  for (const c of chequesDeAntes) if (c.payment_date && c.amount > 0) sumar(disponible, c.payment_date.slice(0, 7), c.amount);
-  return disponible;
+  return presupuesto;
 }
 
-/** 2.1 — cobros y pagos, previstos y reales, por mes, en pesos. */
-async function previstoVsReal(desde: string, hasta: string, companyId: number) {
+/** 2.1 — cobros y pagos previstos por las facturas, y las órdenes de pago a proveedores (para el 2.2). */
+async function previstos(desde: string, hasta: string, companyIds: number[]) {
   // Pagos previstos: cuotas de las facturas de proveedor (una línea por cuota, con su vencimiento).
   const cuotasProveedor: OdooDomain = [
     ['account_type', '=', 'liability_payable'],
     ['parent_state', '=', 'posted'],
-    ['company_id', '=', companyId],
+    ['company_id', 'in', companyIds],
     ['move_id.move_type', 'in', ['in_invoice', 'in_refund']],
     ['date_maturity', '>=', desde],
     ['date_maturity', '<', hasta],
   ];
-  const ordenes = (tipo: string, socio: string): OdooDomain => [
-    ['payment_type', '=', tipo],
-    ['partner_type', '=', socio],
+  const ordenesProveedor: OdooDomain = [
+    ['payment_type', '=', 'outbound'],
+    ['partner_type', '=', 'supplier'],
     ['state', '=', 'posted'],
-    ['company_id', '=', companyId],
+    ['is_internal_transfer', '=', false],
+    ['company_id', 'in', companyIds],
     ['date', '>=', desde],
     ['date', '<', hasta],
   ];
-  const [cobrosPrev, pagosPrev, cobrosReal, cobrosRecibos, pagosReal] = await Promise.all([
-    cobrosPrevistosPorTermino(desde, hasta, companyId),
+  const [cobrosPrev, pagosPrev, ordenes] = await Promise.all([
+    cobrosPrevistosPorTermino(desde, hasta, companyIds),
     sumaPorMes('account.move.line', cuotasProveedor, 'date_maturity', 'balance'),
-    cobrosDisponibles(desde, hasta, companyId),
-    sumaPorMes('account.payment', ordenes('inbound', 'customer'), 'date', 'amount_company_currency_signed'),
-    sumaPorMes('account.payment', ordenes('outbound', 'supplier'), 'date', 'amount_company_currency_signed'),
+    sumaPorMes('account.payment', ordenesProveedor, 'date', 'amount_company_currency_signed'),
   ]);
-  return { cobrosPrev, pagosPrev, cobrosReal, cobrosRecibos, pagosReal };
+  return { cobrosPrev, pagosPrev, ordenes };
 }
 
 /** 2.2 — órdenes de compra urgentes (todas las fechas) y lo pagado de sus facturas, por fecha de la conciliación. */
-async function comprasUrgentes(companyId: number) {
+async function comprasUrgentes(companyIds: number[]) {
   const ordenes = await searchReadAll<{ id: number; name: string; date_order: string | false; amount_total: number; currency_rate: number; partner_id: M2O; x_studio_motivo: string | false; invoice_ids: number[] }>({
     model: 'purchase.order',
     domain: [
       ['x_studio_urgencia', '=', 'si'],
       ['state', 'in', ['purchase', 'done']],
-      ['company_id', '=', companyId],
+      ['company_id', 'in', companyIds],
     ],
     fields: ['name', 'date_order', 'amount_total', 'currency_rate', 'partner_id', 'x_studio_motivo', 'invoice_ids'],
   });
@@ -322,57 +314,6 @@ async function comprasUrgentes(companyId: number) {
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
 }
 
-/** Tipo de cuenta de cada cuenta de la empresa. */
-async function cuentasDeLaEmpresa(companyId: number) {
-  const rows = await searchReadAll<{ id: number; code: string; name: string; account_type: string }>({
-    model: 'account.account',
-    domain: [['company_id', '=', companyId]],
-    fields: ['code', 'name', 'account_type'],
-  });
-  return new Map(rows.map((r) => [r.id, r]));
-}
-
-/** 2.3 — saldo acumulado por tipo de cuenta al cierre de cada mes del año. */
-async function saldosCorrientes(year: number, companyId: number, cuentas: Map<number, { account_type: string }>) {
-  const tipos = [...TIPOS_ACTIVO_CORRIENTE, ...TIPOS_PASIVO_CORRIENTE] as string[];
-  const ids = [...cuentas.entries()].filter(([, c]) => tipos.includes(c.account_type)).map(([id]) => id);
-  const base: OdooDomain = [
-    ['company_id', '=', companyId],
-    ['parent_state', '=', 'posted'],
-    ['account_id', 'in', ids],
-  ];
-  const [antes, delAnio] = await Promise.all([
-    readGroup({ model: 'account.move.line', domain: [...base, ['date', '<', `${year}-01-01`]], fields: ['balance:sum'], groupBy: ['account_id'] }),
-    readGroup({ model: 'account.move.line', domain: [...base, ['date', '>=', `${year}-01-01`], ['date', '<', `${year + 1}-01-01`]], fields: ['balance:sum'], groupBy: ['account_id', 'date:month'] }),
-  ]);
-  const tipoDe = (r: OdooReadGroupResult) => {
-    const acc = r.account_id as M2O;
-    return acc ? cuentas.get(acc[0])?.account_type : undefined;
-  };
-  const inicial = new Map<string, number>();
-  for (const r of antes) {
-    const t = tipoDe(r);
-    if (t) inicial.set(t, (inicial.get(t) ?? 0) + Number(r.balance ?? 0));
-  }
-  const movMes = new Map<string, Map<string, number>>();
-  for (const r of delAnio) {
-    const t = tipoDe(r);
-    const mes = mesDeGrupo(r, 'date:month');
-    if (!t || !mes) continue;
-    const m = movMes.get(mes) ?? new Map<string, number>();
-    m.set(t, (m.get(t) ?? 0) + Number(r.balance ?? 0));
-    movMes.set(mes, m);
-  }
-  const acumulado = new Map(inicial);
-  const porMes = new Map<string, Map<string, number>>();
-  for (let i = 0; i < 12; i++) {
-    const mes = `${year}-${String(i + 1).padStart(2, '0')}`;
-    for (const [t, v] of movMes.get(mes) ?? []) acumulado.set(t, (acumulado.get(t) ?? 0) + v);
-    porMes.set(mes, new Map(acumulado));
-  }
-  return porMes;
-}
-
 const diaSiguiente = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /** 2.4 — saldo al cierre de cada día de las cuentas del fondo ocioso, promediado por mes (hasta hoy). */
@@ -411,12 +352,13 @@ async function fondoOcioso(year: number, hoy: string) {
     m.set(c, (m.get(c) ?? 0) + Number(r.balance ?? 0));
     movDia.set(dia, m);
   }
-  const porMes = new Map<string, { dias: number; suma: number; porCuenta: Map<string, number> }>();
+  const porMes = new Map<string, { inicial: number; dias: number; suma: number; porCuenta: Map<string, number> }>();
   const fin = hoy < `${year + 1}-01-01` ? hoy : `${year}-12-31`;
   for (let dia = `${year}-01-01`; dia <= fin; dia = diaSiguiente(dia)) {
-    for (const [c, v] of movDia.get(dia) ?? []) saldo.set(c, (saldo.get(c) ?? 0) + v);
     const mes = dia.slice(0, 7);
-    const m = porMes.get(mes) ?? { dias: 0, suma: 0, porCuenta: new Map<string, number>() };
+    // Saldo con el que arranca el mes: el que había antes de los movimientos del primer día.
+    const m = porMes.get(mes) ?? { inicial: [...saldo.values()].reduce((a, v) => a + v, 0), dias: 0, suma: 0, porCuenta: new Map<string, number>() };
+    for (const [c, v] of movDia.get(dia) ?? []) saldo.set(c, (saldo.get(c) ?? 0) + v);
     m.dias += 1;
     for (const [c, v] of saldo) {
       m.suma += v;
@@ -472,25 +414,25 @@ async function presupuestoMp(): Promise<{ meses: MesPresupuestoMp[]; origen: 'pu
   return { meses, origen: guardado ? 'publicado' : 'foto' };
 }
 
-export async function getLiquidezFinanzas(year: number): Promise<LiquidezFinanzas> {
-  return withTtlCache(`finanzas-liquidez:${year}`, 10 * 60 * 1000, () => calcular(year));
+export async function getLiquidezFinanzas(year: number, empresa: EmpresaFinanzas = 'ambas'): Promise<LiquidezFinanzas> {
+  return withTtlCache(`finanzas-liquidez:${year}:${empresa}`, 10 * 60 * 1000, () => calcular(year, empresa));
 }
 
-async function calcular(year: number): Promise<LiquidezFinanzas> {
+async function calcular(year: number, empresa: EmpresaFinanzas): Promise<LiquidezFinanzas> {
   const hoy = getArgentinaTodayIso();
   const mesHoy = hoy.slice(0, 7);
   const desde = `${year}-01-01`;
   const hasta = `${year + 1}-01-01`;
-  const { companyId } = await getFronteraCompany();
-  const cuentas = await cuentasDeLaEmpresa(companyId);
+  const companyIds = await getEmpresasFinanzasIds(empresa);
 
-  const [flujo, urgentes, corrientes, fondo, mp, numeros] = await Promise.all([
-    previstoVsReal(desde, hasta, companyId),
-    comprasUrgentes(companyId),
-    saldosCorrientes(year, companyId, cuentas),
+  const [flujo, tesoreria, urgentes, presupuesto, fondo, mp, numeros] = await Promise.all([
+    previstos(desde, hasta, companyIds),
+    getTesoreria(year, companyIds),
+    comprasUrgentes(companyIds),
+    presupuestoPorAsiento(year, companyIds),
     fondoOcioso(year, hoy),
     presupuestoMp(),
-    getNumerosFinanzas(year, 'frontera'),
+    getNumerosFinanzas(year, empresa),
   ]);
 
   const pagadoUrgentePorMes = new Map<string, number>();
@@ -503,42 +445,47 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
   const meses: MesLiquidez[] = Array.from({ length: 12 }, (_, i) => {
     const mes = `${year}-${String(i + 1).padStart(2, '0')}`;
     const futuro = mes > mesHoy;
+    const nm = numeros.meses[i]!;
+    const esReal = mes < mesHoy;
+    const t = tesoreria.get(mes);
+    const cobrado = t?.cobros ?? { efectivo: 0, banco: 0, cheque: 0 };
+    const pagado = t?.pagos ?? { efectivo: 0, banco: 0, cheque: 0 };
+    const prestamos = t?.prestamos ?? 0;
+    const partidas = [...(presupuesto.get(mes) ?? [])]
+      .map(([nombre, monto]) => ({ nombre, monto }))
+      .filter((x) => x.monto !== 0)
+      .sort((a, b) => b.monto - a.monto);
     const cobrosPrevistos = flujo.cobrosPrev.get(mes) ?? 0;
-    const cobrosReales = flujo.cobrosReal.get(mes) ?? 0;
-    // Facturas de proveedor y pagos salen con signo negativo: se pasan a positivo.
-    const pagosPrevistos = -(flujo.pagosPrev.get(mes) ?? 0);
-    const pagosReales = -(flujo.pagosReal.get(mes) ?? 0);
+    const cobrosReales = futuro ? 0 : cobrado.efectivo + cobrado.banco + cobrado.cheque;
+    // Las facturas de proveedor salen con signo negativo: se pasan a positivo.
+    const pagosPrevistos = -(flujo.pagosPrev.get(mes) ?? 0) + partidas.reduce((a, x) => a + x.monto, 0);
+    const pagosReales = futuro ? 0 : pagado.efectivo + pagado.banco + pagado.cheque;
     const previsto = cobrosPrevistos + pagosPrevistos;
     const desvio = Math.abs(cobrosReales - cobrosPrevistos) + Math.abs(pagosReales - pagosPrevistos);
     const precision = !futuro && previsto > 0 ? Math.max(0, 100 - (desvio / previsto) * 100) : null;
-
-    const saldos = corrientes.get(mes) ?? new Map<string, number>();
-    const activo = TIPOS_ACTIVO_CORRIENTE.reduce((a, t) => a + (saldos.get(t) ?? 0), 0);
-    const pasivo = -TIPOS_PASIVO_CORRIENTE.reduce((a, t) => a + (saldos.get(t) ?? 0), 0);
-    const porTipo = [...TIPOS_ACTIVO_CORRIENTE, ...TIPOS_PASIVO_CORRIENTE].map((t) => ({
-      tipo: t,
-      nombre: NOMBRE_TIPO[t] ?? t,
-      saldo: (TIPOS_PASIVO_CORRIENTE as readonly string[]).includes(t) ? -(saldos.get(t) ?? 0) : saldos.get(t) ?? 0,
-    }));
+    const cobertura = esReal ? { cobros: cobrosReales + prestamos, salidas: pagosReales } : { cobros: cobrosPrevistos, salidas: pagosPrevistos };
 
     const f = fondo.get(mes);
-    const nm = numeros.meses[i]!;
     return {
       mes,
       futuro,
       enCurso: mes === mesHoy,
       cobrosPrevistos,
       cobrosReales,
-      cobrosRecibos: flujo.cobrosRecibos.get(mes) ?? 0,
       pagosPrevistos,
       pagosReales,
+      cobrado,
+      pagado,
+      prestamos,
+      ordenesProveedor: -(flujo.ordenes.get(mes) ?? 0),
       precision,
       pagadoUrgente: pagadoUrgentePorMes.get(mes) ?? 0,
       compradoUrgente: compradoUrgentePorMes.get(mes) ?? 0,
-      activoCorriente: futuro ? 0 : activo,
-      pasivoCorriente: futuro ? 0 : pasivo,
-      coeficiente: !futuro && pasivo > 0 ? activo / pasivo : null,
-      porTipo: futuro ? [] : porTipo,
+      efectivoInicial: f?.inicial ?? 0,
+      esReal,
+      cobertura,
+      coeficiente: !futuro && f && cobertura.salidas > 0 ? (f.inicial + cobertura.cobros) / cobertura.salidas : null,
+      partidas,
       fondoOcioso: f && f.dias > 0 ? f.suma / f.dias : null,
       diasFondo: f?.dias ?? 0,
       fondoPorCuenta: f
@@ -557,6 +504,7 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
   });
 
   return {
+    empresa,
     year,
     hoy,
     meses,
