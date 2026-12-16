@@ -1,15 +1,15 @@
 ---
-import ProductividadApp from './ProductividadApp';
+import ProductividadPuestosApp from './ProductividadPuestosApp';
 ---
 
 <div>
   <header class="mb-6">
     <h2 class="text-lg font-semibold text-slate-100">Productividad (test)</h2>
     <p class="mt-1 text-sm text-slate-400">
-      Cruza lo que se terminó en Odoo (unidades equivalentes) con las horas presentes del fichador facial, por sector y por día.
+      Tiempo de producción de las órdenes terminadas ÷ tiempo fichado, por sector y puesto de trabajo. Todo sale de Odoo.
       Solo lectura.
     </p>
   </header>
 
-  <ProductividadApp client:only="react" />
+  <ProductividadPuestosApp client:only="react" />
 </div>

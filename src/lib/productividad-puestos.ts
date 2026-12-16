@@ -1,0 +1,183 @@
+import { searchReadAll } from './odoo/client';
+import { getFronteraCompany } from './odoo/reference';
+import { getArgentinaTodayIso } from './odoo/oee';
+import { withTtlCache, cacheKey } from './cache';
+
+/**
+ * Productividad = tiempo de producción ÷ tiempo fichado. SOLO LECTURA, todo sale de Odoo.
+ *
+ *  - Tiempo de producción: `mrp.production.estimated_time` (hs, sale de la lista de materiales × cantidad) de las
+ *    órdenes terminadas cada día.
+ *  - Tiempo fichado: `hr.attendance.worked_hours`.
+ *  - Quiénes: el puesto de la ficha del empleado («Colaborador nivel 1» a «5» y «Responsable operativo»), agrupados por
+ *    el departamento de la ficha. Las órdenes no tienen empleado, así que el cruce es por sector, no por persona.
+ */
+
+export type Sector = 'living' | 'colchones' | 'apoyo';
+
+/** Más de estas horas por unidad es casi seguro un tiempo mal cargado en la lista de materiales. */
+export const HS_UNIDAD_SOSPECHOSA = 24;
+
+export interface ProduccionDia {
+  dia: string;
+  sector: Sector;
+  producto: string;
+  ordenes: number;
+  cantidad: number;
+  horas: number;
+  /** Órdenes sin tiempo cargado en la lista de materiales (suman 0). */
+  sinTiempo: number;
+  sospechoso: boolean;
+}
+
+export interface PersonaProductividad {
+  id: number;
+  nombre: string;
+  puesto: string;
+  sector: Sector;
+  departamento: string;
+  lider: boolean;
+  /** Día → horas fichadas. */
+  horas: Record<string, number>;
+  /** Días con entrada sin salida: no suman horas. */
+  sinSalida: string[];
+}
+
+export interface ProductividadPuestos {
+  mes: string;
+  hoy: string;
+  produccion: ProduccionDia[];
+  personas: PersonaProductividad[];
+  /** Gerente del departamento según el organigrama de Odoo. */
+  responsables: Record<Sector, string[]>;
+  /** Órdenes terminadas cuya categoría no es de Living ni de Colchones. */
+  ordenesSinSector: number;
+}
+
+const TTL_MS = 60_000;
+const OFFSET_AR_H = 3;
+
+function diaArgentina(odooUtc: string): string {
+  const d = new Date(`${odooUtc.replace(' ', 'T')}Z`);
+  return new Date(d.getTime() - OFFSET_AR_H * 3600_000).toISOString().slice(0, 10);
+}
+
+function sectorDeDepartamento(nombre: string): Sector | null {
+  const n = nombre.toUpperCase();
+  if (!n.includes('PRODUCCION')) return null;
+  if (n.includes('LIVING')) return 'living';
+  if (n.includes('COLCHONES') || n.includes('ESPUMADO')) return 'colchones';
+  return 'apoyo';
+}
+
+/** «PI» a secas son los semielaborados de sillón; «PI / …» los de colchones y bases. */
+function sectorDeCategoria(categ: string): Sector | null {
+  if (/^sill[oó]n/i.test(categ) || categ === 'PI') return 'living';
+  if (/^(colchones|PI \/ (colchones|bases|block))/i.test(categ)) return 'colchones';
+  return null;
+}
+
+type MoRow = {
+  date_finished: string;
+  estimated_time: number;
+  product_qty: number;
+  product_id: [number, string];
+  x_studio_categoria_producto_r: [number, string] | false;
+};
+type EmpleadoRow = { id: number; name: string; job_id: [number, string] | false; department_id: [number, string] | false };
+type DeptoRow = { id: number; complete_name: string; manager_id: [number, string] | false };
+type AsistenciaRow = { employee_id: [number, string]; check_in: string; check_out: string | false; worked_hours: number };
+
+export async function getProductividadPuestos(mes: string): Promise<ProductividadPuestos> {
+  const hoy = getArgentinaTodayIso();
+  return withTtlCache(cacheKey('productividad-puestos', { mes, hoy }), TTL_MS, async () => {
+    const [y, m] = mes.split('-').map(Number);
+    const inicio = `${mes}-01 0${OFFSET_AR_H}:00:00`;
+    const fin = `${new Date(Date.UTC(y!, m!, 1)).toISOString().slice(0, 10)} 0${OFFSET_AR_H}:00:00`;
+    const { companyId } = await getFronteraCompany();
+
+    const [ordenes, empleados, deptos, asistencias] = await Promise.all([
+      searchReadAll<MoRow>({
+        model: 'mrp.production',
+        domain: [
+          ['state', '=', 'done'],
+          ['company_id', '=', companyId],
+          ['date_finished', '>=', inicio],
+          ['date_finished', '<', fin],
+        ],
+        fields: ['date_finished', 'estimated_time', 'product_qty', 'product_id', 'x_studio_categoria_producto_r'],
+      }),
+      // Incluye dados de baja: sus horas de meses anteriores tienen que contar.
+      searchReadAll<EmpleadoRow>({
+        model: 'hr.employee',
+        domain: [['active', 'in', [true, false]]],
+        fields: ['name', 'job_id', 'department_id'],
+      }),
+      searchReadAll<DeptoRow>({ model: 'hr.department', domain: [], fields: ['complete_name', 'manager_id'] }),
+      searchReadAll<AsistenciaRow>({
+        model: 'hr.attendance',
+        domain: [
+          ['check_in', '>=', inicio],
+          ['check_in', '<', fin],
+        ],
+        fields: ['employee_id', 'check_in', 'check_out', 'worked_hours'],
+      }),
+    ]);
+
+    const produccion = new Map<string, ProduccionDia>();
+    let ordenesSinSector = 0;
+    for (const o of ordenes) {
+      const sector = sectorDeCategoria(o.x_studio_categoria_producto_r ? o.x_studio_categoria_producto_r[1] : '');
+      if (!sector) {
+        ordenesSinSector += 1;
+        continue;
+      }
+      const dia = diaArgentina(o.date_finished);
+      const sospechoso = o.estimated_time / (o.product_qty || 1) > HS_UNIDAD_SOSPECHOSA;
+      const clave = `${dia}|${sector}|${o.product_id[0]}|${sospechoso}`;
+      let f = produccion.get(clave);
+      if (!f) produccion.set(clave, (f = { dia, sector, producto: o.product_id[1], ordenes: 0, cantidad: 0, horas: 0, sinTiempo: 0, sospechoso }));
+      f.ordenes += 1;
+      f.cantidad += o.product_qty;
+      f.horas += o.estimated_time;
+      if (!o.estimated_time) f.sinTiempo += 1;
+    }
+
+    const personas = new Map<number, PersonaProductividad>();
+    for (const e of empleados) {
+      if (!e.job_id || !e.department_id) continue;
+      const puesto = e.job_id[1].trim();
+      const lider = /^l[ií]der$/i.test(puesto);
+      if (!lider && !/^(colaborador nivel [1-5]|responsable operativo)$/i.test(puesto)) continue;
+      const sector = sectorDeDepartamento(e.department_id[1]);
+      if (!sector) continue;
+      const departamento = e.department_id[1].split(' / ').at(-1)!;
+      personas.set(e.id, { id: e.id, nombre: e.name, puesto, sector, departamento, lider, horas: {}, sinSalida: [] });
+    }
+    for (const a of asistencias) {
+      const p = personas.get(a.employee_id[0]);
+      if (!p) continue;
+      const dia = diaArgentina(a.check_in);
+      if (!a.check_out) p.sinSalida.push(dia);
+      else p.horas[dia] = (p.horas[dia] ?? 0) + a.worked_hours;
+    }
+
+    const responsables: Record<Sector, string[]> = { living: [], colchones: [], apoyo: [] };
+    for (const d of deptos) {
+      const sector = sectorDeDepartamento(d.complete_name);
+      if (!sector || !d.manager_id) continue;
+      const texto = `${d.manager_id[1]} (${d.complete_name.split(' / ').at(-1)})`;
+      responsables[sector].push(texto);
+    }
+
+    return {
+      mes,
+      hoy,
+      produccion: [...produccion.values()],
+      // Solo quienes fichan en el mes: las bajas viejas no aportan.
+      personas: [...personas.values()].filter((p) => Object.keys(p.horas).length > 0 || p.sinSalida.length > 0),
+      responsables,
+      ordenesSinSector,
+    };
+  });
+}
