@@ -352,15 +352,15 @@ function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
   const det = useDetalle(d.meses);
   const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), fondo: m.fondoOcioso === null ? null : Math.round(m.fondoOcioso) }));
   return (
-    <Objetivo numero="Objetivo 2.4" titulo="Fondo ocioso promedio" subtitulo="Saldo promedio de cada día del mes en el libro mayor de la cuenta comitente (SyC Inversiones), donde se coloca la plata excedente. Sin objetivo: es el cálculo.">
+    <Objetivo numero="Objetivo 2.4" titulo="Fondo ocioso promedio" subtitulo="Saldo promedio de cada día del mes de la cuenta Efectivo de Frontera Living más la de Presupuesto. Sin objetivo: es el cálculo.">
       <Resumen
         valor={p.fondoOcioso === null ? '—' : pesos(p.fondoOcioso)}
         valorCorto={p.fondoOcioso === null ? undefined : pesosM(p.fondoOcioso)}
         referencia="saldo diario promedio"
         detalle={`${p.etiqueta}${p.incluyeEnCurso ? ' (el mes en curso, hasta hoy)' : ''}`}
-        hint={`Libro mayor de las cuentas ${d.cuentasFondo.map((c) => `${c.codigo} ${c.nombre}`).join(', ')} de Frontera Living S.A.\nSe reconstruye el saldo al cierre de cada día (saldo inicial + movimientos confirmados) y se promedia sobre los días del período, incluidos fines de semana y feriados.\nNo se usan las cuentas de bancos: en Odoo terminan cada mes casi en cero y la cuenta Cash acumula pagos en efectivo sin contrapartida, así que no reflejan la plata parada.`}
+        hint={`Cuenta ${d.cuentasFondo.map((c) => `${c.codigo} ${c.nombre}`).join(', ')} de Frontera Living S.A más la de Presupuesto. Una da negativo y la otra positivo: la diferencia es la plata disponible.\nSe reconstruye el saldo al cierre de cada día (saldo inicial + movimientos confirmados) y se promedia sobre los días del período, incluidos fines de semana y feriados.`}
       />
-      <Grafico titulo={`Fondo ocioso promedio por mes ${d.year}`} ayuda="Click en un mes para ver el promedio de cada cuenta.">
+      <Grafico titulo={`Fondo ocioso promedio por mes ${d.year}`} ayuda="Click en un mes para ver el promedio de cada empresa.">
         <BarChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }} onClick={(s) => det.abrirMes(indiceClick(s))} style={{ cursor: 'pointer' }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
           <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
@@ -369,7 +369,7 @@ function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
           <Bar dataKey="fondo" name="Fondo ocioso promedio" fill={t.primary} isAnimationActive={false} />
         </BarChart>
       </Grafico>
-      <Plegable titulo="Promedio por mes y por cuenta" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+      <Plegable titulo="Promedio por mes y por empresa" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
@@ -388,7 +388,7 @@ function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
                 </tr>
                 {det.mesAbierto === m.mes &&
                   m.fondoPorCuenta.map((c) => (
-                    <tr key={c.codigo} className="bg-slate-950/40 text-slate-400">
+                    <tr key={c.nombre} className="bg-slate-950/40 text-slate-400">
                       <td className={`${tdL} pl-6`} colSpan={2}>
                         <span className="mr-2 font-mono text-xs text-slate-500">{c.codigo}</span>
                         {c.nombre}

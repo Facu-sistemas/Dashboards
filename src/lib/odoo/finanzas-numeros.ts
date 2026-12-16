@@ -21,7 +21,8 @@ import { nombreTermino, plazoDelTermino } from './plazos';
  *  3. Costo de financiar a los clientes: tasa del punto 2 ÷ 365 × DSO efectivo (días entre la factura y el día en
  *     que la plata está disponible: fecha de pago de cada cheque del recibo, o la fecha del recibo para el resto).
  *  4. Proveedores: TNA implícita del dólar a 60 días contra la tasa de venta de valores, la diferencia de cambio en $ y,
- *     por cada factura en dólares pagada, cuánto se perdió (o se ahorró) por no pagarla de contado.
+ *     para los proveedores químicos, las notas de débito por diferencia de cambio contra lo que habría costado vender
+ *     valores para pagarles de contado.
  */
 
 /** Cuentas que entran en el costo financiero, agrupadas como en el proyecto de Anto (el código es estable; el nombre puede cambiar). */
@@ -138,22 +139,21 @@ export interface MesNumeros {
   dolar: { fecha: string | null; cotizacion: number | null; fechaBase: string | null; cotizacionBase: number | null; tna60: number | null };
 }
 
-/** Un pago de una factura de proveedor en dólares, comparado con haberla pagado el día de la factura. */
-export interface PagoUsd {
+/**
+ * Un proveedor químico en un mes: lo que facturó de diferencia de cambio contra lo que habría costado pagarle de contado.
+ * Odoo no vincula la nota de débito con su factura, así que se compara por proveedor y mes.
+ */
+export interface ContadoProveedor {
   proveedor: string;
-  factura: string;
-  fechaFactura: string;
-  fechaPago: string;
-  dias: number;
-  usd: number;
-  /** Pesos que salía de contado (dólar de la factura). */
-  contado: number;
-  /** Pesos que costó (dólar del día del pago). */
-  aPlazo: number;
-  /** Lo que habría costado adelantar la plata: contado × tasa de venta de valores × días ÷ 365. null sin tasa. */
-  costoAdelantar: number | null;
-  /** aPlazo − contado − costoAdelantar. Positivo: se perdió por no pagar de contado. */
-  perdida: number | null;
+  mes: string; // yyyy-MM (de la orden de pago y de la nota de débito)
+  /** Importe de facturas pagadas en el mes (sin las notas de débito). */
+  pagado: number;
+  /** Días promedio entre la factura y el cobro de los cheques entregados (o la orden de pago), ponderado. null sin pagos. */
+  dias: number | null;
+  /** Notas de débito menos notas de crédito por diferencia de cambio, netas de IVA. */
+  notasDebito: number;
+  /** Σ importe × tasa de venta de valores × días ÷ 365. */
+  costoContado: number;
 }
 
 export interface NumerosFinanzas {
@@ -165,7 +165,7 @@ export interface NumerosFinanzas {
   /** DSO por término de pago (plazo pactado), por mes (clave yyyy-MM). */
   terminos: Record<string, TerminoDso[]>;
   empresa: EmpresaFinanzas;
-  pagosUsd: PagoUsd[];
+  contadoQuimicos: ContadoProveedor[];
   badlarDisponible: boolean;
   metaCostoFinanciero: number;
 }
@@ -371,59 +371,111 @@ async function dsoPorMes(desde: string, hasta: string, companyIds: number[]) {
   return { porMes, clientes: clientesObj, terminos: terminosObj };
 }
 
+/** Proveedores químicos: cotizan en dólares, se cargan en pesos y después facturan la diferencia de cambio. */
+const PROVEEDORES_QUIMICOS = ['TIBEX S.R.L.', 'G.P.V S.A'];
+
 /**
- * Pagos de las facturas de proveedor en dólares del año. En Odoo el pago se registra al dólar de la factura y la
- * diferencia la factura después el proveedor con una nota de débito, así que lo pagado se valúa al dólar del día del pago.
+ * Pagos de facturas y notas de débito por diferencia de cambio de los químicos. La fecha real de un pago es la de cobro de
+ * los cheques de terceros entregados en la orden de pago (ponderada por monto) y la de la orden para el resto.
  */
-async function pagosEnDolares(desde: string, hasta: string, companyIds: number[]) {
-  const facturas = await searchReadAll<{ id: number; name: string; partner_id: M2O; invoice_date: string; amount_total: number; amount_total_signed: number }>({
-    model: 'account.move',
+async function pagosQuimicos(desde: string, hasta: string, companyIds: number[]) {
+  const partners = await searchReadAll<{ id: number; name: string }>({ model: 'res.partner', domain: [['name', 'in', PROVEEDORES_QUIMICOS]], fields: ['name'] });
+  if (!partners.length) return { pagos: [], notas: [] };
+  const partnerIds = partners.map((p) => p.id);
+  const lineasNota = await searchReadAll<{ move_id: M2O; partner_id: M2O; date: string; balance: number }>({
+    model: 'account.move.line',
     domain: [
-      ['move_type', '=', 'in_invoice'],
+      ['partner_id', 'in', partnerIds],
+      ['account_id.code', '=', COD_DIFERENCIA_CAMBIO],
+      ['parent_state', '=', 'posted'],
+      ['move_id.move_type', 'in', ['in_invoice', 'in_refund']],
+      ['company_id', 'in', companyIds],
+      ['date', '>=', desde],
+      ['date', '<', hasta],
+    ],
+    fields: ['move_id', 'partner_id', 'date', 'balance'],
+  });
+  const ordenes = await searchReadAll<{ id: number; date: string; partner_id: M2O }>({
+    model: 'account.payment',
+    domain: [
+      ['partner_id', 'in', partnerIds],
+      ['partner_type', '=', 'supplier'],
+      ['payment_type', '=', 'outbound'],
       ['state', '=', 'posted'],
       ['company_id', 'in', companyIds],
-      ['currency_id.name', '=', 'USD'],
-      ['invoice_date', '>=', desde],
-      ['invoice_date', '<', hasta],
+      ['date', '>=', desde],
+      ['date', '<', hasta],
     ],
-    fields: ['name', 'partner_id', 'invoice_date', 'amount_total', 'amount_total_signed'],
+    fields: ['date', 'partner_id'],
   });
-  if (!facturas.length) return [];
-  const lineas = await searchReadAll<{ id: number; move_id: M2O }>({
-    model: 'account.move.line',
-    domain: [['move_id', 'in', facturas.map((f) => f.id)], ['account_id.account_type', '=', 'liability_payable']],
-    fields: ['move_id'],
-  });
-  const conciliaciones = lineas.length
-    ? await searchReadAll<{ credit_move_id: [number, string]; debit_move_id: [number, string]; credit_amount_currency: number }>({
-        model: 'account.partial.reconcile',
-        domain: [['credit_move_id', 'in', lineas.map((l) => l.id)]],
-        fields: ['credit_move_id', 'debit_move_id', 'credit_amount_currency'],
-      })
-    : [];
-  const lineasPago = conciliaciones.length
-    ? await searchReadAll<{ id: number; payment_id: M2O; date: string }>({
-        model: 'account.move.line',
-        domain: [['id', 'in', conciliaciones.map((c) => c.debit_move_id[0])]],
-        fields: ['payment_id', 'date'],
-      })
-    : [];
-  // Sin payment_id son notas de crédito u otros ajustes, no plata que salió.
-  const fechaPago = new Map(lineasPago.filter((l) => l.payment_id).map((l) => [l.id, l.date]));
-  const facturaDeLinea = new Map(lineas.map((l) => [l.id, l.move_id ? l.move_id[0] : 0]));
-  const facturaPorId = new Map(facturas.map((f) => [f.id, f]));
-  const cotizaciones = await getHistoricalUsdArsRates([...new Set(fechaPago.values())]);
+  const notas = lineasNota.map((l) => ({ proveedor: l.partner_id ? l.partner_id[1] : '', mes: l.date.slice(0, 7), monto: l.balance }));
+  if (!ordenes.length) return { pagos: [], notas };
 
-  return conciliaciones.flatMap((c) => {
-    const f = facturaPorId.get(facturaDeLinea.get(c.credit_move_id[0]) ?? 0);
-    const fecha = fechaPago.get(c.debit_move_id[0]);
-    const cotizacion = fecha ? cotizaciones.get(fecha) : undefined;
-    if (!f || !fecha || !cotizacion || !f.amount_total) return [];
-    const usd = c.credit_amount_currency;
-    const contado = usd * (Math.abs(f.amount_total_signed) / f.amount_total);
-    const d = Math.max(0, dias(fecha) - dias(f.invoice_date));
-    return [{ proveedor: f.partner_id ? f.partner_id[1] : 'Sin proveedor', factura: f.name, fechaFactura: f.invoice_date, fechaPago: fecha, dias: d, usd, contado, aPlazo: d > 0 ? usd * cotizacion : contado }];
+  const ordenIds = ordenes.map((o) => o.id);
+  const [lineasPago, cheques] = await Promise.all([
+    searchReadAll<{ id: number; payment_id: M2O }>({ model: 'account.move.line', domain: [['payment_id', 'in', ordenIds], ['account_id.account_type', '=', 'liability_payable']], fields: ['payment_id'] }),
+    searchReadAll<{ destination_payment_id: M2O; amount: number; payment_date: string | false }>({
+      model: 'account.third.check',
+      domain: [['destination_payment_id', 'in', ordenIds]],
+      fields: ['destination_payment_id', 'amount', 'payment_date'],
+    }),
+  ]);
+  const conciliaciones = lineasPago.length
+    ? await searchReadAll<{ credit_move_id: [number, string]; debit_move_id: [number, string]; amount: number }>({
+        model: 'account.partial.reconcile',
+        domain: [['debit_move_id', 'in', lineasPago.map((l) => l.id)]],
+        fields: ['credit_move_id', 'debit_move_id', 'amount'],
+      })
+    : [];
+  const lineasFactura = conciliaciones.length
+    ? await searchReadAll<{ id: number; move_id: M2O; date: string; balance: number }>({
+        model: 'account.move.line',
+        domain: [['id', 'in', conciliaciones.map((c) => c.credit_move_id[0])]],
+        fields: ['move_id', 'date', 'balance'],
+      })
+    : [];
+  const facturas = lineasFactura.length
+    ? await searchReadAll<{ id: number; invoice_date: string | false }>({
+        model: 'account.move',
+        domain: [['id', 'in', lineasFactura.map((l) => (l.move_id ? l.move_id[0] : 0))], ['move_type', '=', 'in_invoice']],
+        fields: ['invoice_date'],
+      })
+    : [];
+
+  const esNota = new Set(lineasNota.map((l) => (l.move_id ? l.move_id[0] : 0)));
+  const fechaFactura = new Map(facturas.map((f) => [f.id, f.invoice_date]));
+  const facturaDeLinea = new Map(lineasFactura.map((l) => [l.id, l.move_id ? l.move_id[0] : 0]));
+  const ordenDeLinea = new Map(lineasPago.map((l) => [l.id, l.payment_id ? l.payment_id[0] : 0]));
+  const ordenPorId = new Map(ordenes.map((o) => [o.id, o]));
+  const totalOrden = new Map<number, number>();
+  for (const c of conciliaciones) {
+    const o = ordenDeLinea.get(c.debit_move_id[0]) ?? 0;
+    totalOrden.set(o, (totalOrden.get(o) ?? 0) + c.amount);
+  }
+  const fechaReal = new Map<number, number>();
+  for (const o of ordenes) {
+    let monto = 0;
+    let ponderado = 0;
+    for (const c of cheques) {
+      if (!c.destination_payment_id || c.destination_payment_id[0] !== o.id || !c.payment_date) continue;
+      monto += c.amount;
+      ponderado += c.amount * dias(c.payment_date);
+    }
+    const resto = Math.max(0, (totalOrden.get(o.id) ?? 0) - monto);
+    monto += resto;
+    ponderado += resto * dias(o.date);
+    fechaReal.set(o.id, monto > 0 ? ponderado / monto : dias(o.date));
+  }
+
+  const pagos = conciliaciones.flatMap((c) => {
+    const orden = ordenPorId.get(ordenDeLinea.get(c.debit_move_id[0]) ?? 0);
+    const factura = facturaDeLinea.get(c.credit_move_id[0]) ?? 0;
+    const fecha = fechaFactura.get(factura);
+    // Lo que se paga de las propias notas de débito no es una compra: no entra en la base.
+    if (!orden || !fecha || esNota.has(factura)) return [];
+    return [{ proveedor: orden.partner_id ? orden.partner_id[1] : '', mes: orden.date.slice(0, 7), monto: c.amount, dias: Math.max(0, (fechaReal.get(orden.id) ?? dias(orden.date)) - dias(fecha)) }];
   });
+  return { pagos, notas };
 }
 
 /** Facturación del año anterior al pedido (sin IVA, neta de NC, criterio de Gerencia) y su costo, para la línea de comparación. */
@@ -459,7 +511,7 @@ async function calcular(year: number, empresa: EmpresaFinanzas): Promise<Numeros
     return { fin, base: restarDias(fin, 60) };
   });
 
-  const [saldos, ventas, anterior, vendidos, dso, badlar, dolar, usd] = await Promise.all([
+  const [saldos, ventas, anterior, vendidos, dso, badlar, dolar, quimicos] = await Promise.all([
     saldosPorCuentaMes(desde, hasta, companyIds),
     getFacturacionTotalPesosMensual(year, companyIds),
     pctCostoAnio(year - 1, empresa, companyIds),
@@ -470,7 +522,7 @@ async function calcular(year: number, empresa: EmpresaFinanzas): Promise<Numeros
       return null;
     }),
     getHistoricalUsdArsRates(fechasDolar.filter((f) => f.base <= hoy).flatMap((f) => [f.fin, f.base])),
-    pagosEnDolares(desde, hasta, companyIds),
+    pagosQuimicos(desde, hasta, companyIds),
   ]);
 
   const meses: MesNumeros[] = Array.from({ length: 12 }, (_, i) => {
@@ -523,18 +575,28 @@ async function calcular(year: number, empresa: EmpresaFinanzas): Promise<Numeros
     };
   });
 
-  // El costo de adelantar usa la tasa de venta de valores del mes de la factura; si ese mes no tiene, la del año.
+  // El costo de pagar de contado usa la tasa de venta de valores del mes del pago; si ese mes no tiene, la del año.
   const conTasa = meses.filter((m) => m.vv.tasa !== null);
   const volumenDias = conTasa.reduce((a, m) => a + m.vv.volumenDias, 0);
-  const tasaAnio = volumenDias > 0 ? (conTasa.reduce((a, m) => a + m.vv.costo, 0) * 365) / volumenDias : null;
+  const tasaAnio = volumenDias > 0 ? (conTasa.reduce((a, m) => a + m.vv.costo, 0) * 365) / volumenDias : 0;
   const tasaDe = new Map(meses.map((m) => [m.mes, m.vv.tasa]));
-  const pagosUsd: PagoUsd[] = usd
-    .map((p) => {
-      const t = tasaDe.get(p.fechaFactura.slice(0, 7)) ?? tasaAnio;
-      const costoAdelantar = t === null ? null : (p.contado * t * p.dias) / 365;
-      return { ...p, costoAdelantar, perdida: costoAdelantar === null ? null : p.aPlazo - p.contado - costoAdelantar };
-    })
-    .sort((a, b) => (b.perdida ?? 0) - (a.perdida ?? 0));
+  const porProveedorMes = new Map<string, ContadoProveedor & { montoDias: number }>();
+  const fila = (proveedor: string, mes: string) => {
+    const k = `${mes}|${proveedor}`;
+    const f = porProveedorMes.get(k) ?? { proveedor, mes, pagado: 0, dias: null, notasDebito: 0, costoContado: 0, montoDias: 0 };
+    porProveedorMes.set(k, f);
+    return f;
+  };
+  for (const p of quimicos.pagos) {
+    const f = fila(p.proveedor, p.mes);
+    f.pagado += p.monto;
+    f.montoDias += p.monto * p.dias;
+    f.costoContado += (p.monto * (tasaDe.get(p.mes) ?? tasaAnio) * p.dias) / 365;
+  }
+  for (const n of quimicos.notas) fila(n.proveedor, n.mes).notasDebito += n.monto;
+  const contadoQuimicos: ContadoProveedor[] = [...porProveedorMes.values()]
+    .map(({ montoDias, ...f }) => ({ ...f, dias: f.pagado > 0 ? montoDias / f.pagado : null }))
+    .sort((a, b) => a.mes.localeCompare(b.mes) || a.proveedor.localeCompare(b.proveedor));
 
-  return { year, hoy, empresa, pagosUsd, meses, clientes: dso.clientes, terminos: dso.terminos, badlarDisponible: badlar !== null, metaCostoFinanciero: META_COSTO_FINANCIERO };
+  return { year, hoy, empresa, contadoQuimicos, meses, clientes: dso.clientes, terminos: dso.terminos, badlarDisponible: badlar !== null, metaCostoFinanciero: META_COSTO_FINANCIERO };
 }

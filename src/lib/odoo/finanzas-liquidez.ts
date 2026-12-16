@@ -1,6 +1,6 @@
 import { readGroup, searchReadAll } from './client';
 import type { OdooDomain, OdooReadGroupResult } from './types';
-import { getFronteraCompany } from './reference';
+import { getEmpresasFinanzasIds, getFronteraCompany } from './reference';
 import { getArgentinaTodayIso } from './oee';
 import { getNumerosFinanzas, type ClienteDso, type TerminoDso } from './finanzas-numeros';
 import { cuotasDelTermino } from './plazos';
@@ -19,7 +19,7 @@ import snapshotMp from '@/data/presupuesto-mp.json';
  *  2.2 Financiación no planificada: lo pagado de las órdenes de compra marcadas como urgentes (x_studio_urgencia = Sí),
  *      por fecha del pago, contra el total pagado a proveedores en el mes.
  *  2.3 Cobertura de liquidez: activo corriente ÷ pasivo corriente al cierre de cada mes (tipos de cuenta de Odoo).
- *  2.4 Fondo ocioso promedio: saldo diario promedio del libro mayor de la cuenta comitente (excedente colocado).
+ *  2.4 Fondo ocioso promedio: saldo diario promedio de la cuenta Efectivo de Frontera más la de Presupuesto.
  *  2.5 Cumplimiento del presupuesto de compra de materia prima: presupuestado ÷ real × 100, de los meses medidos en
  *      Compras > Presupuesto y cumplimiento MP (julio a septiembre retrospectivo, desde octubre contra la versión aprobada).
  *  2.6 Cumplimiento de plazos acordados: plazo pactado con cada cliente (nombre del término de pago de la factura: 30, 60, 90,
@@ -29,11 +29,10 @@ import snapshotMp from '@/data/presupuesto-mp.json';
 type M2O = [number, string] | false;
 
 /**
- * Cuentas que forman el fondo ocioso: la plata excedente que se coloca (diario "SyC INVERSIONES", cuenta comitente).
- * Las cuentas de bancos no sirven para esto: en Odoo terminan cada mes casi en cero (debe ≈ haber) y "Cash" acumula
- * pagos en efectivo sin su contrapartida (saldo negativo), así que su mayor no refleja la plata parada.
+ * El fondo ocioso es la cuenta Efectivo de las dos empresas sumada: en Frontera da negativo y en Presupuesto positivo,
+ * y la diferencia es la plata disponible (definición de Anto).
  */
-export const CUENTAS_FONDO_OCIOSO: { codigo: string; nombre: string }[] = [{ codigo: '1.1.0.10.018', nombre: 'Cuenta comitente y mercado de valores (SyC Inversiones)' }];
+export const CUENTAS_FONDO_OCIOSO: { codigo: string; nombre: string }[] = [{ codigo: '1.1.0.10.001', nombre: 'Efectivo' }];
 
 /** Tipos de cuenta de Odoo que forman el activo y el pasivo corriente. */
 const TIPOS_ACTIVO_CORRIENTE = ['asset_cash', 'asset_receivable', 'asset_current', 'asset_prepayments'] as const;
@@ -377,17 +376,22 @@ async function saldosCorrientes(year: number, companyId: number, cuentas: Map<nu
 const diaSiguiente = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /** 2.4 — saldo al cierre de cada día de las cuentas del fondo ocioso, promediado por mes (hasta hoy). */
-async function fondoOcioso(year: number, hoy: string, companyId: number, cuentas: Map<number, { code: string }>) {
-  const codigos = new Set(CUENTAS_FONDO_OCIOSO.map((c) => c.codigo));
-  const ids = [...cuentas.entries()].filter(([, c]) => codigos.has(c.code)).map(([id]) => id);
+async function fondoOcioso(year: number, hoy: string) {
+  const companyIds = await getEmpresasFinanzasIds('ambas');
+  const cuentas = await searchReadAll<{ id: number; company_id: M2O }>({
+    model: 'account.account',
+    domain: [['code', 'in', CUENTAS_FONDO_OCIOSO.map((c) => c.codigo)], ['company_id', 'in', companyIds]],
+    fields: ['company_id'],
+  });
+  // El desglose va por empresa: las dos cuentas tienen el mismo código.
+  const empresaDe = new Map(cuentas.map((c) => [c.id, c.company_id ? c.company_id[1] : '']));
   const codigoDe = (r: OdooReadGroupResult) => {
     const acc = r.account_id as M2O;
-    return acc ? cuentas.get(acc[0])?.code : undefined;
+    return acc ? empresaDe.get(acc[0]) : undefined;
   };
   const base: OdooDomain = [
-    ['company_id', '=', companyId],
     ['parent_state', '=', 'posted'],
-    ['account_id', 'in', ids],
+    ['account_id', 'in', cuentas.map((c) => c.id)],
   ];
   const [antes, diarios] = await Promise.all([
     readGroup({ model: 'account.move.line', domain: [...base, ['date', '<', `${year}-01-01`]], fields: ['balance:sum'], groupBy: ['account_id'] }),
@@ -484,7 +488,7 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
     previstoVsReal(desde, hasta, companyId),
     comprasUrgentes(companyId),
     saldosCorrientes(year, companyId, cuentas),
-    fondoOcioso(year, hoy, companyId, cuentas),
+    fondoOcioso(year, hoy),
     presupuestoMp(),
     getNumerosFinanzas(year, 'frontera'),
   ]);
@@ -495,7 +499,6 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
     if (o.fecha) compradoUrgentePorMes.set(o.fecha.slice(0, 7), (compradoUrgentePorMes.get(o.fecha.slice(0, 7)) ?? 0) + o.comprado);
     for (const p of o.pagos) pagadoUrgentePorMes.set(p.fecha.slice(0, 7), (pagadoUrgentePorMes.get(p.fecha.slice(0, 7)) ?? 0) + p.monto);
   }
-  const nombreFondo = new Map(CUENTAS_FONDO_OCIOSO.map((c) => [c.codigo, c.nombre]));
 
   const meses: MesLiquidez[] = Array.from({ length: 12 }, (_, i) => {
     const mes = `${year}-${String(i + 1).padStart(2, '0')}`;
@@ -540,7 +543,7 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
       diasFondo: f?.dias ?? 0,
       fondoPorCuenta: f
         ? [...f.porCuenta.entries()]
-            .map(([codigo, suma]) => ({ codigo, nombre: nombreFondo.get(codigo) ?? codigo, promedio: suma / f.dias }))
+            .map(([nombre, suma]) => ({ codigo: CUENTAS_FONDO_OCIOSO[0]!.codigo, nombre, promedio: suma / f.dias }))
             .sort((a, b) => b.promedio - a.promedio)
         : [],
       plazoAcordado: nm.dso.plazo,
