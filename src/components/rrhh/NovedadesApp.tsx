@@ -63,7 +63,7 @@ const TIPOS: { tipo: NovedadTipo; label: string; ayuda: string; badge: string; a
   {
     tipo: 'horas-faltantes',
     label: 'Horas faltantes',
-    ayuda: 'Trabajó menos que la jornada y no hay una licencia aprobada que cubra la diferencia (se fue antes, llegó tarde…).',
+    ayuda: 'Se fue antes, llegó tarde (aunque después se haya quedado) o trabajó menos que la jornada, sin una licencia aprobada que lo cubra.',
     badge: 'bg-amber-950 text-amber-300',
     acento: 'bg-amber-500',
   },
@@ -99,7 +99,7 @@ const TIPOS: { tipo: NovedadTipo; label: string; ayuda: string; badge: string; a
     tipo: 'cambio-horario',
     label: 'Cambio de horario',
     ayuda:
-      'Completó las horas pero en otro horario (ej. entró 07:00 y salió 15:20). No se compensa solo: RRHH decide cada caso. Si hay un acuerdo, descartala con ese motivo; si fue una tardanza, clasificala.',
+      'Completó las horas pero entró antes y se fue antes de las 14:18. No se compensa solo: RRHH decide cada caso. Si hay un acuerdo, descartala con ese motivo; si no, clasificala.',
     badge: 'bg-teal-950 text-teal-300',
     acento: 'bg-teal-500',
   },
@@ -509,7 +509,7 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                             <>
                               Se crea en Odoo, ya aprobada, una ausencia de {TIPOS_AUSENCIA_CARGABLES.find((t) => t.id === form.tipoId)?.nombre.toLowerCase()} de{' '}
                               {form.horas || '—'} hs para {r.empleado} el {fechaCorta(r.fecha)}.{' '}
-                              {r.tipo === 'cambio-horario' ? `Completó las horas, pero el horario se corrió ${hs(r.horasAResolver)}.` : `Faltan ${hs(r.horasAResolver)} según las fichadas.`}
+                              {r.tipo === 'cambio-horario' ? `Completó las horas, pero el horario se corrió ${hs(r.horasAResolver)}.` : r.llegadaTarde ? `Llegó ${hs(r.horasAResolver)} tarde.` : `Faltan ${hs(r.horasAResolver)} según las fichadas.`}
                               {form.tipoId === 6 && ` Descuenta del banco de horas (saldo hoy: ${hs(r.saldoBanco)}).`}
                             </>
                           )}

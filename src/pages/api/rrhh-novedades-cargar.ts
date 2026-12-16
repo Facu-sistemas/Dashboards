@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { acreditarHorasExtra, cargarAusenciaDiaCompleto, cargarAusenciaPorHoras, corregirFichada, crearFichada } from '@/lib/odoo/novedades-write';
 import { puedeAdministrarRrhh } from '@/lib/rrhh-permisos';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
+import { OdooError } from '@/lib/odoo/types';
 
 export const prerender = false;
 
@@ -39,17 +40,27 @@ export const POST: APIRoute = async (context) => {
     if (!parsed.success) throw new ApiValidationError(parsed.error.issues.map((i) => i.message).join('; '));
     const datos = parsed.data;
     const aprobadoPor = usuario!.username;
-    switch (datos.accion) {
-      case 'horas':
-        return cargarAusenciaPorHoras({ ...datos, aprobadoPor });
-      case 'dia':
-        return cargarAusenciaDiaCompleto({ ...datos, aprobadoPor });
-      case 'banco':
-        return acreditarHorasExtra({ ...datos, aprobadoPor });
-      case 'crear-fichada':
-        return crearFichada({ ...datos, aprobadoPor });
-      case 'fichada':
-        return corregirFichada({ ...datos, aprobadoPor });
+    const ejecutar = () => {
+      switch (datos.accion) {
+        case 'horas':
+          return cargarAusenciaPorHoras({ ...datos, aprobadoPor });
+        case 'dia':
+          return cargarAusenciaDiaCompleto({ ...datos, aprobadoPor });
+        case 'banco':
+          return acreditarHorasExtra({ ...datos, aprobadoPor });
+        case 'crear-fichada':
+          return crearFichada({ ...datos, aprobadoPor });
+        case 'fichada':
+          return corregirFichada({ ...datos, aprobadoPor });
+      }
+    };
+    try {
+      return await ejecutar();
+    } catch (err) {
+      // Acá solo entran dev y RRHH: se les muestra lo que contestó Odoo (falta de saldo, solapamiento…) y no el error genérico.
+      if (!(err instanceof OdooError)) throw err;
+      console.error('[odoo]', err.message, err.cause ?? '');
+      throw new ApiValidationError(`No se pudo cargar. ${err.message.replace(/^Odoo RPC error: /, 'Odoo respondió: ')}`);
     }
   });
 };

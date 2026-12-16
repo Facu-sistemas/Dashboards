@@ -20,7 +20,7 @@ import { salidaTempranoHs, TOLERANCIA_SALIDA_TEMPRANO_HS } from '@/lib/rrhh-jorn
  *    fichar al entrar o al salir.
  *  - `sin-fichada`: ese día no fichó y no tiene licencia aprobada que lo cubra.
  *  - `horas-extra`: se quedó bastante después del cierre del turno (14:18) y no se le acreditaron horas al banco ese día.
- *  - `cambio-horario`: cumplió las horas pero en otro horario (ej. entró 07:00 y salió 15:20). No se compensa solo: lo
+ *  - `cambio-horario`: cumplió las horas pero entró antes y se fue antes de las 14:18. No se compensa solo: lo
  *    decide RRHH caso por caso, porque hay acuerdos particulares que no valen para el personal de planta.
  */
 
@@ -87,6 +87,8 @@ export interface NovedadRow {
   departamento: string | null;
   fecha: string; // ISO
   tipo: NovedadTipo;
+  /** Horas faltantes por haber entrado tarde, aunque después haya completado la jornada. */
+  llegadaTarde?: boolean;
   /** Hora de la primera entrada y de la última salida del día (hora argentina, "HH:MM"). */
   entrada: string | null;
   salida: string | null;
@@ -406,7 +408,20 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
       // RRHH la tiene que ver. Solo en días sin licencias, cuando las horas están completas.
       if (faltan <= TOLERANCIA_FALTANTE_HS && cubiertoHs === 0 && salida) {
         const tarde = cambioDeHorarioMin(entrada, salida);
-        if (tarde !== null) {
+        if (tarde !== null && tarde > 0) {
+          // Llegar tarde son horas faltantes aunque después se haya quedado: no se compensa solo (criterio de RRHH, 16/12).
+          detectadas.push({
+            ...base,
+            clave: `${e.id}|${d}|horas-faltantes`,
+            tipo: 'horas-faltantes',
+            llegadaTarde: true,
+            entrada,
+            salida,
+            fichadoHs,
+            horasAResolver: round2(tarde / 60),
+            detalle: `Llegó ${minutosTxt(tarde / 60)} tarde (${entrada}) y salió a las ${salida}. Quedarse después no lo compensa solo: RRHH lo clasifica o lo descarta si hay un acuerdo.`,
+          });
+        } else if (tarde !== null) {
           detectadas.push({
             ...base,
             clave: `${e.id}|${d}|cambio-horario`,
@@ -415,10 +430,7 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
             salida,
             fichadoHs,
             horasAResolver: round2(Math.abs(tarde) / 60),
-            detalle:
-              tarde > 0
-                ? `Llegó ${minutosTxt(tarde / 60)} tarde (${entrada}) y salió a las ${salida}: completó las horas en otro horario. No se compensa solo; RRHH decide (acuerdo, tardanza, banco…).`
-                : `Trabajó de ${entrada} a ${salida}: entró ${minutosTxt(-tarde / 60)} antes y se fue antes de las 14:18. No se compensa solo; RRHH decide.`,
+            detalle: `Trabajó de ${entrada} a ${salida}: entró ${minutosTxt(-tarde / 60)} antes y se fue antes de las 14:18. No se compensa solo; RRHH decide.`,
           });
         }
       }
@@ -426,8 +438,8 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
       // Salida antes de las 14:18 sin licencia ese día (más de 2 min): no se pueden ir sin justificación, así que RRHH la tiene que
       // clasificar aunque las horas del día estén casi completas (criterio de RRHH, 30/11).
       const tempranoHs = cubiertoHs === 0 ? salidaTempranoHs(salida) : 0;
-      const yaEsCambioHorario = detectadas.some((x) => x.clave === `${e.id}|${d}|cambio-horario`);
-      if (faltan <= TOLERANCIA_FALTANTE_HS && tempranoHs > TOLERANCIA_SALIDA_TEMPRANO_HS && !yaEsCambioHorario) {
+      const yaDetectada = detectadas.some((x) => x.clave === `${e.id}|${d}|cambio-horario` || x.clave === `${e.id}|${d}|horas-faltantes`);
+      if (faltan <= TOLERANCIA_FALTANTE_HS && tempranoHs > TOLERANCIA_SALIDA_TEMPRANO_HS && !yaDetectada) {
         detectadas.push({
           ...base,
           clave: `${e.id}|${d}|horas-faltantes`,
@@ -473,7 +485,7 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
 
   // Las que RRHH ya descartó se devuelven marcadas (la pantalla las oculta) y no suman en los totales.
   const descartes = await listNovedadesDescartadas(desde, hasta);
-  const todas: NovedadRow[] = detectadas.map((r) => ({ ...r, descartada: descartes.map.get(r.clave) ?? null }));
+  const todas: NovedadRow[] = detectadas.map((r) => ({ ...r, descartada: descartes.map.get(r.clave) ?? (r.llegadaTarde ? descartes.map.get(`${r.empleadoId}|${r.fecha}|cambio-horario`) : null) ?? null }));
   const rows = todas.filter((r) => !r.descartada);
 
   const porTipo: Record<NovedadTipo, number> = { 'horas-faltantes': 0, 'sin-salida': 0, 'marca-incompleta': 0, 'sin-fichada': 0, 'horas-extra': 0, 'cambio-horario': 0 };

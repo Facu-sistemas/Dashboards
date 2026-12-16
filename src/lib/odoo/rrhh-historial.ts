@@ -230,6 +230,7 @@ export async function getRrhhHistorial(desde: string, hasta: string, empleadoId?
       }
 
       let tipo: NovedadTipo | null = null;
+      let llegadaTarde = false;
       if (esFinDeSemana(d)) dia.estado = 'fin-de-semana';
       else if (feriados.has(d)) dia.estado = 'feriado';
       else if (inicio === null || d < inicio) dia.estado = 'sin-datos';
@@ -255,8 +256,10 @@ export async function getRrhhHistorial(desde: string, hasta: string, empleadoId?
           dia.horasAResolver = extraRedondeadaHs(fichadoHs, ultimaSalida);
         } else if (cubiertoHs === 0 && entrada && salida && cambioDeHorarioMin(entrada, salida) !== null) {
           // Un día tiene un solo estado en el historial; la bandeja puede mostrar además el cambio de horario junto a las horas extra.
-          tipo = 'cambio-horario';
-          dia.horasAResolver = round2(Math.abs(cambioDeHorarioMin(entrada, salida)!) / 60);
+          const corrido = cambioDeHorarioMin(entrada, salida)!;
+          llegadaTarde = corrido > 0;
+          tipo = llegadaTarde ? 'horas-faltantes' : 'cambio-horario';
+          dia.horasAResolver = round2(Math.abs(corrido) / 60);
         }
       }
 
@@ -266,7 +269,7 @@ export async function getRrhhHistorial(desde: string, hasta: string, empleadoId?
       }
       if (tipo) {
         dia.estado = tipo;
-        dia.descartada = descartes.map.has(`${e.id}|${d}|${tipo}`);
+        dia.descartada = descartes.map.has(`${e.id}|${d}|${tipo}`) || (llegadaTarde && descartes.map.has(`${e.id}|${d}|cambio-horario`));
         if (!dia.descartada) {
           resumen.porTipo[tipo] += 1;
           resumen.novedades += 1;
