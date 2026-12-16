@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -135,34 +135,104 @@ function MensualCard({ label, desc, pct, left, right, hint }: { label: string; d
   );
 }
 
-function DiarioChart({ data }: { data: CargaLogisticaResult }) {
+interface CargaMesEvolutivo {
+  mes: string;
+  m3: number;
+  objetivoM3: number;
+  diasHabiles: number;
+  porDia: CargaDia[];
+}
+
+const HINT_M3 =
+  'm³ de los movimientos de stock WH/Existencias → WH/Salida en estado Hecho (Odoo), por la fecha efectiva del traslado × volumen del producto.\n' +
+  'El objetivo del mes son las unidades consensuadas de colchones y sillones (tablero de gestión) convertidas a m³ con los promedios actuales por unidad, repartidas en los días hábiles.';
+
+/** m³ cargados: evolutivo del año (click en una barra para elegir el mes) y día por día del mes elegido. */
+function CargaEvolutivo({ year, mesPicker }: { year: number; mesPicker: number }) {
   const t = useChartTheme();
-  const rows = data.porDia.map((d) => ({ dia: fmtFechaCorta(d.fecha), m3: Math.round(d.m3 * 10) / 10, pickings: d.pickings }));
-  const objetivoDiario = data.diasHabilesMes > 0 ? data.objetivoMensualM3 / data.diasHabilesMes : 0;
+  const q = useApiQuery<{ year: number; meses: CargaMesEvolutivo[] }>(['logistica-carga-evolutivo', year], `/api/logistica-carga-evolutivo?year=${year}`);
+  const [elegido, setElegido] = useState(mesPicker);
+  // El selector de período de arriba también mueve el gráfico.
+  useEffect(() => setElegido(mesPicker), [mesPicker, year]);
+  const meses = q.data?.meses ?? [];
+  const mes = meses.find((m) => Number(m.mes.slice(5, 7)) - 1 === elegido) ?? meses[meses.length - 1];
+  const objetivoDiario = mes && mes.diasHabiles > 0 ? mes.objetivoM3 / mes.diasHabiles : 0;
+  const tooltip = { background: t.tooltipBg, border: `1px solid ${t.tooltipBorder}`, borderRadius: 8 };
+
   return (
-    <div style={{ height: 240 }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-          <XAxis dataKey="dia" stroke={t.axis} fontSize={12} />
-          <YAxis stroke={t.axis} fontSize={12} width={50} />
-          <Tooltip
-            contentStyle={{ background: t.tooltipBg, border: `1px solid ${t.tooltipBorder}`, borderRadius: 8 }}
-            labelStyle={{ color: t.tooltipText }}
-            formatter={(v, _n, item) => [`${n1.format(Number(v))} m³ · ${(item.payload as { pickings: number }).pickings} pickings`, 'Cargado']}
-          />
-          {objetivoDiario > 0 && (
-            <ReferenceLine
-              y={objetivoDiario}
-              stroke={t.warn}
-              strokeDasharray="4 4"
-              label={{ value: `Objetivo ${n0.format(objetivoDiario)} m³`, fill: t.warn, fontSize: 11, position: 'insideTopRight' }}
-            />
-          )}
-          <Bar dataKey="m3" fill={t.primary} isAnimationActive={false} />
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
+    <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+      <h3 className="text-base font-semibold text-slate-100" title={HINT_M3}>
+        m³ cargados · evolutivo {year}
+      </h3>
+      {q.isError && !q.data ? (
+        <p className="text-sm text-red-300">No se pudo cargar el evolutivo: {(q.error as Error).message}</p>
+      ) : !mes ? (
+        <div className="mt-3 h-64 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
+      ) : (
+        <>
+          <p className="mb-3 text-xs text-slate-400">Mes a mes contra el objetivo. Click en una barra para ver ese mes día por día.</p>
+          <div style={{ height: 220 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={meses.map((m) => ({ ...m, nombre: MESES_CORTO[Number(m.mes.slice(5, 7)) - 1], m3R: Math.round(m.m3) }))} margin={{ top: 18, right: 16, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+                <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} />
+                <YAxis stroke={t.axis} fontSize={12} width={50} />
+                <Tooltip
+                  contentStyle={tooltip}
+                  labelStyle={{ color: t.tooltipText }}
+                  formatter={(v, _n, item) => {
+                    const m = item.payload as CargaMesEvolutivo;
+                    const pct = m.objetivoM3 > 0 ? ` · ${n0.format((m.m3 / m.objetivoM3) * 100)}% del objetivo de ${n0.format(m.objetivoM3)} m³` : '';
+                    return [`${n0.format(Number(v))} m³${pct}`, 'Cargado'];
+                  }}
+                />
+                <Bar dataKey="m3R" isAnimationActive={false} cursor="pointer" onClick={(_d, i) => setElegido(Number(meses[i]!.mes.slice(5, 7)) - 1)}>
+                  {meses.map((m) => (
+                    <Cell key={m.mes} fill={t.primary} fillOpacity={m.mes === mes.mes ? 1 : 0.4} />
+                  ))}
+                  <LabelList dataKey="m3R" position="top" fontSize={11} fill={t.axisSecondary} formatter={(v: unknown) => n0.format(Number(v))} />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold text-slate-100">Día por día</h4>
+            <label className="flex items-center gap-2 text-xs text-slate-400">
+              Mes
+              <select value={Number(mes.mes.slice(5, 7)) - 1} onChange={(e) => setElegido(Number(e.target.value))} className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-200">
+                {meses.map((m) => (
+                  <option key={m.mes} value={Number(m.mes.slice(5, 7)) - 1}>
+                    {MESES_CORTO[Number(m.mes.slice(5, 7)) - 1]} {year}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="mb-2 text-xs text-slate-400">
+            {n0.format(mes.m3)} m³ cargados · objetivo del mes {n0.format(mes.objetivoM3)} m³ en {mes.diasHabiles} días hábiles
+          </p>
+          <div style={{ height: 240 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={mes.porDia.map((d) => ({ dia: fmtFechaCorta(d.fecha), m3: Math.round(d.m3 * 10) / 10, pickings: d.pickings }))} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+                <XAxis dataKey="dia" stroke={t.axis} fontSize={12} />
+                <YAxis stroke={t.axis} fontSize={12} width={50} />
+                <Tooltip
+                  contentStyle={tooltip}
+                  labelStyle={{ color: t.tooltipText }}
+                  formatter={(v, _n, item) => [`${n1.format(Number(v))} m³ · ${(item.payload as { pickings: number }).pickings} pickings`, 'Cargado']}
+                />
+                {objetivoDiario > 0 && (
+                  <ReferenceLine y={objetivoDiario} stroke={t.warn} strokeDasharray="4 4" label={{ value: `Objetivo ${n0.format(objetivoDiario)} m³`, fill: t.warn, fontSize: 11, position: 'insideTopRight' }} />
+                )}
+                <Bar dataKey="m3" fill={t.primary} isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -385,13 +455,7 @@ function Inner() {
         )}
       </section>
 
-      <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">
-        <h3 className="text-base font-semibold text-slate-100">m³ cargados por día · mes en curso</h3>
-        <p className="mb-3 text-xs text-slate-400">
-          Acumulado del mes: {n0.format(d.m3Mes)} m³ de {n0.format(d.capacidadAcumulada)} m³ de capacidad · objetivo mensual {n0.format(d.objetivoMensualM3)} m³ en {d.diasHabilesMes} días hábiles
-        </p>
-        <DiarioChart data={d} />
-      </section>
+      <CargaEvolutivo year={year} mesPicker={hasta} />
 
       <p className="text-xs text-slate-500">
         Objetivo m³ = objetivo mensual de facturación (colchones en unidades × {n2.format(d.conversion.m3PorColchon)} m³/colchón + sillones en UE × {n2.format(d.conversion.m3PorUeSillon)} m³/UE, promedios de {d.conversion.mesesBase.join(', ')}) ÷ días hábiles del mes.

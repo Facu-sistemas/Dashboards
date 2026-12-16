@@ -309,6 +309,53 @@ async function compute(): Promise<CargaLogisticaResult> {
   };
 }
 
+export interface CargaMesEvolutivo {
+  mes: string;
+  m3: number;
+  objetivoM3: number;
+  diasHabiles: number;
+  porDia: CargaDia[];
+}
+
+/**
+ * m³ cargados mes a mes y día por día de un año (hasta el mes en curso), con el mismo criterio que el seguimiento del día. El objetivo
+ * de cada mes usa sus unidades consensuadas y días hábiles, convertidas a m³ con los promedios actuales por unidad.
+ */
+export async function getCargaEvolutivo(year: number): Promise<{ year: number; meses: CargaMesEvolutivo[] }> {
+  const hoy = getArgentinaTodayIso();
+  const claves: string[] = [];
+  for (let i = 1; i <= 12; i++) {
+    const k = `${year}-${String(i).padStart(2, '0')}`;
+    if (k <= hoy.slice(0, 7)) claves.push(k);
+  }
+  const [actual, dias, facturacion] = await Promise.all([getCargaLogistica(), getDiasHabiles(year), getFacturacionGerencia(year)]);
+  const cargar = (k: string) => {
+    const { start, endExclusive } = monthBounds(k);
+    return withTtlCache(`logistica:carga:mes:${k}`, k < hoy.slice(0, 7) ? BASE_TTL_MS : TTL_MS, () => loadMoves(start, endExclusive));
+  };
+  const aggs: MoveAgg[] = [];
+  // De a 3 meses para no castigar a Odoo.
+  for (let i = 0; i < claves.length; i += 3) aggs.push(...(await Promise.all(claves.slice(i, i + 3).map(cargar))));
+
+  const meses = claves.map((mes, i) => {
+    const agg = aggs[i]!;
+    const idx = Number(mes.slice(5, 7)) - 1;
+    const { start, endExclusive } = monthBounds(mes);
+    const porDia: CargaDia[] = [];
+    for (let d = start; d < endExclusive && d <= hoy; d = addDaysIso(d, 1)) {
+      porDia.push({ fecha: d, m3: agg.m3PorDia.get(d) ?? 0, pickings: agg.pickingsPorDia.get(d)?.size ?? 0 });
+    }
+    return {
+      mes,
+      m3: porDia.reduce((a, d) => a + d.m3, 0),
+      objetivoM3: (facturacion.objetivo.colchones[idx] ?? 0) * actual.conversion.m3PorColchon + (facturacion.objetivo.sillones[idx] ?? 0) * actual.conversion.m3PorUeSillon,
+      diasHabiles: dias.diasTotal[idx] ?? 0,
+      porDia,
+    };
+  });
+  return { year, meses };
+}
+
 /** Días hábiles del mes anteriores a `hoy` (hoy no cuenta, se suma aparte como fracción de jornada). */
 function diasHabilesEntre(desde: string, hoy: string, esHabil: (iso: string) => boolean): number {
   let n = 0;
