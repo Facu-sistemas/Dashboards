@@ -6,8 +6,9 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
 import PeriodPicker, { idxsForPeriodo } from '@/components/gerencia/PeriodPicker';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
-import type { ClienteDso, MesNumeros, NumerosFinanzas } from '@/lib/odoo/finanzas-numeros';
-import { BotonSync, Grafico, Objetivo, Plegable, Resumen, colorEstado, diasTxt, estadoCumplimiento, etiquetaMes, indiceClick, n0, n1, n2, pct, pesos, pesosM, tasa, td, tdL, th, thL, tooltipProps, useForzarSync } from './objetivos-ui';
+import type { ClienteDso, MesNumeros, NumerosFinanzas, PagoUsd } from '@/lib/odoo/finanzas-numeros';
+import type { EmpresaFinanzas } from '@/lib/odoo/reference';
+import { BotonSync, Explica, Grafico, Objetivo, SelectorEmpresa, plata, Plegable, Resumen, colorEstado, diasTxt, estadoCumplimiento, etiquetaMes, indiceClick, n0, n1, n2, pct, pesos, pesosM, tasa, td, tdL, th, thL, tooltipProps, useForzarSync } from './objetivos-ui';
 
 
 /* ───────────────────────────── Agregado del período ───────────────────────────── */
@@ -92,10 +93,10 @@ function CostoFinanciero({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
       <Resumen
         valor={pct(p.pctCosto)}
         referencia={`real / meta ${pct(meta, 1)}`}
-        detalle={`acumulado ${p.etiqueta} · ${pesosM(p.costo)} de costo sobre ${pesosM(p.ventas)} facturados`}
+        detalle={`acumulado ${p.etiqueta} · ${plata(p.costo)} de costo sobre ${plata(p.ventas)} facturados`}
         cumplimiento={cumplimiento}
         hint={
-          'Σ saldo (debe − haber) de las cuentas 4.2.0.50.001, .002, .003, .004, .007, .008 (Banco), .011 Descuentos concedidos (Clientes) y .009 Diferencia de cambio (Proveedores), de las dos empresas, sin el asiento de cierre de ejercicio\n÷ facturación del período (sin IVA, neta de notas de crédito: la de Gerencia General > Facturación ($)) × 100.'
+          'Σ saldo (debe − haber) de las cuentas 4.2.0.50.001, .002, .003, .004, .007, .008 (Banco), .011 Descuentos concedidos (Clientes) y .009 Diferencia de cambio (Proveedores), menos 4.1.0.20.006 Intereses a clientes (resta en Clientes), de la empresa elegida, sin el asiento de cierre de ejercicio\n÷ facturación del período (sin IVA, neta de notas de crédito: la de Gerencia General > Facturación ($)) × 100.'
         }
         hintCumplimiento={`Meta ÷ real × 100 (${pct(meta, 1)} ÷ ${pct(p.pctCosto)}). Más de 100% = por debajo de la meta.`}
       />
@@ -116,12 +117,12 @@ function CostoFinanciero({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
-              <th className={th} title="Cuentas 4.2.0.50.001/.002/.003/.004/.007/.008: intereses por préstamos y por descuento, intereses y recargo impositivo, débitos y comisiones bancarias e impuesto a los débitos y créditos.">Banco</th>
-              <th className={th} title="Cuenta 4.2.0.50.011 Descuentos concedidos.">Clientes</th>
-              <th className={th} title="Cuenta 4.2.0.50.009 Diferencia de cambio. Depende del mercado: no se juzga como buena o mala gestión.">Proveedores</th>
-              <th className={th}>Total</th>
-              <th className={th} title="Facturación del mes sin IVA, neta de notas de crédito (Gerencia General > Facturación ($)).">Facturación</th>
-              <th className={th}>% de la facturación</th>
+              <th className={th}><Explica text="Cuentas 4.2.0.50.001/.002/.003/.004/.007/.008: intereses por préstamos y por descuento, intereses y recargo impositivo, débitos y comisiones bancarias e impuesto a los débitos y créditos.">Banco</Explica></th>
+              <th className={th}><Explica text="Cuenta 4.2.0.50.011 Descuentos concedidos menos 4.1.0.20.006 Intereses a clientes.">Clientes</Explica></th>
+              <th className={th}><Explica text="Cuenta 4.2.0.50.009 Diferencia de cambio. Depende del mercado: no se juzga como buena o mala gestión.">Proveedores</Explica></th>
+              <th className={th}><Explica text="Banco + Clientes + Proveedores.">Total</Explica></th>
+              <th className={th}><Explica text="Facturación del mes sin IVA, neta de notas de crédito (Gerencia General > Facturación ($)).">Facturación</Explica></th>
+              <th className={th}><Explica text="Total ÷ facturación del mes × 100.">% de la facturación</Explica></th>
             </tr>
           </thead>
           <tbody>
@@ -183,7 +184,7 @@ function TasaVentaValores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
       <Resumen
         valor={tasa(p.vvTasa)}
         referencia={`real / BADLAR ${tasa(p.badlar)}`}
-        detalle={`tasa efectiva vs BADLAR · ${p.etiqueta} · ${pesosM(p.vvVolumen)} vendidos`}
+        detalle={`tasa efectiva vs BADLAR · ${p.etiqueta} · ${plata(p.vvVolumen)} vendidos`}
         cumplimiento={cumplimiento}
         hint={
           'Tasa efectiva = costo × 365 ÷ Σ (monto de cada cheque vendido × días entre la fecha de venta y la fecha de pago del cheque).\nCosto = Debe de la cuenta 4.2.0.50.002 Intereses por descuento (sin restar el Haber).\nCheques: Tesorería > Cheques de terceros en estado Vendido, por mes de la fecha de venta. Ponderada por monto y plazo, como en el proyecto de Anto.'
@@ -214,13 +215,13 @@ function TasaVentaValores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
-              <th className={th} title="Cheques de terceros en estado Vendido con fecha de venta en el mes.">Cheques</th>
-              <th className={th} title="Σ monto de los cheques vendidos en el mes.">Volumen</th>
-              <th className={th} title="Promedio de los días entre la fecha de venta y la fecha de pago, ponderado por monto.">Plazo prom.</th>
-              <th className={th} title="Debe de la cuenta 4.2.0.50.002 Intereses por descuento del mes.">Costo</th>
-              <th className={th}>Tasa efectiva</th>
-              <th className={th} title="Promedio del mes de la BADLAR bancos privados (BCRA).">BADLAR</th>
-              <th className={th} title="BADLAR − tasa efectiva. Positiva: la BADLAR era más cara que descontar; negativa: el descuento salió más caro.">Diferencia</th>
+              <th className={th}><Explica text="Cheques de terceros en estado Vendido con fecha de venta en el mes.">Cheques</Explica></th>
+              <th className={th}><Explica text="Σ monto de los cheques vendidos en el mes.">Volumen</Explica></th>
+              <th className={th}><Explica text="Promedio de los días entre la fecha de venta y la fecha de pago, ponderado por monto.">Plazo prom.</Explica></th>
+              <th className={th}><Explica text="Debe de la cuenta 4.2.0.50.002 Intereses por descuento del mes.">Costo</Explica></th>
+              <th className={th}><Explica text="Costo × 365 ÷ Σ (monto de cada cheque × días entre la venta y la fecha de pago).">Tasa efectiva</Explica></th>
+              <th className={th}><Explica text="Promedio del mes de la BADLAR bancos privados (BCRA).">BADLAR</Explica></th>
+              <th className={th}><Explica text="BADLAR − tasa efectiva. Positiva: la BADLAR era más cara que descontar; negativa: el descuento salió más caro.">Diferencia</Explica></th>
             </tr>
           </thead>
           <tbody>
@@ -319,12 +320,12 @@ function CostoClientes({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
-              <th className={th} title="Σ monto imputado a facturas en los recibos del mes.">Cobrado</th>
-              <th className={th} title="Días entre la factura y el recibo, ponderado por monto imputado.">DSO comercial</th>
-              <th className={th} title="Días entre la factura y la disponibilidad de la plata (fecha de pago de los cheques), ponderado por monto imputado.">DSO efectivo</th>
-              <th className={th} title="DSO efectivo − DSO comercial: lo que se espera por los cheques diferidos.">Espera cheques</th>
-              <th className={th}>Tasa VV</th>
-              <th className={th}>Costo</th>
+              <th className={th}><Explica text="Σ monto imputado a facturas en los recibos del mes.">Cobrado</Explica></th>
+              <th className={th}><Explica text="Días entre la factura y el recibo, ponderado por monto imputado.">DSO comercial</Explica></th>
+              <th className={th}><Explica text="Días entre la factura y la disponibilidad de la plata (fecha de pago de los cheques), ponderado por monto imputado.">DSO efectivo</Explica></th>
+              <th className={th}><Explica text="DSO efectivo − DSO comercial: lo que se espera por los cheques diferidos.">Espera cheques</Explica></th>
+              <th className={th}><Explica text="Tasa efectiva de venta de valores del mes (objetivo 1.1).">Tasa VV</Explica></th>
+              <th className={th}><Explica text="Tasa VV ÷ 365 × DSO efectivo.">Costo</Explica></th>
             </tr>
           </thead>
           <tbody>
@@ -361,10 +362,10 @@ function CostoClientes({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
                   <tr>
                     <th className={thL}>Cliente</th>
                     <th className={th}>Cobrado</th>
-                    <th className={th} title="Plazo pactado con el cliente: lo que dice el nombre del término de pago de cada factura ('30, 60 y 90 días' = 60), ponderado por monto. Se lee del nombre porque la definición contable de los términos en Odoo no es confiable.">Plazo acordado</th>
-                    <th className={th}>DSO comercial</th>
-                    <th className={th}>DSO efectivo</th>
-                    <th className={th} title="DSO efectivo − plazo acordado, calculado sobre las mismas facturas (las que tienen término de pago legible): días de más que tarda la plata respecto de lo pactado.">Mora real</th>
+                    <th className={th}><Explica text="Plazo pactado con el cliente: lo que dice el nombre del término de pago de cada factura ('30, 60 y 90 días' = 60), ponderado por monto. Se lee del nombre porque la definición contable de los términos en Odoo no es confiable.">Plazo acordado</Explica></th>
+                    <th className={th}><Explica text="Días entre la factura y el recibo.">DSO comercial</Explica></th>
+                    <th className={th}><Explica text="Días entre la factura y la disponibilidad de la plata (fecha de pago de los cheques).">DSO efectivo</Explica></th>
+                    <th className={th}><Explica text="DSO efectivo − plazo acordado, calculado sobre las mismas facturas (las que tienen término de pago legible): días de más que tarda la plata respecto de lo pactado.">Mora real</Explica></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -398,12 +399,87 @@ function CostoClientes({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
   );
 }
 
+const sumar = (pagos: PagoUsd[], f: (p: PagoUsd) => number) => pagos.reduce((a, p) => a + f(p), 0);
+const fechaCorta = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+function Card({ titulo, monto, tip }: { titulo: string; monto: number; tip: string }) {
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5">
+      <p className="text-xs uppercase tracking-wide text-slate-500">
+        <Explica text={tip}>{titulo}</Explica>
+      </p>
+      <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-100">{pesos(monto)}</p>
+      <p className="mt-1 text-sm tabular-nums text-slate-400">≈ {pesosM(monto)}</p>
+    </div>
+  );
+}
+
+/** Pago por pago: lo que se perdió (o ahorró) por no pagar la factura de contado. */
+function DetalleContado({ pagos }: { pagos: PagoUsd[] }) {
+  const [abierto, setAbierto] = useState(false);
+  const color = (v: number | null) => (v === null || v === 0 ? undefined : colorEstado(v > 0 ? 'rojo' : 'verde'));
+  return (
+    <Plegable titulo={`¿Convenía pagar de contado? · ${pagos.length} pagos de facturas en dólares`} abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
+      {pagos.length === 0 ? (
+        <p className="px-3 pt-3 text-sm text-slate-400">No hay facturas de proveedor en dólares pagadas en el período para esta empresa.</p>
+      ) : (
+        <div className="max-h-[32rem] overflow-y-auto">
+          <table className="w-full text-sm text-slate-300">
+            <thead className="sticky top-0 bg-slate-900 text-slate-400">
+              <tr>
+                <th className={thL}>Proveedor</th>
+                <th className={thL}><Explica text="Fecha de la factura → fecha del pago.">Fechas</Explica></th>
+                <th className={th}><Explica text="Días entre la factura y el pago.">Días</Explica></th>
+                <th className={th}><Explica text="Dólares de la factura cubiertos por este pago.">US$</Explica></th>
+                <th className={th}><Explica text="US$ × dólar de la factura: lo que salía pagando ese mismo día.">De contado</Explica></th>
+                <th className={th}><Explica text="US$ × dólar de Odoo del día del pago.">A plazo</Explica></th>
+                <th className={th}><Explica text="Contado × tasa de venta de valores del mes de la factura × días ÷ 365: lo que costaba conseguir la plata antes.">Costo de adelantar</Explica></th>
+                <th className={th}><Explica text="A plazo − de contado − costo de adelantar. En rojo: se perdió por no pagar de contado; en verde: convino el plazo.">Perdido / ahorrado</Explica></th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagos.map((x, i) => (
+                <tr key={`${x.factura}-${i}`} className="border-t border-slate-800">
+                  <td className={`${tdL} max-w-[16rem] truncate`} title={`${x.proveedor} · ${x.factura}`}>{x.proveedor}</td>
+                  <td className={tdL}>{fechaCorta(x.fechaFactura)} → {fechaCorta(x.fechaPago)}</td>
+                  <td className={td}>{n0.format(x.dias)}</td>
+                  <td className={td}>{n0.format(x.usd)}</td>
+                  <td className={td}>{pesos(x.contado)}</td>
+                  <td className={td}>{pesos(x.aPlazo)}</td>
+                  <td className={td}>{x.costoAdelantar === null ? '—' : pesos(x.costoAdelantar)}</td>
+                  <td className={`${td} font-semibold`} style={{ color: color(x.perdida) }}>
+                    {x.perdida === null ? '—' : x.perdida > 0 ? `perdió ${pesos(x.perdida)}` : `ahorró ${pesos(-x.perdida)}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="border-t-2 border-slate-700 font-semibold text-slate-200">
+              <tr>
+                <td className={tdL} colSpan={4}>Total (positivo = se perdió)</td>
+                <td className={td}>{pesos(sumar(pagos, (x) => x.contado))}</td>
+                <td className={td}>{pesos(sumar(pagos, (x) => x.aPlazo))}</td>
+                <td className={td}>{pesos(sumar(pagos, (x) => x.costoAdelantar ?? 0))}</td>
+                <td className={td} style={{ color: color(sumar(pagos, (x) => x.perdida ?? 0)) }}>{pesos(sumar(pagos, (x) => x.perdida ?? 0))}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <p className="px-3 pt-3 text-xs text-slate-500">Solo facturas en dólares: en pesos no hay en Odoo un precio de contado contra el cual comparar.</p>
+    </Plegable>
+  );
+}
+
 /* ───────────────────────────── 1.3 Reducción del costo financiero (proveedores) ───────────────────────────── */
 
 function Proveedores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
   const t = useChartTheme();
   const [abierto, setAbierto] = useState(false);
   const anio = d.meses.filter((m) => !m.futuro).reduce((a, m) => a + m.difCambio, 0);
+  const delPeriodo = new Set(p.meses.map((m) => m.mes));
+  const pagos = d.pagosUsd.filter((x) => delPeriodo.has(x.fechaFactura.slice(0, 7)));
+  const perdido = sumar(pagos, (x) => Math.max(0, x.perdida ?? 0));
+  const ahorrado = sumar(pagos, (x) => Math.max(0, -(x.perdida ?? 0)));
   const datos = d.meses.map((m) => ({
     nombre: etiquetaMes(m.mes),
     dolar: m.dolar.tna60 === null ? null : Math.round(m.dolar.tna60 * 1000) / 10,
@@ -413,22 +489,13 @@ function Proveedores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
 
   return (
     <Objetivo numero="Objetivo 1.3" titulo="Reducción del costo financiero · proveedores" subtitulo="¿Convenía pagarle al proveedor en dólares a plazo, o pagarle antes descontando cheques? TNA implícita del dólar a 60 días contra la tasa de venta de valores.">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5" title="Saldo de la cuenta 4.2.0.50.009 Diferencia de cambio en el período elegido (dos empresas, sin el asiento de cierre).">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Diferencia de cambio · {p.etiqueta.toLowerCase()}</p>
-          <p className="mt-1 text-4xl font-semibold tabular-nums text-slate-100">{pesosM(p.difCambio)}</p>
-        </div>
-        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5" title={`Saldo de la cuenta 4.2.0.50.009 Diferencia de cambio de enero a hoy de ${d.year}.`}>
-          <p className="text-xs uppercase tracking-wide text-slate-500">Acumulado {d.year}</p>
-          <p className="mt-1 text-4xl font-semibold tabular-nums text-slate-100">{pesosM(anio)}</p>
-        </div>
-        <div className="cursor-help rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5" title="Meses del período en que la TNA del dólar a 60 días quedó por debajo de la tasa de venta de valores (convenía pagar a plazo).">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Meses en que convenía pagar a plazo</p>
-          <p className="mt-1 text-4xl font-semibold tabular-nums text-slate-100">
-            {p.meses.filter((m) => lectura(m) === 'plazo').length} <span className="text-sm text-slate-400">de {p.meses.filter((m) => lectura(m) !== null).length}</span>
-          </p>
-        </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Card titulo={`Perdido por no pagar de contado · ${p.etiqueta.toLowerCase()}`} monto={perdido} tip="Pagos de facturas en dólares del período en los que pagar a plazo salió más caro que pagar de contado. Pérdida = pesos al dólar del día del pago − pesos al dólar de la factura − lo que costaba adelantar la plata (contado × tasa de venta de valores × días ÷ 365). El detalle está abajo, factura por factura." />
+        <Card titulo={`Ahorrado por pagar a plazo · ${p.etiqueta.toLowerCase()}`} monto={ahorrado} tip="Pagos de facturas en dólares del período en los que el dólar subió menos que lo que costaba adelantar la plata: convino pagar a plazo." />
+        <Card titulo={`Diferencia de cambio · ${p.etiqueta.toLowerCase()}`} monto={p.difCambio} tip="Saldo de la cuenta 4.2.0.50.009 Diferencia de cambio en el período elegido (empresa elegida, sin el asiento de cierre)." />
+        <Card titulo={`Diferencia de cambio · acumulado ${d.year}`} monto={anio} tip={`Saldo de la cuenta 4.2.0.50.009 Diferencia de cambio de enero a hoy de ${d.year}.`} />
       </div>
+      <DetalleContado pagos={pagos} />
       <Grafico titulo="Dólar a 60 días vs venta de valores" ayuda="TNA implícita de la suba del dólar en los 60 días anteriores al cierre de cada mes, contra la tasa efectiva de venta de valores del mismo mes. Si el dólar sube menos que lo que cuesta descontar, conviene pagar a plazo.">
         <LineChart data={datos} margin={{ top: 12, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
@@ -446,12 +513,12 @@ function Proveedores({ d, p }: { d: NumerosFinanzas; p: Periodo }) {
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
-              <th className={th} title="Saldo de la cuenta 4.2.0.50.009 del mes.">Dif. de cambio</th>
-              <th className={th} title="Cotización del dólar en Odoo (Contabilidad > Monedas, USD) al cierre del mes, o hoy si el mes está en curso.">Dólar cierre</th>
-              <th className={th} title="Cotización del dólar 60 días antes.">Dólar 60 d antes</th>
-              <th className={th} title="(dólar cierre − dólar 60 d antes) ÷ dólar 60 d antes × 365 ÷ 60.">Dólar TNA 60 d</th>
-              <th className={th}>Venta de valores</th>
-              <th className={thL}>Lectura</th>
+              <th className={th}><Explica text="Saldo de la cuenta 4.2.0.50.009 del mes.">Dif. de cambio</Explica></th>
+              <th className={th}><Explica text="Cotización del dólar en Odoo (Contabilidad > Monedas, USD) al cierre del mes, o hoy si el mes está en curso.">Dólar cierre</Explica></th>
+              <th className={th}><Explica text="Cotización del dólar 60 días antes.">Dólar 60 d antes</Explica></th>
+              <th className={th}><Explica text="(dólar cierre − dólar 60 d antes) ÷ dólar 60 d antes × 365 ÷ 60.">Dólar TNA 60 d</Explica></th>
+              <th className={th}><Explica text="Tasa efectiva de venta de valores del mes (objetivo 1.1).">Venta de valores</Explica></th>
+              <th className={thL}><Explica text="Compara la TNA del dólar a 60 días contra la tasa de venta de valores del mes.">Lectura</Explica></th>
             </tr>
           </thead>
           <tbody>
@@ -490,18 +557,21 @@ function Inner() {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const [per, setPer] = useState('ACU');
+  const [empresa, setEmpresa] = useState<EmpresaFinanzas>('ambas');
   usePeriodoGerenciaDeUrl(setYear, setPer);
   const nMeses = year === thisYear ? new Date().getMonth() + 1 : year < thisYear ? 12 : 0;
   // "Acumulado" corta en el último mes cerrado (como en el proyecto de Anto): el mes en curso todavía no tiene todos
   // los gastos bancarios, ventas de cheques ni recibos. Se sigue pudiendo mirar eligiéndolo como mes.
   const idxs = per === 'ACU' && year === thisYear && nMeses > 1 ? idxsForPeriodo(per, nMeses - 1) : idxsForPeriodo(per, nMeses);
-  const q = useApiQuery<NumerosFinanzas>(['finanzas-numeros', year], `/api/finanzas-numeros?year=${year}`);
+  const url = `/api/finanzas-numeros?year=${year}&empresa=${empresa}`;
+  const q = useApiQuery<NumerosFinanzas>(['finanzas-numeros', year, empresa], url);
   const d = q.data;
-  const { sincronizando, errorSync, forzarSync } = useForzarSync<NumerosFinanzas>(['finanzas-numeros', year], `/api/finanzas-numeros?year=${year}&refresh=1`);
+  const { sincronizando, errorSync, forzarSync } = useForzarSync<NumerosFinanzas>(['finanzas-numeros', year, empresa], `${url}&refresh=1`);
   const p = d ? agregar(idxs.map((i) => d.meses[i]!).filter(Boolean), year) : null;
 
   return (
     <div className="flex flex-col gap-6">
+      <SelectorEmpresa empresa={empresa} onChange={setEmpresa} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
         <div className="flex flex-col items-end gap-2">

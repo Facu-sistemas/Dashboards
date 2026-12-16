@@ -720,7 +720,7 @@ export const INDICADORES: Indicador[] = [
     formula: "Costo financiero del mes (cuentas financieras: banco, clientes y proveedores) ÷ ventas del mes × 100. Objetivo fijo 3,5%",
     frecuencia: 'Mensual',
     responsable: "Responsable de Finanzas",
-    fuenteDato: "Finanzas > Números (asientos contables de Odoo)",
+    fuenteDato: "Finanzas > Costos financieros (asientos contables de Odoo)",
     destino: "/finanzas/numeros",
     resolver: "costoFinanciero",
   },

@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { ResponsiveContainer } from 'recharts';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ChartTheme } from '@/components/shared/useChartTheme';
+import Tip from '@/components/shared/Tip';
+import type { EmpresaFinanzas } from '@/lib/odoo/reference';
 
 /** Piezas comunes de las pestañas de objetivos de Finanzas (Números, Liquidez y cumplimiento). */
 
@@ -11,6 +13,42 @@ export const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1, min
 export const n2 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 export const pesos = (v: number) => `$${n0.format(v)}`;
 export const pesosM = (v: number) => `$${n1.format(v / 1_000_000)} M`;
+/** Número completo con la versión reducida al lado, para los textos de las cards. */
+export const plata = (v: number) => `${pesos(v)} (${pesosM(v)})`;
+
+/** Subrayado punteado sobre todo lo que se puede explicar de dónde sale (mismo patrón que Calidad y Compras). */
+export function Explica({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <Tip text={text} className="cursor-help border-b border-dotted border-slate-500">
+      {children}
+    </Tip>
+  );
+}
+
+const EMPRESAS: { id: EmpresaFinanzas; nombre: string }[] = [
+  { id: 'ambas', nombre: 'Ambas empresas' },
+  { id: 'frontera', nombre: 'Frontera Living' },
+  { id: 'presupuesto', nombre: 'Presupuesto' },
+];
+
+export function SelectorEmpresa({ empresa, onChange }: { empresa: EmpresaFinanzas; onChange: (e: EmpresaFinanzas) => void }) {
+  return (
+    <div className="flex w-fit gap-1 rounded-lg border border-slate-800 bg-slate-900 p-1" role="group" aria-label="Empresa">
+      {EMPRESAS.map((e) => (
+        <button
+          key={e.id}
+          type="button"
+          aria-pressed={empresa === e.id}
+          onClick={() => onChange(e.id)}
+          className={`rounded px-3 py-1.5 text-sm transition-colors ${empresa === e.id ? 'bg-brand-600 font-semibold text-white' : 'text-slate-300 hover:bg-slate-800'}`}
+        >
+          {e.nombre}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Porcentaje que ya viene en % (3,18). */
 export const pct = (v: number | null, d = 2) => (v === null ? '—' : `${v.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d })}%`);
 /** Tasa que viene como fracción (0,258 → 25,8%). */
@@ -48,6 +86,7 @@ export function Objetivo({ numero, titulo, subtitulo, children }: { numero: stri
  */
 export function Resumen({
   valor,
+  valorCorto,
   referencia,
   detalle,
   cumplimiento,
@@ -56,6 +95,8 @@ export function Resumen({
   lateral,
 }: {
   valor: string;
+  /** Versión reducida de un valor en pesos ("$812,3 M"), debajo del número completo. */
+  valorCorto?: string;
   referencia: string;
   detalle: string;
   cumplimiento?: number | null;
@@ -65,23 +106,29 @@ export function Resumen({
 }) {
   return (
     <div className="flex items-center justify-between gap-6 rounded-lg border border-slate-800 bg-slate-950/60 px-6 py-5">
-      <div title={hint} className="cursor-help">
+      <div>
         <p className="text-slate-100">
-          <span className="text-5xl font-semibold tabular-nums">{valor}</span> <span className="text-lg text-slate-400">{referencia}</span>
+          <Explica text={hint}>
+            <span className="text-5xl font-semibold tabular-nums">{valor}</span>
+          </Explica>{' '}
+          <span className="text-lg text-slate-400">{referencia}</span>
         </p>
+        {valorCorto && <p className="mt-1 text-lg tabular-nums text-slate-300">≈ {valorCorto}</p>}
         <p className="mt-1 text-sm text-slate-500">{detalle}</p>
       </div>
       {cumplimiento !== undefined ? (
-        <div title={hintCumplimiento} className="cursor-help text-right">
+        <div className="text-right">
           <p className="text-5xl font-semibold tabular-nums" style={{ color: colorEstado(estadoCumplimiento(cumplimiento)) }}>
             {cumplimiento === null ? '—' : `${n0.format(cumplimiento)}%`}
           </p>
-          <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">cumplimiento</p>
+          <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">{hintCumplimiento ? <Explica text={hintCumplimiento}>cumplimiento</Explica> : 'cumplimiento'}</p>
         </div>
       ) : lateral ? (
-        <div title={lateral.hint} className="cursor-help text-right">
+        <div className="text-right">
           <p className="text-4xl font-semibold tabular-nums text-slate-300">{lateral.valor}</p>
-          <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">{lateral.etiqueta}</p>
+          <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">
+            <Explica text={lateral.hint}>{lateral.etiqueta}</Explica>
+          </p>
         </div>
       ) : null}
     </div>

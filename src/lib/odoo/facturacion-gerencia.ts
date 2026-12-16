@@ -416,7 +416,7 @@ async function agregarLineasDelAnio(start: string, endExclusive: string, ignored
 }
 
 /** Facturación total ($, sin IVA, neta de notas de crédito reales) por mes de un año — mismo criterio que `real.totalPesos` de Gerencia. */
-export async function getFacturacionTotalPesosMensual(year: number): Promise<number[]> {
+export async function getFacturacionTotalPesosMensual(year: number, companyIds?: number[]): Promise<number[]> {
   const start = `${year}-01-01`;
   const companies = await getClientesActivosCompanies();
   const ignoredMoveIds = new Set(
@@ -425,7 +425,7 @@ export async function getFacturacionTotalPesosMensual(year: number): Promise<num
       start
     )
   );
-  const byMonth = await monthlyByCategory([], start, `${year + 1}-01-01`, ignoredMoveIds, (l) => l.price_subtotal);
+  const byMonth = await monthlyByCategory(companyIds ? [['company_id', 'in', companyIds]] : [], start, `${year + 1}-01-01`, ignoredMoveIds, (l) => l.price_subtotal);
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   return toMonthlyArray(byMonth, months);
 }

@@ -43,6 +43,18 @@ export async function getFronteraCompany(): Promise<CompanyReference> {
   });
 }
 
+/** Empresas que se pueden mirar en Finanzas. Las de JAFRANGALU quedan afuera a pedido. */
+export type EmpresaFinanzas = 'ambas' | 'frontera' | 'presupuesto';
+
+export async function getEmpresasFinanzasIds(empresa: EmpresaFinanzas): Promise<number[]> {
+  const rows = await withTtlCache('ref:company:finanzas', REFERENCE_TTL_MS, () =>
+    searchRead<{ id: number; name: string }>({ model: 'res.company', domain: [['name', 'in', [FRONTERA_COMPANY_NAME, 'Presupuesto']]], fields: ['name'] }),
+  );
+  const ids = rows.filter((r) => empresa === 'ambas' || (empresa === 'frontera') === (r.name === FRONTERA_COMPANY_NAME)).map((r) => r.id);
+  if (ids.length === 0) throw new OdooError(`No se encontró la empresa "${empresa}" en Odoo`);
+  return ids;
+}
+
 /**
  * The analytic account purchase-category budgets are expected to live
  * under, once Accounting loads them: plan "COMPRAS", account "COMPRAS",

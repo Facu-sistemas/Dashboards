@@ -486,7 +486,7 @@ async function calcular(year: number): Promise<LiquidezFinanzas> {
     saldosCorrientes(year, companyId, cuentas),
     fondoOcioso(year, hoy, companyId, cuentas),
     presupuestoMp(),
-    getNumerosFinanzas(year),
+    getNumerosFinanzas(year, 'frontera'),
   ]);
 
   const pagadoUrgentePorMes = new Map<string, number>();

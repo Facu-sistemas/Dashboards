@@ -24,6 +24,8 @@ import {
   pct,
   pesos,
   pesosM,
+  plata,
+  Explica,
   td,
   tdL,
   th,
@@ -155,7 +157,7 @@ function PrecisionCashFlow({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
       <Resumen
         valor={pct(p.precision, 1)}
         referencia="de precisión"
-        detalle={`acumulado ${p.etiqueta} · desvío ${pesosM(p.desvio)} sobre ${pesosM(p.previsto)} previstos`}
+        detalle={`acumulado ${p.etiqueta} · desvío ${plata(p.desvio)} sobre ${plata(p.previsto)} previstos`}
         hint={
           'Cobros previstos: cada factura de cliente de Frontera Living S.A repartida en las cuotas de su término de pago pactado: "30, 60 y 90 días" = un tercio a los 30, un tercio a los 60 y un tercio a los 90 días de la fecha de la factura (el plazo se lee del nombre del término, ver 2.6). Las notas de crédito y las facturas sin plazo legible van a su vencimiento de Odoo.\nCobros reales: plata disponible en el mes: cada cheque en su fecha de cobro y el resto del recibo (transferencia, efectivo) en la fecha del recibo. Los recibos con cheques a 60 o 90 días no cuentan hasta que el cheque se cobra.\nPagos previstos: cuotas de las facturas de proveedor por su vencimiento. Pagos reales: órdenes de pago confirmadas en el mes.\nPrecisión = 100 − (|cobros reales − cobros previstos| + |pagos reales − pagos previstos|) ÷ (cobros previstos + pagos previstos) × 100.'
         }
@@ -182,11 +184,11 @@ function PrecisionCashFlow({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
-              <th className={th} title="Facturas de clientes (menos notas de crédito) repartidas en las cuotas de su plazo pactado: lo que se espera cobrar en el mes.">Cobros previstos</th>
-              <th className={th} title="Plata disponible en el mes: cheques cobrados en el mes y parte del recibo que no es cheque (incluye cobros de facturas de meses anteriores y anticipos).">Cobrado (disponible)</th>
-              <th className={th} title="Solo referencia: recibos emitidos en el mes. Los cheques a plazo de esos recibos se cobran en meses posteriores.">Recibos emitidos</th>
-              <th className={th} title="Cuotas de facturas de proveedor (menos notas de crédito) que vencen en el mes.">Pagos previstos</th>
-              <th className={th} title="Órdenes de pago a proveedores confirmadas en el mes.">Pagado</th>
+              <th className={th}><Explica text="Facturas de clientes (menos notas de crédito) repartidas en las cuotas de su plazo pactado: lo que se espera cobrar en el mes.">Cobros previstos</Explica></th>
+              <th className={th}><Explica text="Plata disponible en el mes: cheques cobrados en el mes y parte del recibo que no es cheque (incluye cobros de facturas de meses anteriores y anticipos).">Cobrado (disponible)</Explica></th>
+              <th className={th}><Explica text="Solo referencia: recibos emitidos en el mes. Los cheques a plazo de esos recibos se cobran en meses posteriores.">Recibos emitidos</Explica></th>
+              <th className={th}><Explica text="Cuotas de facturas de proveedor (menos notas de crédito) que vencen en el mes.">Pagos previstos</Explica></th>
+              <th className={th}><Explica text="Órdenes de pago a proveedores confirmadas en el mes.">Pagado</Explica></th>
               <th className={th}>Precisión</th>
             </tr>
           </thead>
@@ -224,13 +226,14 @@ function FinanciacionNoPlanificada({ d, p }: { d: LiquidezFinanzas; p: Periodo }
   return (
     <Objetivo numero="Objetivo 2.2" titulo="Financiación no planificada" subtitulo="Cuánto se pagó de las compras no planificadas (órdenes de compra marcadas como urgentes). Una cosa es comprar y otra es pagar.">
       <Resumen
-        valor={pesosM(p.pagadoUrgente)}
+        valor={pesos(p.pagadoUrgente)}
+        valorCorto={pesosM(p.pagadoUrgente)}
         referencia={`pagados · ${pct(p.pagosProveedores > 0 ? (p.pagadoUrgente / p.pagosProveedores) * 100 : null, 2)} de lo pagado a proveedores`}
-        detalle={`acumulado ${p.etiqueta} · ${pesosM(p.pagosProveedores)} pagados a proveedores en total`}
+        detalle={`acumulado ${p.etiqueta} · ${plata(p.pagosProveedores)} pagados a proveedores en total`}
         hint={
           'Órdenes de compra confirmadas con "Urgencia" = Sí (campo de Studio x_studio_urgencia, el mismo de la card Compras urgentes del Tablero central).\nPagado: lo conciliado de sus facturas de proveedor, por fecha de la conciliación con la orden de pago.\n% = pagado de urgentes ÷ total de órdenes de pago a proveedores del período.'
         }
-        lateral={{ valor: pesosM(p.compradoUrgente), etiqueta: 'comprado urgente', hint: 'Total de las órdenes de compra urgentes del período, por fecha de la orden, en pesos (las de dólares, al tipo de cambio de la orden).' }}
+        lateral={{ valor: pesos(p.compradoUrgente), etiqueta: 'comprado urgente', hint: 'Total de las órdenes de compra urgentes del período, por fecha de la orden, en pesos (las de dólares, al tipo de cambio de la orden).' }}
       />
       {primera && primera > `${d.year}-01-31` && (
         <p className="text-sm text-status-yellow">La marca de urgencia en las órdenes de compra se usa desde el {primera.split('-').reverse().join('/')}: los meses anteriores dan 0 porque no hay órdenes marcadas, no porque no haya habido compras urgentes.</p>
@@ -253,10 +256,10 @@ function FinanciacionNoPlanificada({ d, p }: { d: LiquidezFinanzas; p: Periodo }
               <th className={thL}>Orden</th>
               <th className={thL}>Fecha</th>
               <th className={thL}>Proveedor</th>
-              <th className={thL} title="Motivo que cargó el comprador en la orden (x_studio_motivo).">Motivo</th>
+              <th className={thL}><Explica text="Motivo que cargó el comprador en la orden (x_studio_motivo).">Motivo</Explica></th>
               <th className={th}>Comprado</th>
               <th className={th}>Pagado</th>
-              <th className={thL} title="Fecha de cada pago conciliado con las facturas de la orden.">Pagos</th>
+              <th className={thL}><Explica text="Fecha de cada pago conciliado con las facturas de la orden.">Pagos</Explica></th>
             </tr>
           </thead>
           <tbody>
@@ -290,7 +293,7 @@ function CoberturaLiquidez({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
       <Resumen
         valor={c?.coeficiente == null ? '—' : n2.format(c.coeficiente)}
         referencia={c ? `al cierre de ${etiquetaMes(c.mes)}${c.enCurso ? ' (hasta hoy)' : ''}` : ''}
-        detalle={c ? `activo corriente ${pesosM(c.activoCorriente)} ÷ pasivo corriente ${pesosM(c.pasivoCorriente)}` : 'sin datos'}
+        detalle={c ? `activo corriente ${plata(c.activoCorriente)} ÷ pasivo corriente ${plata(c.pasivoCorriente)}` : 'sin datos'}
         hint={
           'Saldo acumulado al último día del mes, de Frontera Living S.A, según el tipo de cuenta en Odoo.\nActivo corriente: Caja y bancos + Créditos por ventas + Otros activos corrientes (incluye bienes de cambio) + Pagos anticipados.\nPasivo corriente: Deudas comerciales + Otros pasivos corrientes + Tarjetas.\nCoeficiente = activo corriente ÷ pasivo corriente. En un período de varios meses se muestra el cierre del último.'
         }
@@ -351,7 +354,8 @@ function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
   return (
     <Objetivo numero="Objetivo 2.4" titulo="Fondo ocioso promedio" subtitulo="Saldo promedio de cada día del mes en el libro mayor de la cuenta comitente (SyC Inversiones), donde se coloca la plata excedente. Sin objetivo: es el cálculo.">
       <Resumen
-        valor={p.fondoOcioso === null ? '—' : pesosM(p.fondoOcioso)}
+        valor={p.fondoOcioso === null ? '—' : pesos(p.fondoOcioso)}
+        valorCorto={p.fondoOcioso === null ? undefined : pesosM(p.fondoOcioso)}
         referencia="saldo diario promedio"
         detalle={`${p.etiqueta}${p.incluyeEnCurso ? ' (el mes en curso, hasta hoy)' : ''}`}
         hint={`Libro mayor de las cuentas ${d.cuentasFondo.map((c) => `${c.codigo} ${c.nombre}`).join(', ')} de Frontera Living S.A.\nSe reconstruye el saldo al cierre de cada día (saldo inicial + movimientos confirmados) y se promedia sobre los días del período, incluidos fines de semana y feriados.\nNo se usan las cuentas de bancos: en Odoo terminan cada mes casi en cero y la cuenta Cash acumula pagos en efectivo sin contrapartida, así que no reflejan la plata parada.`}
@@ -370,7 +374,7 @@ function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes</th>
-              <th className={th} title="Días que entran en el promedio (todos los del mes; el mes en curso, hasta hoy).">Días</th>
+              <th className={th}><Explica text="Días que entran en el promedio (todos los del mes; el mes en curso, hasta hoy).">Días</Explica></th>
               <th className={th}>Promedio</th>
             </tr>
           </thead>
@@ -411,8 +415,9 @@ function PresupuestoCompra({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
   return (
     <Objetivo numero="Objetivo 2.5" titulo="Cumplimiento del presupuesto de compra" subtitulo="Solo materia prima. Presupuestado ÷ real × 100, de los meses que mide Compras > Presupuesto y cumplimiento MP.">
       <Resumen
-        valor={p.mp.length ? pesosM(p.mpReal) : '—'}
-        referencia={p.mp.length ? `comprado / ${pesosM(p.mpPresupuestado)} presupuestado` : 'sin meses medidos en el período'}
+        valor={p.mp.length ? pesos(p.mpReal) : '—'}
+        valorCorto={p.mp.length ? pesosM(p.mpReal) : undefined}
+        referencia={p.mp.length ? `comprado / ${plata(p.mpPresupuestado)} presupuestado` : 'sin meses medidos en el período'}
         detalle={p.mp.length ? `meses medidos: ${p.mp.map((m) => etiquetaMes(m.mes)).join(', ')}` : 'el presupuesto de MP se mide desde julio 2026'}
         cumplimiento={cumplimiento}
         hint={`Datos del tablero Compras > Presupuesto y cumplimiento MP (${d.presupuestoMpOrigen === 'publicado' ? 'última versión publicada' : 'foto del libro de Compras'}).\nPresupuestado: compra aprobada del mes + lo entrante comprometido al aprobar, a costo de la versión.\nReal: llegadas físicas del mes.\nJulio a septiembre son prueba retrospectiva (lo que el modelo habría indicado, sin presupuesto aprobado); desde octubre, contra la versión aprobada vigente.`}
@@ -503,7 +508,7 @@ function PlazosAcordados({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
         detalle={`acumulado ${p.etiqueta} · ${p.plazo !== null && p.efectivo !== null ? `${n0.format(p.efectivo - p.plazo)} días de mora promedio` : ''} · ${pct(pctEnPlazo, 0)} de lo cobrado llegó dentro del plazo`}
         cumplimiento={cumplimiento}
         hint={
-          'Los mismos recibos de clientes que Finanzas > Números (Frontera Living S.A), por mes del recibo, y solo las facturas cuyo término de pago dice un plazo.\nPlazo acordado: el que dice el NOMBRE del término de pago de cada factura (promedio de sus cuotas: "30, 60, 90 y 120 días" = 75 d), ponderado por el monto imputado. Se lee del nombre porque la definición contable de los términos en Odoo no es confiable ("30 Days" está definido a 20 días y los de varias cuotas, a una sola cuota de 20 días).\nDSO efectivo: días entre la factura y la disponibilidad del recibo (fecha de cobro de sus cheques, o la del recibo para la parte que no es cheque), ponderado por el monto imputado, de esas mismas facturas.\n"Dentro del plazo": monto cuyo DSO efectivo fue menor o igual al plazo de su factura.'
+          'Los mismos recibos de clientes que Finanzas > Costos financieros (Frontera Living S.A), por mes del recibo, y solo las facturas cuyo término de pago dice un plazo.\nPlazo acordado: el que dice el NOMBRE del término de pago de cada factura (promedio de sus cuotas: "30, 60, 90 y 120 días" = 75 d), ponderado por el monto imputado. Se lee del nombre porque la definición contable de los términos en Odoo no es confiable ("30 Days" está definido a 20 días y los de varias cuotas, a una sola cuota de 20 días).\nDSO efectivo: días entre la factura y la disponibilidad del recibo (fecha de cobro de sus cheques, o la del recibo para la parte que no es cheque), ponderado por el monto imputado, de esas mismas facturas.\n"Dentro del plazo": monto cuyo DSO efectivo fue menor o igual al plazo de su factura.'
         }
         hintCumplimiento="Plazo acordado ÷ DSO efectivo × 100. 100% o más = la plata llega dentro del plazo acordado."
       />
@@ -544,13 +549,13 @@ function PlazosAcordados({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL} title="Nombre del término de pago más usado dentro del grupo (los términos con el mismo plazo promedio van juntos).">Término de pago</th>
+              <th className={thL}><Explica text="Nombre del término de pago más usado dentro del grupo (los términos con el mismo plazo promedio van juntos).">Término de pago</Explica></th>
               <th className={th}>Plazo acordado</th>
-              <th className={th} title="Monto imputado a facturas de ese término en los recibos del período.">Cobrado</th>
+              <th className={th}><Explica text="Monto imputado a facturas de ese término en los recibos del período.">Cobrado</Explica></th>
               <th className={th}>% del cobrado</th>
               <th className={th}>DSO efectivo</th>
-              <th className={th} title="DSO efectivo − plazo acordado. Positivo = la plata llegó después del plazo.">Mora</th>
-              <th className={th} title="Monto cuyo DSO efectivo fue menor o igual al plazo pactado de su factura.">Dentro del plazo</th>
+              <th className={th}><Explica text="DSO efectivo − plazo acordado. Positivo = la plata llegó después del plazo.">Mora</Explica></th>
+              <th className={th}><Explica text="Monto cuyo DSO efectivo fue menor o igual al plazo pactado de su factura.">Dentro del plazo</Explica></th>
               <th className={th}>Cumplimiento</th>
             </tr>
           </thead>
@@ -583,11 +588,11 @@ function PlazosAcordados({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
           <thead className="text-slate-400">
             <tr>
               <th className={thL}>Mes / cliente</th>
-              <th className={th} title="Monto imputado a facturas con término de pago legible, en los recibos del mes.">Cobrado</th>
+              <th className={th}><Explica text="Monto imputado a facturas con término de pago legible, en los recibos del mes.">Cobrado</Explica></th>
               <th className={th}>Plazo acordado</th>
               <th className={th}>DSO efectivo</th>
-              <th className={th} title="DSO efectivo − plazo acordado. Positivo = la plata llegó después del plazo.">Mora</th>
-              <th className={th} title="Monto cuyo DSO efectivo fue menor o igual al plazo pactado de su factura.">Dentro del plazo</th>
+              <th className={th}><Explica text="DSO efectivo − plazo acordado. Positivo = la plata llegó después del plazo.">Mora</Explica></th>
+              <th className={th}><Explica text="Monto cuyo DSO efectivo fue menor o igual al plazo pactado de su factura.">Dentro del plazo</Explica></th>
               <th className={th}>Cumplimiento</th>
             </tr>
           </thead>

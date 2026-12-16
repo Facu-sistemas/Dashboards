@@ -160,7 +160,7 @@ export const AREAS: AreaConfig[] = [
     accent: 'emerald',
     icon: ICONS.coins,
     tabs: [
-      { slug: 'numeros', name: 'Números' },
+      { slug: 'numeros', name: 'Costos financieros' },
       { slug: 'liquidez', name: 'Liquidez y cumplimiento' },
       { slug: 'credito-cheques', name: 'Crédito y Cheques' },
       { slug: 'distribucion-cheques', name: 'Distribución de Cheques' },

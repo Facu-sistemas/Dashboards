@@ -1,6 +1,6 @@
 import { readGroup, searchReadAll } from './client';
 import type { OdooDomain, OdooDomainLeaf } from './types';
-import { getFronteraCompany } from './reference';
+import { getEmpresasFinanzasIds, type EmpresaFinanzas } from './reference';
 import { getHistoricalUsdArsRates } from './fx-historical';
 import { getFacturacionTotalPesosMensual } from './facturacion-gerencia';
 import { getArgentinaTodayIso } from './oee';
@@ -20,7 +20,8 @@ import { nombreTermino, plazoDelTermino } from './plazos';
  *     venta y la fecha de pago), por mes de venta.
  *  3. Costo de financiar a los clientes: tasa del punto 2 ÷ 365 × DSO efectivo (días entre la factura y el día en
  *     que la plata está disponible: fecha de pago de cada cheque del recibo, o la fecha del recibo para el resto).
- *  4. Proveedores: TNA implícita del dólar a 60 días contra la tasa de venta de valores, y la diferencia de cambio en $.
+ *  4. Proveedores: TNA implícita del dólar a 60 días contra la tasa de venta de valores, la diferencia de cambio en $ y,
+ *     por cada factura en dólares pagada, cuánto se perdió (o se ahorró) por no pagarla de contado.
  */
 
 /** Cuentas que entran en el costo financiero, agrupadas como en el proyecto de Anto (el código es estable; el nombre puede cambiar). */
@@ -33,6 +34,8 @@ export const CUENTAS_FINANCIERAS: { codigo: string; nombre: string; grupo: Grupo
   { codigo: '4.2.0.50.008', nombre: 'Imp. transacciones no recuperable', grupo: 'banco' },
   { codigo: '4.2.0.50.011', nombre: 'Descuentos concedidos', grupo: 'clientes' },
   { codigo: '4.2.0.50.009', nombre: 'Diferencia de cambio', grupo: 'proveedores' },
+  // Ingreso: su saldo es negativo, así que resta del costo. Es el interés que se le cobra al cliente.
+  { codigo: '4.1.0.20.006', nombre: 'Intereses a clientes (resta)', grupo: 'clientes' },
 ];
 export type GrupoCosto = 'banco' | 'clientes' | 'proveedores';
 const COD_INTERESES_DESCUENTO = '4.2.0.50.002';
@@ -135,6 +138,24 @@ export interface MesNumeros {
   dolar: { fecha: string | null; cotizacion: number | null; fechaBase: string | null; cotizacionBase: number | null; tna60: number | null };
 }
 
+/** Un pago de una factura de proveedor en dólares, comparado con haberla pagado el día de la factura. */
+export interface PagoUsd {
+  proveedor: string;
+  factura: string;
+  fechaFactura: string;
+  fechaPago: string;
+  dias: number;
+  usd: number;
+  /** Pesos que salía de contado (dólar de la factura). */
+  contado: number;
+  /** Pesos que costó (dólar del día del pago). */
+  aPlazo: number;
+  /** Lo que habría costado adelantar la plata: contado × tasa de venta de valores × días ÷ 365. null sin tasa. */
+  costoAdelantar: number | null;
+  /** aPlazo − contado − costoAdelantar. Positivo: se perdió por no pagar de contado. */
+  perdida: number | null;
+}
+
 export interface NumerosFinanzas {
   year: number;
   hoy: string;
@@ -143,6 +164,8 @@ export interface NumerosFinanzas {
   clientes: Record<string, ClienteDso[]>;
   /** DSO por término de pago (plazo pactado), por mes (clave yyyy-MM). */
   terminos: Record<string, TerminoDso[]>;
+  empresa: EmpresaFinanzas;
+  pagosUsd: PagoUsd[];
   badlarDisponible: boolean;
   metaCostoFinanciero: number;
 }
@@ -152,12 +175,13 @@ const dias = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
 const NO_CIERRE: OdooDomainLeaf = ['move_id.ref', 'not ilike', 'cierre de resultado'];
 
 /** Saldo (debe − haber) por cuenta y mes, de las dos empresas, sin el asiento de cierre de ejercicio. */
-async function saldosPorCuentaMes(desde: string, hasta: string) {
+async function saldosPorCuentaMes(desde: string, hasta: string, companyIds: number[]) {
   const rows = await readGroup({
     model: 'account.move.line',
     domain: [
       ['account_id.code', 'in', CUENTAS_FINANCIERAS.map((c) => c.codigo)],
       ['parent_state', '=', 'posted'],
+      ['company_id', 'in', companyIds],
       ['date', '>=', desde],
       ['date', '<', hasta],
       NO_CIERRE,
@@ -184,11 +208,12 @@ async function saldosPorCuentaMes(desde: string, hasta: string) {
 }
 
 /** Cheques de terceros vendidos (venta de valores), por mes de venta: volumen y Σ monto × días hasta la fecha de pago. */
-async function chequesVendidos(desde: string, hasta: string) {
+async function chequesVendidos(desde: string, hasta: string, companyIds: number[]) {
   const rows = await searchReadAll<{ amount: number; payment_date: string | false; sold_date: string | false }>({
     model: 'account.third.check',
     domain: [
       ['state', '=', 'sold'],
+      ['company_id', 'in', companyIds],
       ['sold_date', '>=', desde],
       ['sold_date', '<', hasta],
     ],
@@ -213,17 +238,16 @@ async function chequesVendidos(desde: string, hasta: string) {
 }
 
 /**
- * DSO por recibo de Frontera Living S.A (la empresa Presupuesto cobra casi todo en efectivo y en el cuadro de Anto no
- * entra): para cada factura imputada, días entre la factura y el recibo (comercial) y entre la factura y la
+ * DSO por recibo de las empresas elegidas (el cuadro de Anto usa solo Frontera Living S.A): para cada factura imputada, días entre la factura y el recibo (comercial) y entre la factura y la
  * disponibilidad del recibo (efectivo = promedio ponderado de la fecha de pago de sus cheques, y la fecha del recibo
  * para la parte que no es cheque). Se agrupa por mes del recibo, como en el proyecto de Anto.
  */
-async function dsoPorMes(desde: string, hasta: string, companyId: number) {
+async function dsoPorMes(desde: string, hasta: string, companyIds: number[]) {
   const dominioPago: OdooDomain = [
     ['payment_id.payment_type', '=', 'inbound'],
     ['payment_id.partner_type', '=', 'customer'],
     ['payment_id.state', '=', 'posted'],
-    ['payment_id.company_id', '=', companyId],
+    ['payment_id.company_id', 'in', companyIds],
     ['payment_id.date', '>=', desde],
     ['payment_id.date', '<', hasta],
   ];
@@ -234,7 +258,7 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
         ['payment_type', '=', 'inbound'],
         ['partner_type', '=', 'customer'],
         ['state', '=', 'posted'],
-        ['company_id', '=', companyId],
+        ['company_id', 'in', companyIds],
         ['date', '>=', desde],
         ['date', '<', hasta],
       ],
@@ -347,10 +371,66 @@ async function dsoPorMes(desde: string, hasta: string, companyId: number) {
   return { porMes, clientes: clientesObj, terminos: terminosObj };
 }
 
+/**
+ * Pagos de las facturas de proveedor en dólares del año. En Odoo el pago se registra al dólar de la factura y la
+ * diferencia la factura después el proveedor con una nota de débito, así que lo pagado se valúa al dólar del día del pago.
+ */
+async function pagosEnDolares(desde: string, hasta: string, companyIds: number[]) {
+  const facturas = await searchReadAll<{ id: number; name: string; partner_id: M2O; invoice_date: string; amount_total: number; amount_total_signed: number }>({
+    model: 'account.move',
+    domain: [
+      ['move_type', '=', 'in_invoice'],
+      ['state', '=', 'posted'],
+      ['company_id', 'in', companyIds],
+      ['currency_id.name', '=', 'USD'],
+      ['invoice_date', '>=', desde],
+      ['invoice_date', '<', hasta],
+    ],
+    fields: ['name', 'partner_id', 'invoice_date', 'amount_total', 'amount_total_signed'],
+  });
+  if (!facturas.length) return [];
+  const lineas = await searchReadAll<{ id: number; move_id: M2O }>({
+    model: 'account.move.line',
+    domain: [['move_id', 'in', facturas.map((f) => f.id)], ['account_id.account_type', '=', 'liability_payable']],
+    fields: ['move_id'],
+  });
+  const conciliaciones = lineas.length
+    ? await searchReadAll<{ credit_move_id: [number, string]; debit_move_id: [number, string]; credit_amount_currency: number }>({
+        model: 'account.partial.reconcile',
+        domain: [['credit_move_id', 'in', lineas.map((l) => l.id)]],
+        fields: ['credit_move_id', 'debit_move_id', 'credit_amount_currency'],
+      })
+    : [];
+  const lineasPago = conciliaciones.length
+    ? await searchReadAll<{ id: number; payment_id: M2O; date: string }>({
+        model: 'account.move.line',
+        domain: [['id', 'in', conciliaciones.map((c) => c.debit_move_id[0])]],
+        fields: ['payment_id', 'date'],
+      })
+    : [];
+  // Sin payment_id son notas de crédito u otros ajustes, no plata que salió.
+  const fechaPago = new Map(lineasPago.filter((l) => l.payment_id).map((l) => [l.id, l.date]));
+  const facturaDeLinea = new Map(lineas.map((l) => [l.id, l.move_id ? l.move_id[0] : 0]));
+  const facturaPorId = new Map(facturas.map((f) => [f.id, f]));
+  const cotizaciones = await getHistoricalUsdArsRates([...new Set(fechaPago.values())]);
+
+  return conciliaciones.flatMap((c) => {
+    const f = facturaPorId.get(facturaDeLinea.get(c.credit_move_id[0]) ?? 0);
+    const fecha = fechaPago.get(c.debit_move_id[0]);
+    const cotizacion = fecha ? cotizaciones.get(fecha) : undefined;
+    if (!f || !fecha || !cotizacion || !f.amount_total) return [];
+    const usd = c.credit_amount_currency;
+    const contado = usd * (Math.abs(f.amount_total_signed) / f.amount_total);
+    const d = Math.max(0, dias(fecha) - dias(f.invoice_date));
+    return [{ proveedor: f.partner_id ? f.partner_id[1] : 'Sin proveedor', factura: f.name, fechaFactura: f.invoice_date, fechaPago: fecha, dias: d, usd, contado, aPlazo: d > 0 ? usd * cotizacion : contado }];
+  });
+}
+
 /** Facturación del año anterior al pedido (sin IVA, neta de NC, criterio de Gerencia) y su costo, para la línea de comparación. */
-async function pctCostoAnio(year: number): Promise<(number | null)[]> {
-  if (year <= 2025) return year === 2025 ? pctCosto2025() : Array(12).fill(null);
-  const [{ saldo }, ventas] = await Promise.all([saldosPorCuentaMes(`${year}-01-01`, `${year + 1}-01-01`), getFacturacionTotalPesosMensual(year)]);
+async function pctCostoAnio(year: number, empresa: EmpresaFinanzas, companyIds: number[]): Promise<(number | null)[]> {
+  // Los valores fijos de 2025 son de las dos empresas juntas: con una sola no hay contra qué comparar.
+  if (year <= 2025) return year === 2025 && empresa === 'ambas' ? pctCosto2025() : Array(12).fill(null);
+  const [{ saldo }, ventas] = await Promise.all([saldosPorCuentaMes(`${year}-01-01`, `${year + 1}-01-01`, companyIds), getFacturacionTotalPesosMensual(year, companyIds)]);
   return Array.from({ length: 12 }, (_, i) => {
     const mes = `${year}-${String(i + 1).padStart(2, '0')}`;
     const total = CUENTAS_FINANCIERAS.reduce((a, c) => a + (saldo.get(`${mes}|${c.codigo}`) ?? 0), 0);
@@ -362,16 +442,16 @@ async function pctCostoAnio(year: number): Promise<(number | null)[]> {
 const ultimoDiaDelMes = (year: number, mesIdx: number) => new Date(Date.UTC(year, mesIdx + 1, 0)).toISOString().slice(0, 10);
 const restarDias = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
-export async function getNumerosFinanzas(year: number): Promise<NumerosFinanzas> {
-  return withTtlCache(`finanzas-numeros:${year}`, 10 * 60 * 1000, () => calcular(year));
+export async function getNumerosFinanzas(year: number, empresa: EmpresaFinanzas = 'ambas'): Promise<NumerosFinanzas> {
+  return withTtlCache(`finanzas-numeros:${year}:${empresa}`, 10 * 60 * 1000, () => calcular(year, empresa));
 }
 
-async function calcular(year: number): Promise<NumerosFinanzas> {
+async function calcular(year: number, empresa: EmpresaFinanzas): Promise<NumerosFinanzas> {
   const hoy = getArgentinaTodayIso();
   const mesHoy = hoy.slice(0, 7);
   const desde = `${year}-01-01`;
   const hasta = `${year + 1}-01-01`;
-  const { companyId } = await getFronteraCompany();
+  const companyIds = await getEmpresasFinanzasIds(empresa);
 
   // Fechas del dólar: fin de cada mes (o hoy, si es el mes en curso) y 60 días antes.
   const fechasDolar: { fin: string; base: string }[] = Array.from({ length: 12 }, (_, i) => {
@@ -379,17 +459,18 @@ async function calcular(year: number): Promise<NumerosFinanzas> {
     return { fin, base: restarDias(fin, 60) };
   });
 
-  const [saldos, ventas, anterior, vendidos, dso, badlar, dolar] = await Promise.all([
-    saldosPorCuentaMes(desde, hasta),
-    getFacturacionTotalPesosMensual(year),
-    pctCostoAnio(year - 1),
-    chequesVendidos(desde, hasta),
-    dsoPorMes(desde, hasta, companyId),
+  const [saldos, ventas, anterior, vendidos, dso, badlar, dolar, usd] = await Promise.all([
+    saldosPorCuentaMes(desde, hasta, companyIds),
+    getFacturacionTotalPesosMensual(year, companyIds),
+    pctCostoAnio(year - 1, empresa, companyIds),
+    chequesVendidos(desde, hasta, companyIds),
+    dsoPorMes(desde, hasta, companyIds),
     getBadlarMensual(desde, hoy < hasta ? hoy : restarDias(hasta, 1)).catch((e) => {
       console.error('[bcra] BADLAR', e);
       return null;
     }),
     getHistoricalUsdArsRates(fechasDolar.filter((f) => f.base <= hoy).flatMap((f) => [f.fin, f.base])),
+    pagosEnDolares(desde, hasta, companyIds),
   ]);
 
   const meses: MesNumeros[] = Array.from({ length: 12 }, (_, i) => {
@@ -442,5 +523,18 @@ async function calcular(year: number): Promise<NumerosFinanzas> {
     };
   });
 
-  return { year, hoy, meses, clientes: dso.clientes, terminos: dso.terminos, badlarDisponible: badlar !== null, metaCostoFinanciero: META_COSTO_FINANCIERO };
+  // El costo de adelantar usa la tasa de venta de valores del mes de la factura; si ese mes no tiene, la del año.
+  const conTasa = meses.filter((m) => m.vv.tasa !== null);
+  const volumenDias = conTasa.reduce((a, m) => a + m.vv.volumenDias, 0);
+  const tasaAnio = volumenDias > 0 ? (conTasa.reduce((a, m) => a + m.vv.costo, 0) * 365) / volumenDias : null;
+  const tasaDe = new Map(meses.map((m) => [m.mes, m.vv.tasa]));
+  const pagosUsd: PagoUsd[] = usd
+    .map((p) => {
+      const t = tasaDe.get(p.fechaFactura.slice(0, 7)) ?? tasaAnio;
+      const costoAdelantar = t === null ? null : (p.contado * t * p.dias) / 365;
+      return { ...p, costoAdelantar, perdida: costoAdelantar === null ? null : p.aPlazo - p.contado - costoAdelantar };
+    })
+    .sort((a, b) => (b.perdida ?? 0) - (a.perdida ?? 0));
+
+  return { year, hoy, empresa, pagosUsd, meses, clientes: dso.clientes, terminos: dso.terminos, badlarDisponible: badlar !== null, metaCostoFinanciero: META_COSTO_FINANCIERO };
 }
