@@ -71,7 +71,7 @@ export function Semaforo({ items, onSelect }: { items: ItemSemaforo[]; onSelect:
       <h3 className="mb-1 text-sm font-semibold text-slate-200">
         <Tip
           className="cursor-help border-b border-dotted border-slate-500"
-          text={`Pérdida ponderada del período contra el objetivo en $ cargado en Odoo (dashboard Reunión de equipo de gestión, hoja CNC: una fila por dueño y una de la empresa). Con varios meses se suman los objetivos de cada mes.\nCumple = objetivo ÷ pérdida real. Verde ≥ ${UMBRAL_VERDE}%, amarillo ≥ ${UMBRAL_AMARILLO}%, rojo debajo.\nEl mes en curso se compara contra el objetivo del mes completo.\nUn dueño sin fila en la hoja (hoy Finanzas) no tiene luz.\nClick en una tarjeta para filtrar.`}
+          text={`Pérdida ponderada del período contra el objetivo en $ cargado en Odoo (dashboard Reunión de equipo de gestión, hoja CNC: una fila por dueño y una de la empresa). Con varios meses se suman los objetivos de cada mes.\nNúmero grande: cumplimiento = objetivo ÷ pérdida real. Debajo, pérdida ÷ facturación neta. Verde ≥ ${UMBRAL_VERDE}%, amarillo ≥ ${UMBRAL_AMARILLO}%, rojo debajo.\nEl mes en curso se compara contra el objetivo del mes completo.\nUn dueño sin fila en la hoja (hoy Finanzas) no tiene luz.\nClick en una tarjeta para filtrar.`}
         >
           Semáforo contra objetivo
         </Tip>
@@ -94,14 +94,15 @@ export function Semaforo({ items, onSelect }: { items: ItemSemaforo[]; onSelect:
                 {it.nombre}
                 {cump !== null && <Luz cump={cump} />}
               </div>
-              <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-100">{it.realPct === null ? '—' : pctNum(it.realPct)}</div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-slate-100">{cump === null || cump === Infinity ? '—' : `${Math.round(cump).toLocaleString('es-AR')}%`}</div>
+              <div className="mt-1 text-xs text-slate-400">{it.realPct === null ? '—' : `${pctNum(it.realPct)} de la facturación`}</div>
               <div className="mt-1 text-xs text-slate-500">
                 {money(it.total)} · {it.cant} NC
               </div>
               <div className="mt-1 text-xs text-slate-400">
                 {it.objetivo === null
                   ? 'Sin objetivo en Odoo'
-                  : `Objetivo ${money(it.objetivo)}${cump === null || cump === Infinity ? '' : ` · cumple ${Math.round(cump).toLocaleString('es-AR')}%`}`}
+                  : `Objetivo ${money(it.objetivo)}`}
               </div>
             </button>
           );

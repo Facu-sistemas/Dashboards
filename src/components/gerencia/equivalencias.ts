@@ -11,5 +11,8 @@ export const EQ_BLO = 55;
 /** Producción: relación que surge de la fila «Consensuado equivalente Unidades» de la planilla de objetivos. */
 export const EQ_COL_PROD = 10;
 
-/** Nota al pie de Ventas y Facturación (también se usa en los hover). */
-export const NOTA_EQUIVALENCIA = `Total equivalente = sillones + colchones ÷ ${EQ_COL} + block ÷ ${EQ_BLO} kg (1 sillón = ${EQ_COL} colchones = ${EQ_BLO} kg de block; mismo factor para todos los años).`;
+/**
+ * Nota al pie de Ventas y Facturación. Desde 12/2026 el total equivalente de estas dos pestañas se calcula por monto (ver
+ * lib/equivalente-por-monto.ts): ya no usa los factores EQ_COL / EQ_BLO, que siguen vigentes en el Tablero central.
+ */
+export const NOTA_EQUIVALENCIA = 'Total equivalente = Σ por categoría (ingreso $ ÷ ticket objetivo de un sillón), con sillones, colchones, block y reventa. El ticket objetivo de sillón es fijo: consensuado $ ÷ unidades del plan de la planilla de Odoo.';

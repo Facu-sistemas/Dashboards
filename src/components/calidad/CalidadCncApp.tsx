@@ -348,14 +348,8 @@ function Body({
   // Torta y rankings: solo NC que cuentan, ya recortadas por el filtro de dueños.
   const cuentan = calc.filas.filter((f) => f.cuenta && f.r);
   const reparto = useMemo(() => {
-    const porNota = agrupar(cuentan, (f) => f.meta!.nota, (f) => f.r!.total);
-    const [dim, titulo] =
-      duenos.length !== 1
-        ? (['dueno', duenos.length ? `Reparto entre ${duenos.join(' y ')}` : 'Reparto de la pérdida por dueño'] as const)
-        : porNota.length > 1
-          ? (['nota', `Reparto por tipo de problema · ${duenos[0]}`] as const)
-          : (['cliente', `${duenos[0]} tiene un solo tipo de problema: reparto por cliente`] as const);
-    let grupos = agrupar(cuentan, (f) => (dim === 'dueno' ? f.meta!.dueno : dim === 'nota' ? f.meta!.nota : f.cliente), (f) => f.r!.total);
+    const titulo = `Reparto por tipo de problema${duenos.length ? ` · ${duenos.join(' y ')}` : ''}`;
+    let grupos = agrupar(cuentan, (f) => f.meta!.nota, (f) => f.r!.total);
     if (grupos.length > 6) {
       const resto = grupos.slice(5);
       grupos = [...grupos.slice(0, 5), { name: `Otros ${resto.length}`, total: resto.reduce((s, g) => s + g.total, 0), n: resto.reduce((s, g) => s + g.n, 0) }];

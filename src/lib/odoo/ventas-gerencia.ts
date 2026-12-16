@@ -3,6 +3,7 @@ import { getObjetivosGerencia } from './gerencia-objetivos';
 import { getDiasHabiles } from './business-calendar';
 import { getArgentinaTodayIso } from './oee';
 import { getEquivalenteByTemplate, getTemplateIdByVariant } from './producto-equivalente';
+import { ticketsObjetivo, type PorCategoria } from '@/lib/equivalente-por-monto';
 import type { OdooDomain } from './types';
 
 /**
@@ -37,6 +38,12 @@ import type { OdooDomain } from './types';
  * facturas posteadas y el pedido recién aparecía al facturarse (días o
  * semanas después): corregido 2026-12-09 por pedido de Gerencia (pedidos de
  * mesas cargados el mismo día no figuraban).
+ *
+ * Ingreso $ por categoría (`real.ingresoPesos`) = Σ cantidad × «precio unitario con descuento» de la línea del pedido
+ * (`price_unit_discount`; si viene en 0, el precio de lista `price_unit`), sin IVA y sin recargo de flete. Es el mismo precio
+ * que usa Facturación ($) > precio unitario. Con él y las unidades se arma el ticket promedio, y el «Total equivalente» pasa a
+ * calcularse por monto: ingreso $ de cada categoría ÷ ticket objetivo de un sillón (ver equivalente-por-monto.ts), así entra
+ * también la reventa.
  */
 const SILLONES_CATEG_IDS = [3, 2, 16]; // Lean, Tradicional, Deliveries
 const COLCHONES_CATEG_ID = 5;
@@ -52,8 +59,28 @@ export interface VentasGerenciaResult {
   diasTranscurridos: number[];
   diasTotal: number[];
   /** Sillones y colchones en las dos medidas — el objetivo de la planilla está en UE para sillones y en unidades para colchones. */
-  real: { sillonesUE: number[]; sillonesCant: number[]; colchonesUE: number[]; colchonesCant: number[]; block: number[]; reventa: number[] };
-  objetivo: { sillones: number[]; colchones: number[]; block: number[]; reventa: number[] };
+  real: {
+    sillonesUE: number[];
+    sillonesCant: number[];
+    colchonesUE: number[];
+    colchonesCant: number[];
+    block: number[];
+    reventa: number[];
+    /** Unidades vendidas de reventa (para el ticket promedio). */
+    reventaCant: number[];
+    /** Ingreso $ por categoría: cantidad × precio unitario con descuento de la nota de venta. */
+    ingresoPesos: PorCategoria<number[]>;
+  };
+  objetivo: {
+    sillones: number[];
+    colchones: number[];
+    block: number[];
+    reventa: number[];
+    /** Consensuado $ por categoría (hoja «Facturacion($)» de la planilla de objetivos). */
+    pesos: PorCategoria<number[]>;
+    /** Ticket objetivo por categoría = consensuado $ ÷ unidades del plan de venta (sillones por UE). Fijo, de la planilla. */
+    ticket: PorCategoria<number[]>;
+  };
   /** Columna "Total" de la planilla de objetivos — el consensuado del año completo, tal cual está cargado en Odoo (no una suma de los 12 meses de acá). */
   objetivoTotalAnual: { sillones: number; colchones: number; block: number; reventa: number };
 }
@@ -93,7 +120,7 @@ function toMonthlyArray(byMonth: Map<string, number>, months: string[]): number[
   return months.map((m) => byMonth.get(m) ?? 0);
 }
 
-type QtyLine = { order_id: [number, string]; product_id: [number, string]; product_uom_qty: number };
+type QtyLine = { order_id: [number, string]; product_id: [number, string]; product_uom_qty: number; price_unit: number; price_unit_discount: number };
 
 /**
  * Cantidad (unidades crudas) y Unidad Equivalente (cantidad ×
@@ -102,13 +129,18 @@ type QtyLine = { order_id: [number, string]; product_id: [number, string]; produ
  * el campo cargado (confirmado en vivo 2026-09-29: 0 líneas de colchones de
  * Agosto sin valor).
  */
-async function monthlyCantidadYUE(domain: OdooDomain, start: string, endExclusive: string): Promise<{ cant: Map<string, number>; ue: Map<string, number> }> {
+async function monthlyCantidadYUE(
+  domain: OdooDomain,
+  start: string,
+  endExclusive: string,
+  conUE = true,
+): Promise<{ cant: Map<string, number>; ue: Map<string, number>; pesos: Map<string, number> }> {
   const lines = await searchReadAll<QtyLine>({
     model: 'sale.order.line',
     domain: [['order_id.state', '=', 'sale'], ...domain, ['order_id.date_order', '>=', start], ['order_id.date_order', '<', endExclusive]],
-    fields: ['order_id', 'product_id', 'product_uom_qty'],
+    fields: ['order_id', 'product_id', 'product_uom_qty', 'price_unit', 'price_unit_discount'],
   });
-  if (lines.length === 0) return { cant: new Map(), ue: new Map() };
+  if (lines.length === 0) return { cant: new Map(), ue: new Map(), pesos: new Map() };
 
   const orderIds = [...new Set(lines.map((l) => l.order_id[0]))];
   const orders = await searchReadAll<{ id: number; date_order: string }>({
@@ -118,23 +150,26 @@ async function monthlyCantidadYUE(domain: OdooDomain, start: string, endExclusiv
   });
   const dateByOrder = new Map(orders.map((o) => [o.id, o.date_order]));
 
-  const variantIds = [...new Set(lines.map((l) => l.product_id[0]))];
-  const templateIdByVariant = await getTemplateIdByVariant(variantIds);
-  const templateIds = [...new Set([...templateIdByVariant.values()])];
-  const ueByTemplate = await getEquivalenteByTemplate(templateIds);
+  // Solo sillones y colchones tienen unidad equivalente; block y reventa no la necesitan.
+  const templateIdByVariant = conUE ? await getTemplateIdByVariant([...new Set(lines.map((l) => l.product_id[0]))]) : new Map<number, number>();
+  const ueByTemplate = conUE ? await getEquivalenteByTemplate([...new Set([...templateIdByVariant.values()])]) : new Map<number, number>();
 
   const cant = new Map<string, number>();
   const ue = new Map<string, number>();
+  const pesos = new Map<string, number>();
   for (const line of lines) {
     const dateOrder = dateByOrder.get(line.order_id[0]);
     if (!dateOrder) continue;
     const templateId = templateIdByVariant.get(line.product_id[0]);
     const factor = templateId !== undefined ? (ueByTemplate.get(templateId) ?? 0) : 0;
     const month = dateOrder.slice(0, 7);
+    // Precio unitario con descuento de la nota de venta; si Odoo lo deja en 0, el de lista.
+    const precio = line.price_unit_discount > 0 ? line.price_unit_discount : line.price_unit;
     cant.set(month, (cant.get(month) ?? 0) + line.product_uom_qty);
     ue.set(month, (ue.get(month) ?? 0) + line.product_uom_qty * factor);
+    pesos.set(month, (pesos.get(month) ?? 0) + line.product_uom_qty * precio);
   }
-  return { cant, ue };
+  return { cant, ue, pesos };
 }
 
 /** @param yearParam año a mostrar; por defecto el año en curso. Años pasados o futuros se muestran con los 12 meses. */
@@ -149,14 +184,28 @@ export async function getVentasGerencia(yearParam?: number): Promise<VentasGeren
 
   const baseDomain: OdooDomain = [['order_id.state', '=', 'sale']];
 
-  const [sillones, colchones, blockByMonth, reventaByMonth, objetivos, diasHabiles] = await Promise.all([
+  const [sillones, colchones, block, reventa, reventaByMonth, objetivos, diasHabiles] = await Promise.all([
     monthlyCantidadYUE([['product_id.categ_id', 'in', SILLONES_CATEG_IDS]], start, endExclusive),
     monthlyCantidadYUE([['product_id.categ_id', 'child_of', COLCHONES_CATEG_ID]], start, endExclusive),
-    monthlyQtyByCategory([...baseDomain, ['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, 'product_uom_qty'),
+    monthlyCantidadYUE([['product_id.categ_id', 'child_of', BLOCK_CATEG_ID]], start, endExclusive, false),
+    monthlyCantidadYUE([['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, false),
     monthlyQtyByCategory([...baseDomain, ['product_id.categ_id', 'child_of', REVENTA_CATEG_ID]], start, endExclusive, 'price_subtotal'),
     getObjetivosGerencia(year),
     getDiasHabiles(year),
   ]);
+  const pesosObjetivo: PorCategoria<number[]> = {
+    sillones: objetivos.facturacionPesos.sillones,
+    colchones: objetivos.facturacionPesos.colchones,
+    block: objetivos.facturacionPesos.block,
+    reventa: objetivos.facturacionPesos.reventa,
+  };
+  // Unidades del plan de venta de la planilla (sillones en UE): con el consensuado $ dan el ticket objetivo.
+  const planVenta: PorCategoria<number[]> = {
+    sillones: objetivos.ventas.sillones,
+    colchones: objetivos.ventas.colchones,
+    block: objetivos.ventas.block,
+    reventa: objetivos.ventas.reventaCant,
+  };
 
   return {
     year,
@@ -169,14 +218,28 @@ export async function getVentasGerencia(yearParam?: number): Promise<VentasGeren
       sillonesCant: toMonthlyArray(sillones.cant, months),
       colchonesUE: toMonthlyArray(colchones.ue, months),
       colchonesCant: toMonthlyArray(colchones.cant, months),
-      block: toMonthlyArray(blockByMonth, months),
+      block: toMonthlyArray(block.cant, months),
       reventa: toMonthlyArray(reventaByMonth, months),
+      reventaCant: toMonthlyArray(reventa.cant, months),
+      ingresoPesos: {
+        sillones: toMonthlyArray(sillones.pesos, months),
+        colchones: toMonthlyArray(colchones.pesos, months),
+        block: toMonthlyArray(block.pesos, months),
+        reventa: toMonthlyArray(reventa.pesos, months),
+      },
     },
     objetivo: {
       sillones: objetivos.ventas.sillones,
       colchones: objetivos.ventas.colchones,
       block: objetivos.ventas.block,
       reventa: objetivos.ventas.reventa,
+      pesos: pesosObjetivo,
+      ticket: {
+        sillones: ticketsObjetivo(pesosObjetivo.sillones, planVenta.sillones),
+        colchones: ticketsObjetivo(pesosObjetivo.colchones, planVenta.colchones),
+        block: ticketsObjetivo(pesosObjetivo.block, planVenta.block),
+        reventa: ticketsObjetivo(pesosObjetivo.reventa, planVenta.reventa),
+      },
     },
     objetivoTotalAnual: objetivos.totales.ventas,
   };

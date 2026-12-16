@@ -4,7 +4,7 @@
  * (la misma que se ve en la tarjeta), así las tarjetas, las barras de
  * cumplimiento y el evolutivo explican exactamente lo mismo.
  */
-import { EQ_BLO, EQ_COL, EQ_COL_PROD } from './equivalencias';
+import { EQ_COL_PROD } from './equivalencias';
 
 export type TabGerencia = 'ventas' | 'produccion' | 'facturacion';
 
@@ -19,6 +19,8 @@ function obj(seccion: string, fila: string | null): string {
   if (!fila) return `Objetivo: no hay objetivo cargado para este indicador en el ${PLANILLA}.`;
   return `Objetivo: ${PLANILLA}, sección ${seccion}, fila «${fila}».\n${MISMA_MEDIDA}\n${PRORRATEO}`;
 }
+
+const TICKET_OBJ = 'Ticket objetivo de sillón = consensuado $ de sillones ÷ unidades del plan de venta (UE), de la planilla. Es fijo: no cambia con el precio real del período.';
 
 const UE_VENTAS = 'En UE = cantidad × unidad equivalente de producción del producto (campo x_studio_equivalente_produccion).';
 
@@ -54,8 +56,8 @@ function ventas(l: string): Fuente | null {
     };
   if (l.startsWith('total eq'))
     return {
-      real: `Real: sillones en UE + colchones en unidades ÷ ${EQ_COL} + block en kg ÷ ${EQ_BLO} (1 sillón = ${EQ_COL} colchones = ${EQ_BLO} kg de block, igual para todos los años). La reventa queda afuera porque se mide en $. No cambia con la medida elegida.`,
-      objetivo: `Objetivo: la misma ecuación aplicada a los objetivos de sillones, colchones y block del ${PLANILLA}.\n${PRORRATEO}`,
+      real: `Real: ingreso $ de cada categoría (cantidad × precio unitario con descuento de la nota de venta, sin IVA) ÷ ticket objetivo de un sillón, sumadas las cuatro categorías: sillones, colchones, block y reventa. No cambia con la medida elegida.\n${TICKET_OBJ}`,
+      objetivo: `Objetivo: el consensuado $ de cada categoría ÷ el mismo ticket objetivo de sillón (${PLANILLA}).\n${PRORRATEO}`,
     };
   return null;
 }
@@ -108,8 +110,8 @@ function facturacion(l: string): Fuente | null {
     };
   if (l.startsWith('total eq'))
     return {
-      real: `Real: sillones en UE + colchones en unidades ÷ ${EQ_COL} + block en kg ÷ ${EQ_BLO}, todo facturado (1 sillón = ${EQ_COL} colchones = ${EQ_BLO} kg de block, igual para todos los años). No cambia con la medida elegida.`,
-      objetivo: `Objetivo: la misma ecuación aplicada a los objetivos de facturación de sillones, colchones y block del ${PLANILLA}.\n${PRORRATEO}`,
+      real: `Real: facturado $ de cada categoría (sin IVA ni recargo de flete, criterio de Administración) ÷ ticket objetivo de un sillón, sumadas las cuatro categorías: sillones, colchones, block y reventa. No cambia con la medida elegida.\n${TICKET_OBJ}`,
+      objetivo: `Objetivo: el consensuado $ de cada categoría ÷ el mismo ticket objetivo de sillón (${PLANILLA}).\n${PRORRATEO}`,
     };
   if (l.startsWith('total facturado'))
     return {

@@ -8,7 +8,9 @@ import GerenciaSyncButton from './GerenciaSyncButton';
 import VentasGerenciaKpiCard from './VentasGerenciaKpiCard';
 import EvolutivoSemaforo from './EvolutivoSemaforo';
 import { fuenteDe } from './fuentes';
-import { EQ_BLO, EQ_COL, NOTA_EQUIVALENCIA } from './equivalencias';
+import { NOTA_EQUIVALENCIA } from './equivalencias';
+import IngresoTicketTable from './IngresoTicketTable';
+import { CATEGORIAS_EQ, filasIngresoTicket, ticketsObjetivo, totalEqMensual, type PorCategoria } from '@/lib/equivalente-por-monto';
 import FacturacionMontoChart from './FacturacionMontoChart';
 import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
@@ -37,18 +39,24 @@ interface FacturacionGerenciaResult {
     reventaPesos: number[];
     fletePesos: number[];
     totalPesos: number[];
+    /** Por categoría, criterio Administración: unidades (sillones en UE) y facturado sin IVA ni recargo de flete (neto). */
+    categoriasAdm: Record<'sillones' | 'colchones' | 'block' | 'reventa', { unidades: number[]; neto: number[] }>;
   };
-  objetivo: { sillones: number[]; colchones: number[]; block: number[]; totalPesos: number[] };
+  objetivo: {
+    sillones: number[];
+    colchones: number[];
+    block: number[];
+    totalPesos: number[];
+    sillonesPesos: number[];
+    colchonesPesos: number[];
+    blockPesos: number[];
+    reventaPesos: number[];
+    planVenta: PorCategoria<number[]>;
+  };
   objetivoTotalAnual: { sillones: number; colchones: number; block: number; totalPesos: number };
 }
 
-// Sillón equivalente: mismo factor que Ventas (ver equivalencias.ts) —
-// Facturación comparte esa convención con Ventas, a diferencia de Producción
-// (EQ_COL_PROD).
-
-function eqSillones(sillones: number, colchones: number, block: number): number {
-  return sillones + colchones / EQ_COL + block / EQ_BLO;
-}
+// Total equivalente por monto (ver lib/equivalente-por-monto.ts): facturado $ de cada categoría ÷ ticket objetivo de un sillón.
 
 function sum(arr: number[], idxs: number[]): number {
   return idxs.reduce((a, i) => a + (arr[i] ?? 0), 0);
@@ -65,23 +73,8 @@ function objetivoProrrateado(objetivoMensual: number[], diasTranscurridos: numbe
   return total;
 }
 
-function eqObjetivoProrrateado(objetivo: FacturacionGerenciaResult['objetivo'], diasTranscurridos: number[], diasTotal: number[], idxs: number[]): number {
-  let total = 0;
-  for (const i of idxs) {
-    const dt = diasTranscurridos[i] ?? 0;
-    const dm = diasTotal[i] ?? 0;
-    if (!dm) continue;
-    total += eqSillones(objetivo.sillones[i] ?? 0, objetivo.colchones[i] ?? 0, objetivo.block[i] ?? 0) * (dt / dm);
-  }
-  return total;
-}
-
 function pctOf(real: number, objetivoProrr: number): number | null {
   return objetivoProrr > 0 ? (real / objetivoProrr) * 100 : null;
-}
-
-function eqSillonesMonthly(sillones: number[], colchones: number[], block: number[]): number[] {
-  return sillones.map((_, i) => eqSillones(sillones[i] ?? 0, colchones[i] ?? 0, block[i] ?? 0));
 }
 
 function FacturacionGerenciaInner() {
@@ -133,13 +126,20 @@ function FacturacionGerenciaInner() {
           const sillones = kpi(series.sillones);
           const colchones = kpi(series.colchones);
           const block = { real: sum(data.real.block, idxs), obj: objetivoProrrateado(data.objetivo.block, data.diasTranscurridos, data.diasTotal, idxs) };
-          // El total equivalente no sigue el toggle: sillones en UE + colchones en unidades, igual que la planilla de objetivos.
+          // El total equivalente no sigue el toggle: se calcula por monto facturado (neto, sin flete) ÷ ticket objetivo de sillón, con las cuatro categorías.
+          const pesosObjetivo: PorCategoria<number[]> = { sillones: data.objetivo.sillonesPesos, colchones: data.objetivo.colchonesPesos, block: data.objetivo.blockPesos, reventa: data.objetivo.reventaPesos };
+          const ticketObjetivo = Object.fromEntries(CATEGORIAS_EQ.map((c) => [c, ticketsObjetivo(pesosObjetivo[c], data.objetivo.planVenta[c])])) as PorCategoria<number[]>;
+          const facturadoNeto = Object.fromEntries(CATEGORIAS_EQ.map((c) => [c, data.real.categoriasAdm[c].neto])) as PorCategoria<number[]>;
+          const unidadesAdm = Object.fromEntries(CATEGORIAS_EQ.map((c) => [c, data.real.categoriasAdm[c].unidades])) as PorCategoria<number[]>;
+          const eqRealMonthly = totalEqMensual(facturadoNeto, ticketObjetivo.sillones);
+          const eqObjMonthly = totalEqMensual(pesosObjetivo, ticketObjetivo.sillones);
           const totalEq = {
-            real: eqSillones(sum(data.real.sillonesUE, idxs), sum(data.real.colchonesCant, idxs), block.real),
-            obj: eqObjetivoProrrateado(data.objetivo, data.diasTranscurridos, data.diasTotal, idxs),
+            real: idxs.reduce((a, i) => a + (eqRealMonthly[i] ?? 0), 0),
+            obj: objetivoProrrateado(eqObjMonthly, data.diasTranscurridos, data.diasTotal, idxs),
           };
-          const eqRealMonthly = eqSillonesMonthly(data.real.sillonesUE, data.real.colchonesCant, data.real.block);
-          const eqObjMonthly = eqSillonesMonthly(data.objetivo.sillones, data.objetivo.colchones, data.objetivo.block);
+          const eqObjAnual = eqObjMonthly.reduce((a, v) => a + v, 0);
+          const filasIngreso = filasIngresoTicket({ unidades: unidadesAdm, ingreso: facturadoNeto, ticketObjetivo }, idxs);
+          const ticketSillonPeriodo = idxs.length > 0 ? (ticketObjetivo.sillones[idxs[idxs.length - 1]!] ?? 0) : 0;
 
           const totalPesos = { real: sum(data.real.totalPesos, idxs), obj: objetivoProrrateado(data.objetivo.totalPesos, data.diasTranscurridos, data.diasTotal, idxs) };
           const sillonesPesos = sum(data.real.sillonesPesos, idxs);
@@ -164,7 +164,7 @@ function FacturacionGerenciaInner() {
                   objetivoProrrateado={totalEq.obj}
                   unidad="u eq."
                   destacado
-                  consensuado={consensuadoDelPeriodo(periodo, eqObjMonthly, eqSillones(data.objetivoTotalAnual.sillones, data.objetivoTotalAnual.colchones, data.objetivoTotalAnual.block))}
+                  consensuado={consensuadoDelPeriodo(periodo, eqObjMonthly, eqObjAnual)}
                 />
               </div>
 
@@ -176,6 +176,13 @@ function FacturacionGerenciaInner() {
                   { label: 'Total equivalente (unid.)', tip: fuenteDe('facturacion', 'Total equivalente (unid.)'), pct: pctOf(totalEq.real, totalEq.obj), real: totalEq.real, objetivo: totalEq.obj, destacado: true },
                 ]}
                 nota={`Facturación en unidades (facturas de cliente posteadas) · Barra hasta 180% · línea = 100%. ${NOTA_EQUIVALENCIA}`}
+              />
+
+              <IngresoTicketTable
+                titulo="Facturado $ y ticket promedio por categoría"
+                fuente="Facturado = sin IVA ni recargo de flete, de las facturas de cliente posteadas (criterio de Administración: suma accesorios y resta bonificaciones y notas de crédito)."
+                filas={filasIngreso}
+                ticketSillon={ticketSillonPeriodo > 0 ? ticketSillonPeriodo : null}
               />
 
               <div className="flex flex-col gap-4">

@@ -8,7 +8,9 @@ import GerenciaSyncButton from './GerenciaSyncButton';
 import VentasGerenciaKpiCard from './VentasGerenciaKpiCard';
 import EvolutivoSemaforo from './EvolutivoSemaforo';
 import { fuenteDe } from './fuentes';
-import { EQ_BLO, EQ_COL, NOTA_EQUIVALENCIA } from './equivalencias';
+import { NOTA_EQUIVALENCIA } from './equivalencias';
+import IngresoTicketTable from './IngresoTicketTable';
+import { filasIngresoTicket, totalEqMensual, type PorCategoria } from '@/lib/equivalente-por-monto';
 import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
@@ -24,17 +26,22 @@ interface VentasGerenciaResult {
   mesesConDatos: number;
   diasTranscurridos: number[];
   diasTotal: number[];
-  real: { sillonesUE: number[]; sillonesCant: number[]; colchonesUE: number[]; colchonesCant: number[]; block: number[]; reventa: number[] };
-  objetivo: { sillones: number[]; colchones: number[]; block: number[]; reventa: number[] };
+  real: {
+    sillonesUE: number[];
+    sillonesCant: number[];
+    colchonesUE: number[];
+    colchonesCant: number[];
+    block: number[];
+    reventa: number[];
+    reventaCant: number[];
+    ingresoPesos: PorCategoria<number[]>;
+  };
+  objetivo: { sillones: number[]; colchones: number[]; block: number[]; reventa: number[]; pesos: PorCategoria<number[]>; ticket: PorCategoria<number[]> };
   objetivoTotalAnual: { sillones: number; colchones: number; block: number; reventa: number };
 }
 
-// Sillón equivalente (factores en equivalencias.ts) para la KPI "Total eq. sillones". La reventa se mide en $ y queda afuera del
-// equivalente en unidades.
-
-function eqSillones(sillones: number, colchones: number, block: number): number {
-  return sillones + colchones / EQ_COL + block / EQ_BLO;
-}
+// Total equivalente por monto (ver lib/equivalente-por-monto.ts): ingreso $ de cada categoría ÷ ticket objetivo de un sillón.
+// Entran las cuatro categorías, la reventa también.
 
 function sum(arr: number[], idxs: number[]): number {
   return idxs.reduce((a, i) => a + (arr[i] ?? 0), 0);
@@ -52,24 +59,13 @@ function objetivoProrrateado(objetivoMensual: number[], diasTranscurridos: numbe
   return total;
 }
 
-function eqObjetivoProrrateado(objetivo: VentasGerenciaResult['objetivo'], diasTranscurridos: number[], diasTotal: number[], idxs: number[]): number {
-  let total = 0;
-  for (const i of idxs) {
-    const dt = diasTranscurridos[i] ?? 0;
-    const dm = diasTotal[i] ?? 0;
-    if (!dm) continue;
-    total += eqSillones(objetivo.sillones[i] ?? 0, objetivo.colchones[i] ?? 0, objetivo.block[i] ?? 0) * (dt / dm);
-  }
-  return total;
+/** Objetivo del total equivalente prorrateado a días hábiles: consensuado $ de cada categoría ÷ ticket objetivo de sillón, mes a mes. */
+function eqObjetivoProrrateado(eqObjMensual: number[], diasTranscurridos: number[], diasTotal: number[], idxs: number[]): number {
+  return objetivoProrrateado(eqObjMensual, diasTranscurridos, diasTotal, idxs);
 }
 
 function pctOf(real: number, objetivoProrr: number): number | null {
   return objetivoProrr > 0 ? (real / objetivoProrr) * 100 : null;
-}
-
-/** Serie mensual (12 meses) del total equivalente en sillones, real u objetivo. */
-function eqSillonesMonthly(sillones: number[], colchones: number[], block: number[]): number[] {
-  return sillones.map((_, i) => eqSillones(sillones[i] ?? 0, colchones[i] ?? 0, block[i] ?? 0));
 }
 
 function VentasGerenciaInner() {
@@ -121,13 +117,24 @@ function VentasGerenciaInner() {
           const colchones = kpi(series.colchones);
           const block = { real: sum(data.real.block, idxs), obj: objetivoProrrateado(data.objetivo.block, data.diasTranscurridos, data.diasTotal, idxs) };
           const reventa = { real: sum(data.real.reventa, idxs), obj: objetivoProrrateado(data.objetivo.reventa, data.diasTranscurridos, data.diasTotal, idxs) };
-          // El total equivalente no sigue el toggle: sillones en UE + colchones en unidades, igual que la planilla de objetivos.
+          // El total equivalente no sigue el toggle: se calcula por monto (ingreso $ ÷ ticket objetivo de sillón), con las cuatro categorías.
+          const ticketSillon = data.objetivo.ticket.sillones;
+          const eqRealMonthly = totalEqMensual(data.real.ingresoPesos, ticketSillon);
+          const eqObjMonthly = totalEqMensual(data.objetivo.pesos, ticketSillon);
           const totalEq = {
-            real: eqSillones(sum(data.real.sillonesUE, idxs), sum(data.real.colchonesCant, idxs), block.real),
-            obj: eqObjetivoProrrateado(data.objetivo, data.diasTranscurridos, data.diasTotal, idxs),
+            real: idxs.reduce((a, i) => a + (eqRealMonthly[i] ?? 0), 0),
+            obj: eqObjetivoProrrateado(eqObjMonthly, data.diasTranscurridos, data.diasTotal, idxs),
           };
-          const eqRealMonthly = eqSillonesMonthly(data.real.sillonesUE, data.real.colchonesCant, data.real.block);
-          const eqObjMonthly = eqSillonesMonthly(data.objetivo.sillones, data.objetivo.colchones, data.objetivo.block);
+          const eqObjAnual = eqObjMonthly.reduce((a, v) => a + v, 0);
+          const filasIngreso = filasIngresoTicket(
+            {
+              unidades: { sillones: data.real.sillonesUE, colchones: data.real.colchonesCant, block: data.real.block, reventa: data.real.reventaCant },
+              ingreso: data.real.ingresoPesos,
+              ticketObjetivo: data.objetivo.ticket,
+            },
+            idxs,
+          );
+          const ticketSillonPeriodo = idxs.length > 0 ? (ticketSillon[idxs[idxs.length - 1]!] ?? 0) : 0;
 
           return (
             <>
@@ -146,7 +153,7 @@ function VentasGerenciaInner() {
                   objetivoProrrateado={totalEq.obj}
                   unidad="u eq."
                   destacado
-                  consensuado={consensuadoDelPeriodo(periodo, eqObjMonthly, eqSillones(data.objetivoTotalAnual.sillones, data.objetivoTotalAnual.colchones, data.objetivoTotalAnual.block))}
+                  consensuado={consensuadoDelPeriodo(periodo, eqObjMonthly, eqObjAnual)}
                 />
               </div>
 
@@ -158,7 +165,14 @@ function VentasGerenciaInner() {
                   { label: 'Reventa $', tip: fuenteDe('ventas', 'Reventa $'), pct: pctOf(reventa.real, reventa.obj), real: reventa.real, objetivo: reventa.obj, format: 'currency' },
                   { label: 'Total equivalente (unid.)', tip: fuenteDe('ventas', 'Total equivalente (unid.)'), pct: pctOf(totalEq.real, totalEq.obj), real: totalEq.real, objetivo: totalEq.obj, destacado: true },
                 ]}
-                nota={`Barra hasta 180% · línea = 100% · Reventa se mide en $ y no forma parte del total equivalente en unidades. ${NOTA_EQUIVALENCIA}`}
+                nota={`Barra hasta 180% · línea = 100%. ${NOTA_EQUIVALENCIA}`}
+              />
+
+              <IngresoTicketTable
+                titulo="Ingreso $ y ticket promedio por categoría"
+                fuente="Ingreso = cantidad × precio unitario con descuento de la nota de venta (pedidos confirmados, sin IVA ni recargo de flete)."
+                filas={filasIngreso}
+                ticketSillon={ticketSillonPeriodo > 0 ? ticketSillonPeriodo : null}
               />
 
               <div className="flex flex-col gap-4">
