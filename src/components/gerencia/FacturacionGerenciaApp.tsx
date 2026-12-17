@@ -12,7 +12,9 @@ import { NOTA_EQUIVALENCIA } from './equivalencias';
 import IngresoTicketTable from './IngresoTicketTable';
 import { CATEGORIAS_EQ, filasIngresoTicket, ticketsObjetivo, totalEqMensual, type PorCategoria } from '@/lib/equivalente-por-monto';
 import FacturacionMontoChart from './FacturacionMontoChart';
-import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
+import CabeceraPeriodo from './CabeceraPeriodo';
+import { resumenCabecera } from './cabecera-calc';
+import { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
 import MedidaToggle, { seriesPorMedida, type Medida } from './MedidaToggle';
@@ -89,8 +91,8 @@ function FacturacionGerenciaInner() {
 
   const idxs = useMemo(() => idxsForPeriodo(periodo, nMeses), [periodo, nMeses]);
 
-  return (
-    <div className="flex flex-col gap-6">
+  // Fuente de los datos, medida y sincronización: va debajo de la cabecera (y sola mientras no hay datos).
+  const barraInfo = (
       <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs text-slate-400">
@@ -102,11 +104,13 @@ function FacturacionGerenciaInner() {
             <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
           </div>
         </div>
-        {data && <PeriodPicker nMeses={nMeses} periodo={periodo} onChange={setPeriodo} anio={anio} onAnioChange={setAnio} />}
         {data && <MedidaToggle medida={medida} onChange={setMedida} />}
       </div>
+  );
 
-      {data && <DiasHabilesStrip diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} idxs={idxs} />}
+  return (
+    <div className="flex flex-col gap-6">
+      {!data && barraInfo}
 
       {query.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
@@ -150,6 +154,25 @@ function FacturacionGerenciaInner() {
 
           return (
             <>
+              <CabeceraPeriodo
+                titulo="Facturación"
+                anio={anio}
+                onAnioChange={setAnio}
+                nMeses={nMeses}
+                periodo={periodo}
+                onChange={setPeriodo}
+                indicador="total equivalente"
+                {...resumenCabecera(data, nMeses, idxs, { real: eqRealMonthly, objetivo: eqObjMonthly }, [
+                  { label: 'Sillones', real: series.sillones.real, objetivo: series.sillones.objetivo },
+                  { label: 'Colchones', real: series.colchones.real, objetivo: series.colchones.objetivo },
+                  { label: 'Block', real: data.real.block, objetivo: data.objetivo.block },
+                ])}
+              />
+
+              {barraInfo}
+
+              <DiasHabilesStrip diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} idxs={idxs} />
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {[series.sillones, series.colchones].map((s, i) => {
                   const k = i === 0 ? sillones : colchones;

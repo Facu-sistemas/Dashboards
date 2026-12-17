@@ -1,0 +1,157 @@
+import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import { aniosDisponibles, TRIMESTRES } from './PeriodPicker';
+import { ETIQUETA_ESTADO, estadoDe, type EstadoSemaforo } from './semaforo';
+
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const CORTO = MESES.map((m) => m.slice(0, 3));
+
+const COLOR: Record<EstadoSemaforo, string> = {
+  cumple: 'rgb(var(--status-green))',
+  alerta: 'rgb(var(--status-yellow))',
+  'no-cumple': 'rgb(var(--status-red))',
+  'sin-dato': 'rgb(var(--slate-500) / 0.35)',
+};
+
+// Se trunca: así un 99,6% no se lee como «100%» en amarillo y el color coincide con el de las tablas de abajo.
+const textoPct = (p: number | null) => (p === null ? '—' : `${Math.floor(p)}%`);
+
+export interface MesCumplimiento {
+  /** real / objetivo prorrateado × 100; null = sin dato o mes que no empezó. */
+  pct: number | null;
+  enCurso: boolean;
+}
+
+interface Props {
+  titulo: string;
+  anio: number;
+  onAnioChange: (anio: number) => void;
+  /** Meses con datos del año elegido. */
+  nMeses: number;
+  periodo: string;
+  onChange: (p: string) => void;
+  /** Qué miden las barras y el anillo. */
+  indicador: string;
+  /** Ene..Dic del año elegido. */
+  meses: MesCumplimiento[];
+  acumulado: { hasta: number; pct: number | null; detalle: { label: string; pct: number | null }[] };
+}
+
+/** Cabecera: selector de período + evolutivo mensual de cumplimiento + anillo del acumulado, en una sola fila. */
+export default function CabeceraPeriodo({ titulo, anio, onAnioChange, nMeses, periodo, onChange, indicador, meses, acumulado }: Props) {
+  const { data: aniosOdoo } = useApiQuery<number[]>(['anios-objetivos'], '/api/anios-objetivos');
+  const anios = [...new Set([...aniosDisponibles(), ...(aniosOdoo ?? []), anio])].sort((a, b) => a - b);
+
+  const trimestre = TRIMESTRES.findIndex(([k]) => k === periodo);
+  const esMes = periodo.startsWith('M');
+  // Mes que muestra el desplegable: el elegido, o el último del trimestre / acumulado.
+  const mesSel = Math.max(0, esMes ? Number(periodo.slice(1)) : trimestre >= 0 ? Math.min(trimestre * 3 + 2, nMeses - 1) : nMeses - 1);
+  const nombrePeriodo = esMes ? `${MESES[mesSel]} ${anio}` : trimestre >= 0 ? `Q${trimestre + 1} ${anio}` : `Acumulado ${anio}`;
+
+  const boton = (activo: boolean) =>
+    `px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${activo ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`;
+  const grados = Math.min(acumulado.pct ?? 0, 100) * 3.6;
+
+  return (
+    <header className="grid items-center gap-x-8 gap-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-5 py-4 xl:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <div className="space-y-2">
+        <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">
+          {titulo} · {nombrePeriodo}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
+          <span>Período</span>
+          <select aria-label="Año" value={anio} onChange={(e) => onAnioChange(Number(e.target.value))} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100">
+            {anios.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Mes" value={mesSel} onChange={(e) => onChange(`M${e.target.value}`)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100">
+            {MESES.map((m, i) => (
+              <option key={m} value={i} disabled={i >= nMeses}>
+                {m}
+                {meses[i]?.enCurso ? ' (en curso)' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+        <span role="group" aria-label="Tipo de período" className="inline-flex overflow-hidden rounded border border-slate-700">
+          <button type="button" aria-pressed={esMes} className={boton(esMes)} onClick={() => onChange(`M${mesSel}`)}>
+            Mes
+          </button>
+          {TRIMESTRES.map(([k, idxs], n) => (
+            <button key={k} type="button" aria-pressed={periodo === k} disabled={idxs[0]! >= nMeses} className={boton(periodo === k)} onClick={() => onChange(k)}>
+              Q{n + 1}
+            </button>
+          ))}
+          <button type="button" aria-pressed={periodo === 'ACU'} className={boton(periodo === 'ACU')} onClick={() => onChange('ACU')}>
+            Acumulado
+          </button>
+        </span>
+      </div>
+
+      <div className="flex min-w-0 flex-col items-center gap-1">
+        <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+          % de cumplimiento · {indicador} · {anio}
+        </span>
+        <div className="flex max-w-full items-end gap-1 overflow-x-auto pt-1">
+          {meses.map((m, i) => {
+            const e = estadoDe(m.pct);
+            const col = COLOR[e];
+            const rayado = m.enCurso && m.pct !== null;
+            const texto = `${MESES[i]} ${anio}: ${m.pct === null ? 'sin dato' : `${textoPct(m.pct)} del objetivo (${ETIQUETA_ESTADO[e]})`}${m.enCurso ? '. Mes en curso: contra el objetivo prorrateado a días hábiles.' : ''}`;
+            return (
+              <button
+                key={i}
+                type="button"
+                disabled={i >= nMeses}
+                onClick={() => onChange(`M${i}`)}
+                title={texto}
+                aria-label={texto}
+                className={`flex w-9 shrink-0 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${periodo === `M${i}` ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
+              >
+                <span className="text-[10px] font-bold tabular-nums text-slate-400">{textoPct(m.pct)}</span>
+                <i
+                  className="block w-4 rounded-sm"
+                  style={{
+                    // La escala llega hasta 150%: por encima la barra queda al tope y manda el número.
+                    height: m.pct === null ? 8 : 8 + (Math.min(m.pct, 150) / 150) * 48,
+                    background: rayado ? `repeating-linear-gradient(45deg, ${col} 0 4px, transparent 4px 7px)` : col,
+                    border: rayado ? `1px solid ${col}` : undefined,
+                  }}
+                />
+                <span className="text-[10px] font-bold text-slate-500">{CORTO[i]}</span>
+              </button>
+            );
+          })}
+        </div>
+        <span className="text-[10px] text-slate-500">Verde ≥100% · amarillo 85–99% · rojo &lt;85% · rayado = mes en curso</span>
+      </div>
+
+      <div className="flex items-center justify-start gap-4 xl:justify-end">
+        <div className="flex flex-col items-center gap-1">
+          <span
+            className="relative inline-flex h-[96px] w-[96px] shrink-0 rounded-full"
+            style={{ background: `conic-gradient(${COLOR[estadoDe(acumulado.pct)]} 0deg ${grados}deg, rgb(var(--slate-500) / 0.3) ${grados}deg 360deg)` }}
+          >
+            <span className="absolute inset-[11px] flex flex-col items-center justify-center rounded-full bg-slate-950 text-2xl font-extrabold tabular-nums text-slate-100">
+              {textoPct(acumulado.pct)}
+            </span>
+          </span>
+          <span className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+            Acum. {acumulado.hasta > 0 ? `Ene–${CORTO[acumulado.hasta]}` : CORTO[0]}
+          </span>
+        </div>
+        <div className="flex flex-col gap-1 text-[13px] font-bold">
+          {acumulado.detalle.map((d) => (
+            <span key={d.label} className="flex items-center gap-2">
+              <i className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR[estadoDe(d.pct)] }} />
+              <b className="w-11 text-right text-base tabular-nums text-slate-100">{textoPct(d.pct)}</b>
+              <span className="text-slate-500">{d.label}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+    </header>
+  );
+}

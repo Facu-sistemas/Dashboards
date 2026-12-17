@@ -11,7 +11,9 @@ import EvolutivoSemaforo from './EvolutivoSemaforo';
 import { fuenteDe } from './fuentes';
 import FacturacionMontoChart from './FacturacionMontoChart';
 import FacturacionMixChart from './FacturacionMixChart';
-import PeriodPicker, { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
+import CabeceraPeriodo from './CabeceraPeriodo';
+import { resumenCabecera } from './cabecera-calc';
+import { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
 import FacturacionCategoriasTable from './FacturacionCategoriasTable';
@@ -62,8 +64,8 @@ function FacturacionPesosInner() {
   usePeriodoGerenciaDeUrl(setAnio, setPeriodo);
   const idxs = useMemo(() => idxsForPeriodo(periodo, nMeses), [periodo, nMeses]);
 
-  return (
-    <div className="flex flex-col gap-6">
+  // Fuente de los datos, medida y sincronización: va debajo de la cabecera (y sola mientras no hay datos).
+  const barraInfo = (
       <div className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs text-slate-400">
@@ -75,10 +77,12 @@ function FacturacionPesosInner() {
             <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
           </div>
         </div>
-        {data && <PeriodPicker nMeses={nMeses} periodo={periodo} onChange={setPeriodo} anio={anio} onAnioChange={setAnio} />}
       </div>
+  );
 
-      {data && <DiasHabilesStrip diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} idxs={idxs} />}
+  return (
+    <div className="flex flex-col gap-6">
+      {!data && barraInfo}
 
       {query.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
@@ -123,6 +127,23 @@ function FacturacionPesosInner() {
 
           return (
             <>
+              <CabeceraPeriodo
+                titulo="Facturación $"
+                anio={anio}
+                onAnioChange={setAnio}
+                nMeses={nMeses}
+                periodo={periodo}
+                onChange={setPeriodo}
+                indicador="total facturado sin flete"
+                {...resumenCabecera(data, nMeses, idxs, { real: totalSinFleteSerie, objetivo: data.objetivo.totalPesos },
+                  categorias.map((c) => ({ label: c.label.replace(' $', ''), real: c.serie, objetivo: c.mensual })),
+                )}
+              />
+
+              {barraInfo}
+
+              <DiasHabilesStrip diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} idxs={idxs} />
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <VentasGerenciaKpiCard
                   label="Total facturado $"
