@@ -162,6 +162,7 @@ export const AREAS: AreaConfig[] = [
     tabs: [
       { slug: 'numeros', name: 'Costos financieros' },
       { slug: 'liquidez', name: 'Liquidez y cumplimiento' },
+      { slug: 'presupuestos', name: 'Presupuestos' },
       { slug: 'credito-cheques', name: 'Crédito y Cheques' },
       { slug: 'distribucion-cheques', name: 'Distribución de Cheques' },
     ],

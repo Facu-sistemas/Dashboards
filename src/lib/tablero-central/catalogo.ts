@@ -83,7 +83,8 @@ export const INDICADORES: Indicador[] = [
     frecuencia: "Mensual",
     responsable: "Gerente Comercial",
     fuenteDato: 'Odoo: presupuesto aprobado del año (Plan analítico de cada línea) y asientos contables con distribución analítica',
-    destino: null,
+    destino: "/finanzas/presupuestos",
+    filtro: { area: 'COMERCIAL,DISEÑO' },
     resolver: 'presupuestoComercial',
   },
   {
@@ -568,7 +569,8 @@ export const INDICADORES: Indicador[] = [
     frecuencia: "Mensual",
     responsable: "Jefe de Producción",
     fuenteDato: 'Odoo: presupuesto aprobado del año (Plan analítico de cada línea) y asientos contables con distribución analítica',
-    destino: null,
+    destino: "/finanzas/presupuestos",
+    filtro: { area: 'PRODUCCION' },
     resolver: 'presupuestoProduccion',
   },
   {
@@ -627,8 +629,9 @@ export const INDICADORES: Indicador[] = [
     formula: "Gasto real / presupuesto × 100, acumulado de enero al mes elegido",
     frecuencia: "Mensual",
     responsable: "Responsable de RRHH",
-    fuenteDato: "Odoo: presupuesto aprobado \"PRESUPUESTO 2026\", cuenta analítica RECURSOS HUMANOS",
-    destino: null,
+    fuenteDato: "Finanzas > Presupuestos: presupuesto aprobado de Odoo (cuenta analítica RECURSOS HUMANOS) y asientos contables con distribución analítica",
+    destino: "/finanzas/presupuestos",
+    filtro: { area: 'RECURSOS HUMANOS' },
     resolver: "presupuestoRrhh",
   },
   {

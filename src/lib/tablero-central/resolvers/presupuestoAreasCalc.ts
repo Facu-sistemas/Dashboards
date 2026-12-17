@@ -28,6 +28,8 @@ export interface Utilizacion {
   realAcum: number;
   /** Posiciones del mes que más se pasan del presupuesto. */
   desvios: Desvio[];
+  /** Todas las posiciones del mes. */
+  posiciones: Desvio[];
 }
 
 /**
@@ -44,7 +46,7 @@ export function utilizacionDeAreas(
   areaDe: Map<number, string>,
 ): Utilizacion {
   const desde = `${mes.slice(0, 4)}-01`;
-  const u: Utilizacion = { plan: 0, real: 0, planAcum: 0, realAcum: 0, desvios: [] };
+  const u: Utilizacion = { plan: 0, real: 0, planAcum: 0, realAcum: 0, desvios: [], posiciones: [] };
   const porPosicion = new Map<string, Desvio>();
   const fila = (posicion: string) => {
     let d = porPosicion.get(posicion);
@@ -73,6 +75,7 @@ export function utilizacionDeAreas(
       }
     }
   }
-  u.desvios = [...porPosicion.values()].filter((d) => d.real > d.plan).sort((a, b) => b.real - b.plan - (a.real - a.plan));
+  u.posiciones = [...porPosicion.values()];
+  u.desvios = u.posiciones.filter((d) => d.real > d.plan).sort((a, b) => b.real - b.plan - (a.real - a.plan));
   return u;
 }

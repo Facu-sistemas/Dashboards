@@ -19,6 +19,6 @@ describe('utilizacionDeAreas', () => {
       { mes: '2026-02', cuentaId: 10, saldo: 300, distribucion: { '1,3': 50, '2': 50 } },
     ];
     const u = utilizacionDeAreas(['COMERCIAL'], '2026-02', 0.5, lineas, apuntes, new Map([[10, 'FLETE']]), areaDe);
-    expect(u).toEqual({ plan: 100, real: 150, planAcum: 200, realAcum: 230, desvios: [{ posicion: 'FLETE', plan: 100, real: 150 }] });
+    expect(u).toEqual({ plan: 100, real: 150, planAcum: 200, realAcum: 230, desvios: [{ posicion: 'FLETE', plan: 100, real: 150 }], posiciones: [{ posicion: 'FLETE', plan: 100, real: 150 }] });
   });
 });

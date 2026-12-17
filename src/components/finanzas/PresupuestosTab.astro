@@ -1,0 +1,16 @@
+---
+import PresupuestosApp from './PresupuestosApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Presupuestos</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Presupuesto contra gasto de todas las áreas. El presupuesto son las líneas de presupuesto de Odoo (el "Plan analítico" de cada línea es el área) y el
+      gasto, los asientos contables de esas cuentas repartidos por su distribución analítica. Las tarjetas de presupuesto del Tablero central salen de acá.
+      Solo lectura. Pasá el mouse por lo subrayado para ver de dónde sale.
+    </p>
+  </header>
+
+  <PresupuestosApp client:load />
+</div>
