@@ -1,5 +1,5 @@
 import type { Resolver } from './tipos';
-import { costoNoCalidad } from './costoNoCalidad';
+import { costoNoCalidad, costoNoCalidadComercial, costoNoCalidadLogistica, costoNoCalidadProduccion } from './costoNoCalidad';
 import { indiceMixConstante } from './indiceMixConstante';
 import { saludCliente } from './saludCliente';
 import { planVenta } from './planVenta';
@@ -36,6 +36,9 @@ import { productividadMo } from './productividadMo';
  */
 export const RESOLVERS: Record<string, Resolver> = {
   costoNoCalidad,
+  costoNoCalidadComercial,
+  costoNoCalidadProduccion,
+  costoNoCalidadLogistica,
   indiceMixConstante,
   saludCliente,
   planVenta,

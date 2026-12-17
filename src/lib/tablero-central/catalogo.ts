@@ -31,6 +31,8 @@ export interface Indicador {
   fuenteDato: string;
   /** Pestaña de la web donde vive el detalle de este indicador (al hacer click en la tarjeta). */
   destino: string | null;
+  /** Parámetros que se agregan al link para que la pestaña abra ya filtrada según la tarjeta de la que se viene. */
+  filtro?: Record<string, string>;
   /** Clave en resolvers/index.ts. null = todavía sin dato real. */
   resolver: string | null;
 }
@@ -48,7 +50,7 @@ export const INDICADORES: Indicador[] = [
     area: 'com',
     sector: "Ventas",
     tipo: 'q',
-    nombre: "Costo de la no calidad",
+    nombre: "Costo de la no calidad · Empresa",
     descripcion: "% de la facturación neta del mes",
     unidad: '%',
     decimales: 2,
@@ -61,6 +63,7 @@ export const INDICADORES: Indicador[] = [
     responsable: "Gerente Comercial",
     fuenteDato: "Planta > Calidad (CNC): notas de crédito y facturación de Odoo, parámetros por nota guardados en esa pestaña",
     destino: "/planta/calidad-cnc",
+    filtro: { dueno: 'Empresa' },
     resolver: "costoNoCalidad",
   },
   {
@@ -182,6 +185,7 @@ export const INDICADORES: Indicador[] = [
     responsable: "Jefe de Logística",
     fuenteDato: "Planta > Ajustes de inventario (10 categorías de producto final) y facturación de Odoo",
     destino: "/planta/ajustes-inventario",
+    filtro: { vista: 'completo' },
     resolver: "difInventarioPf",
   },
   {
@@ -322,6 +326,7 @@ export const INDICADORES: Indicador[] = [
     responsable: "Jefe de Logística",
     fuenteDato: "Gestión de Calidad > 5S: auditorías cargadas por área (Supabase)",
     destino: "/gestion-calidad/cinco-s",
+    filtro: { area: 'Depósito producto terminado' },
     resolver: "auditoria5sDeposito",
   },
   {
@@ -402,6 +407,7 @@ export const INDICADORES: Indicador[] = [
     responsable: "Jefe de Producción",
     fuenteDato: "Gestión de Calidad > 5S: auditorías cargadas por área (Supabase)",
     destino: "/gestion-calidad/cinco-s",
+    filtro: { area: 'Almacén' },
     resolver: "auditoria5sAlmacen",
   },
   {
@@ -542,6 +548,7 @@ export const INDICADORES: Indicador[] = [
     responsable: "Jefe de Almacén",
     fuenteDato: "ERP: stock, recetas, consumos y ajustes de inventario",
     destino: "/planta/ajustes-inventario",
+    filtro: { vista: 'completo', categorias: 'todas' },
     resolver: "difInventarioMp",
   },
   {
@@ -763,5 +770,68 @@ export const INDICADORES: Indicador[] = [
     fuenteDato: "Gestión de Calidad > SGC ISO 9001 (lo carga Laura; meses anteriores: cierres mensuales)",
     destino: "/gestion-calidad/sgc-iso",
     resolver: "avanceSgc",
+  },
+  {
+    id: 'costo-no-calidad-comercial',
+    area: 'com',
+    sector: 'Ventas',
+    tipo: 'q',
+    nombre: 'Costo de la no calidad · Comercial',
+    descripcion: '% de la facturación neta del mes, solo las notas de crédito de Comercial',
+    unidad: '%',
+    decimales: 2,
+    objetivo: 1.5,
+    direccion: '-',
+    tolerancia: 0.1,
+    acumulado: false,
+    formula: 'Pérdida de las notas de crédito que cuentan y son de Comercial / facturación neta del mes × 100. Objetivo del mes: fila Comercial de la hoja CNC de Odoo',
+    frecuencia: 'Mensual',
+    responsable: 'Gerente Comercial',
+    fuenteDato: 'Planta > Calidad (CNC): notas de crédito y facturación de Odoo, parámetros por nota guardados en esa pestaña',
+    destino: '/planta/calidad-cnc',
+    filtro: { dueno: 'Comercial' },
+    resolver: 'costoNoCalidadComercial',
+  },
+  {
+    id: 'costo-no-calidad-produccion',
+    area: 'prod',
+    sector: 'Planta',
+    tipo: 'q',
+    nombre: 'Costo de la no calidad · Producción',
+    descripcion: '% de la facturación neta del mes, solo las notas de crédito de Producción',
+    unidad: '%',
+    decimales: 2,
+    objetivo: 1.5,
+    direccion: '-',
+    tolerancia: 0.1,
+    acumulado: false,
+    formula: 'Pérdida de las notas de crédito que cuentan y son de Producción / facturación neta del mes × 100. Objetivo del mes: fila Producción de la hoja CNC de Odoo',
+    frecuencia: 'Mensual',
+    responsable: 'Gerente de Producción',
+    fuenteDato: 'Planta > Calidad (CNC): notas de crédito y facturación de Odoo, parámetros por nota guardados en esa pestaña',
+    destino: '/planta/calidad-cnc',
+    filtro: { dueno: 'Producción' },
+    resolver: 'costoNoCalidadProduccion',
+  },
+  {
+    id: 'costo-no-calidad-logistica',
+    area: 'log',
+    sector: 'Logística',
+    tipo: 'q',
+    nombre: 'Costo de la no calidad · Logística',
+    descripcion: '% de la facturación neta del mes, solo las notas de crédito de Logística',
+    unidad: '%',
+    decimales: 2,
+    objetivo: 1.5,
+    direccion: '-',
+    tolerancia: 0.1,
+    acumulado: false,
+    formula: 'Pérdida de las notas de crédito que cuentan y son de Logística / facturación neta del mes × 100. Objetivo del mes: fila Logística de la hoja CNC de Odoo',
+    frecuencia: 'Mensual',
+    responsable: 'Gerente de Logística',
+    fuenteDato: 'Planta > Calidad (CNC): notas de crédito y facturación de Odoo, parámetros por nota guardados en esa pestaña',
+    destino: '/planta/calidad-cnc',
+    filtro: { dueno: 'Logística' },
+    resolver: 'costoNoCalidadLogistica',
   },
 ];

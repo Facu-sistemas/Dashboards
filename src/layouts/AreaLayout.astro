@@ -23,6 +23,17 @@ if (!tab) throw new Error(`Unknown tab "${tabSlug}" for area "${areaSlug}"`);
       id="area-sticky"
       class="group sticky top-0 z-30 -mx-4 bg-slate-950/95 px-4 pt-3 sm:bg-slate-950/70 sm:backdrop-blur-md transition-[padding] duration-500 ease-out data-[compact=true]:pt-1"
     >
+      <!-- Botón "Volver al Tablero central": solo aparece si se llegó a esta pestaña con click en una tarjeta del tablero
+           (lo marca TableroCentralApp en sessionStorage). Si se navega a otra pestaña, la marca se borra. Va en la cabecera
+           fija para que siga a mano al scrollear. -->
+      <a
+        id="volver-tablero"
+        href="/tablero-central/indicadores"
+        class="mb-2 hidden w-fit items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-4 py-1.5 text-sm font-semibold text-slate-100 shadow-lg transition hover:border-brand-500 print:hidden"
+      >
+        <span aria-hidden="true">←</span> Volver al Tablero central
+      </a>
+
       <!-- Al scrollear, breadcrumb y título colapsan (grid 1fr→0fr) y el nombre del área reaparece chico a la derecha de las pestañas. -->
       <div class="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-500 ease-out group-data-[compact=true]:grid-rows-[0fr] group-data-[compact=true]:opacity-0">
         <div class="min-h-0 overflow-hidden">
@@ -50,15 +61,6 @@ if (!tab) throw new Error(`Unknown tab "${tabSlug}" for area "${areaSlug}"`);
     </main>
   </div>
 
-  <!-- Botón "Volver al Tablero central": solo aparece si se llegó a esta pestaña con click en una tarjeta del tablero
-       (lo marca TableroCentralApp en sessionStorage). Si se navega a otra pestaña, la marca se borra. -->
-  <a
-    id="volver-tablero"
-    href="/tablero-central/indicadores"
-    class="fixed bottom-4 left-4 z-40 hidden items-center gap-2 rounded-full border border-slate-700 bg-slate-900/95 px-4 py-2 text-sm font-semibold text-slate-100 shadow-lg transition hover:-translate-y-0.5 hover:border-brand-500 print:hidden"
-  >
-    <span aria-hidden="true">←</span> Volver al Tablero central
-  </a>
   <script is:inline>
     (() => {
       const CLAVE = 'fl-volver-tablero';
@@ -79,6 +81,50 @@ if (!tab) throw new Error(`Unknown tab "${tabSlug}" for area "${areaSlug}"`);
       // Ojo: el atributo `hidden` no alcanza, una clase de display lo pisaría; por eso se cambia la clase.
       a.classList.remove('hidden');
       a.classList.add('inline-flex');
+
+      // Baja hasta el bloque del indicador (ver lib/tablero-central/anclas.ts). Los datos llegan después que la página, así que
+      // se espera a que aparezca; si el usuario scrollea por su cuenta, se deja de intentar.
+      const ancla = marca.ancla;
+      const main = document.querySelector('main');
+      if (!ancla || !main) return;
+      // Los bloques llegan de a uno (cada uno con su consulta a Odoo): lo que carga arriba después corre el dato. Por eso se lo
+      // sigue mientras la página cambie de alto, hasta que el usuario toque algo o pase un minuto.
+      let bloque = null;
+      let pendiente = 0;
+      const seguir = () => {
+        clearTimeout(pendiente);
+        pendiente = setTimeout(() => {
+          if (!bloque || !document.contains(bloque)) {
+            bloque = buscar();
+            if (!bloque) return;
+            bloque.style.scrollMarginTop = '130px';
+            bloque.style.outline = '2px solid rgb(var(--brand-500))';
+            bloque.style.outlineOffset = '2px';
+            const marcado = bloque;
+            setTimeout(() => (marcado.style.outline = ''), 4000);
+          }
+          bloque.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        }, 150);
+      };
+      const cambios = new MutationObserver(seguir);
+      const altura = new ResizeObserver(seguir);
+      const cancelar = () => {
+        clearTimeout(pendiente);
+        cambios.disconnect();
+        altura.disconnect();
+      };
+      ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach((ev) => window.addEventListener(ev, cancelar, { once: true, passive: true }));
+      const buscar = () => {
+        for (const el of main.querySelectorAll('h2, h3, h4, p, span, div, th')) {
+          const texto = el.textContent.trim();
+          if (texto.startsWith(ancla) && texto.length < ancla.length + 90) return el.closest('.rounded-lg, .rounded-xl, .rounded-2xl') || el;
+        }
+        return null;
+      };
+      cambios.observe(main, { childList: true, subtree: true });
+      altura.observe(main);
+      setTimeout(cancelar, 60000);
+      seguir();
     })();
   </script>
 

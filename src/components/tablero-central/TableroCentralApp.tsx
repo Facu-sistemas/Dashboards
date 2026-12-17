@@ -5,6 +5,7 @@ import { exigirJson } from '@/lib/respuesta-no-json';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import Tip from '@/components/shared/Tip';
 import { AREAS } from '@/lib/areas.config';
+import { ANCLAS } from '@/lib/tablero-central/anclas';
 import { AREAS_TABLERO, INDICADORES, type AreaTablero, type Indicador } from '@/lib/tablero-central/catalogo';
 import { etiquetaPeriodo, mesesDelPeriodo, valorDelPeriodo, type Periodo } from '@/lib/tablero-central/periodo';
 import { ETIQUETA, desvio, estadoDe, formatearValor, type Estado } from '@/lib/tablero-central/semaforo';
@@ -282,12 +283,12 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
     <Tip text={hoverDe(ind, valor, f.objetivo, !!ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? ''), f.detalle)} className="block h-full">
       {ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? '') ? (
         <a
-          href={`${ind.destino}?mes=${mes}${periodo === 'mes' ? '' : `&periodo=${periodo}`}`}
+          href={`${ind.destino}?mes=${mes}${periodo === 'mes' ? '' : `&periodo=${periodo}`}${ind.filtro ? `&${new URLSearchParams(ind.filtro)}` : ''}`}
           className="block h-full"
           aria-label={`Ver detalle de ${ind.nombre}`}
           onClick={() => {
             try {
-              sessionStorage.setItem(CLAVE_VOLVER, JSON.stringify({ destino: new URL(ind.destino!, location.origin).pathname, volver: volverA }));
+              sessionStorage.setItem(CLAVE_VOLVER, JSON.stringify({ destino: ind.destino === '/compras/compras-mp' ? '/test/compras-mp-test' : new URL(ind.destino!, location.origin).pathname, volver: volverA, ancla: ANCLAS[ind.id] }));
             } catch {
               /* sin sessionStorage no hay botón de volver; el link anda igual */
             }

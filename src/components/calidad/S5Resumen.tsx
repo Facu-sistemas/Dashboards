@@ -287,7 +287,8 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
   const { meses, filas } = seguimiento;
   const [mesSel, setMesSel] = useState<string | null>(null);
   useMesDeUrl(setMesSel);
-  const [areaSel, setAreaSel] = useState<string | null>(null);
+  // Desde el Tablero central llega con el área de la tarjeta ya elegida.
+  const [areaSel, setAreaSel] = useState<string | null>(() => new URLSearchParams(location.search).get('area'));
   const mes = (mesSel && meses.includes(mesSel) ? mesSel : meses[meses.length - 1]) ?? '';
   const previo = meses[meses.indexOf(mes) - 1];
 

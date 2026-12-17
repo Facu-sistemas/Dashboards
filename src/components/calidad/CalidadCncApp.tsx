@@ -40,6 +40,9 @@ type Dueno = (typeof DUENOS)[number];
 const LS_DUENOS = 'cncDuenos';
 function duenosGuardados(): Dueno[] {
   try {
+    // Si se entra desde una tarjeta del Tablero central, manda el área de esa tarjeta ("Empresa" = todas).
+    const pedido = new URLSearchParams(location.search).get('dueno');
+    if (pedido) return DUENOS.filter((d) => d === pedido);
     const v = JSON.parse(localStorage.getItem(LS_DUENOS) ?? '[]') as unknown;
     return Array.isArray(v) ? DUENOS.filter((d) => v.includes(d)) : [];
   } catch {
@@ -239,6 +242,10 @@ function Body({
     const v = next.length === DUENOS.length ? [] : DUENOS.filter((d) => next.includes(d));
     setDuenos(v);
     try {
+      // Elegido a mano: se olvida el área que venía en el link.
+      const url = new URL(location.href);
+      url.searchParams.delete('dueno');
+      history.replaceState(null, '', url);
       localStorage.setItem(LS_DUENOS, JSON.stringify(v));
     } catch {
       /* sin almacenamiento: el filtro vale solo para esta visita */

@@ -252,6 +252,12 @@ function AjustesInner() {
   const [categorias, setCategorias] = useState<string[]>(CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
   const [productoTxt, setProductoTxt] = useState('');
   const [productId, setProductId] = useState<number | null>(null);
+  // Desde el Tablero central se abre la vista completa (donde están los desvíos); para materia prima, sin el filtro de producto final.
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get('vista') === 'completo') setVista('completo');
+    if (q.get('categorias') === 'todas') setCategorias([]);
+  }, []);
   const qs = new URLSearchParams({ year: String(year) });
   for (const c of categorias) qs.append('categoria', c);
   if (productId !== null) qs.set('productId', String(productId));

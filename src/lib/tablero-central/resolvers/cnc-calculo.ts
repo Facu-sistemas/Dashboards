@@ -40,6 +40,8 @@ export function cncDelMes(
   guardados: Record<string, Param>,
   parametros: ParametroNota[],
   importeMinimo: number,
+  /** Solo las notas de esa área; sin valor, toda la empresa. */
+  dueno?: string,
 ): { total: number; cuentan: number } {
   const params = { ...paramsPorDefecto(parametros), ...guardados };
   const info = new Map(parametros.map((p) => [claveNota(p.nota), p]));
@@ -48,7 +50,7 @@ export function cncDelMes(
   for (const n of data.notas) {
     const meta = info.get(claveNota(n.nota));
     const p = meta ? params[meta.nota] : undefined;
-    if (!meta || !p?.cuenta || n.importe < importeMinimo) continue;
+    if (!meta || !p?.cuenta || n.importe < importeMinimo || (dueno && meta.dueno !== dueno)) continue;
     cuentan++;
     total += perdida(n.importe, 0, p, n.fletePct != null ? n.fletePct / 100 : FLETE_RESPALDO, data.valorHora);
   }
