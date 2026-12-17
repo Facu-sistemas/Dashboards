@@ -34,5 +34,9 @@ export const ANCLAS: Record<string, string> = {
   'avance-sgc': 'SGC general',
   'auditoria-calidad': 'SGC general',
   'compras-urgentes': 'Compras urgentes',
-  'presupuesto-compras': 'N2.1 · Presupuesto y cumplimiento',
+  // Los tres abren Finanzas > Presupuestos con el área ya marcada: bajan al porcentaje usado.
+  'presupuesto-comercial': 'del presupuesto usado',
+  'presupuesto-produccion': 'del presupuesto usado',
+  'presupuesto-rrhh': 'del presupuesto usado',
+  'presupuesto-compras':'N2.1 · Presupuesto y cumplimiento',
 };
