@@ -33,6 +33,8 @@ export interface Indicador {
   destino: string | null;
   /** Parámetros que se agregan al link para que la pestaña abra ya filtrada según la tarjeta de la que se viene. */
   filtro?: Record<string, string>;
+  /** La tarjeta muestra en grande la cifra secundaria (los $) y el valor queda abajo; semáforo, objetivo y gráfico siguen sobre el valor. */
+  destacarSecundario?: boolean;
   /** Clave en resolvers/index.ts. null = todavía sin dato real. */
   resolver: string | null;
 }
@@ -181,7 +183,8 @@ export const INDICADORES: Indicador[] = [
     direccion: '-',
     tolerancia: 0.2,
     acumulado: false,
-    formula: "| $ neto ajustado del mes (ingresos + egresos de los ajustes de inventario, solo producto final) / facturación del mes | × 100. El valor se compara sin signo; el signo se ve en los $",
+    formula: "| $ neto ajustado del mes (ingresos + egresos de los ajustes de inventario, solo producto final) / facturación del mes | × 100. El valor se compara sin signo; el signo se ve en los $. En el período Mes la tarjeta muestra en grande los $ netos ajustados y abajo el %; el semáforo, el objetivo y el gráfico se miden sobre el %",
+    destacarSecundario: true,
     frecuencia: "Mensual",
     responsable: "Jefe de Logística",
     fuenteDato: "Planta > Ajustes de inventario (10 categorías de producto final) y facturación de Odoo",
@@ -218,11 +221,11 @@ export const INDICADORES: Indicador[] = [
     descripcion: "Eficiencia de armado de carga: cuánto del costo real se justifica con el costo ideal",
     unidad: "%",
     decimales: 1,
-    objetivo: 100,
+    objetivo: 95,
     direccion: '+',
     tolerancia: 0.1,
     acumulado: false,
-    formula: "(Costo ideal + ajustes de carga) / (costo real + fletes a clientes) × 100, de las cargas del mes. Costo real = km de cada camión × tarifa por km de su proveedor. Costo ideal = por cada línea despachada, m³ / 95 × km tope de la banda de flete de la región del cliente × 2 × tarifa por km de BENETTI. 100% = el camión costó lo que habría costado lleno y con el recorrido tipo de su zona. Es el mismo índice del Power BI de logística",
+    formula: "(Costo ideal + ajustes de carga) / (costo real + fletes a clientes) × 100, de las cargas del mes. Costo real = km de cada camión × tarifa por km de su proveedor. Costo ideal = por cada línea despachada, m³ / 95 × km tope de la banda de flete de la región del cliente × 2 × tarifa por km de BENETTI. 100% = el camión costó lo que habría costado lleno y con el recorrido tipo de su zona. Es el mismo índice del Power BI de logística. Objetivo: 95% (fijo en la web hasta que haya una tabla de objetivos en Odoo)",
     frecuencia: "Mensual",
     responsable: "Jefe de Logística",
     fuenteDato: "Logística > Costos logísticos (planilla REGISTRO DE CARGAS: cargas, km, tarifas, fletes a clientes y ajustes; m³ y región del cliente de Odoo)",
@@ -294,7 +297,7 @@ export const INDICADORES: Indicador[] = [
     area: 'log',
     sector: "Logística",
     tipo: 'q',
-    nombre: "Auditoría 5S · Línea 4S",
+    nombre: "Línea 4S",
     descripcion: "Almacén, depósito de producto terminado y carga de Logística",
     unidad: "%",
     decimales: 1,
@@ -314,7 +317,7 @@ export const INDICADORES: Indicador[] = [
     area: 'log',
     sector: "Logística",
     tipo: 'q',
-    nombre: "Auditoría 5S · Depósito producto terminado",
+    nombre: "Depósito producto terminado",
     descripcion: "El depósito de producto terminado, por separado",
     unidad: "%",
     decimales: 1,

@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { getCostoM3Periodo } from '@/lib/odoo/logistica-costos';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
+import { leerRango } from '@/lib/rango-fechas';
 import { handleApiRoute } from '@/lib/api-helpers';
 
 export const prerender = false;
@@ -13,5 +14,5 @@ export const GET: APIRoute = async ({ url }) => {
   const year = /^\d{4}$/.test(url.searchParams.get('year') ?? '') ? Number(url.searchParams.get('year')) : Number(hoy.slice(0, 4));
   const desde = idx(url.searchParams.get('desde'), Number(hoy.slice(5, 7)) - 1);
   const hasta = Math.max(desde, idx(url.searchParams.get('hasta'), desde));
-  return handleApiRoute(() => getCostoM3Periodo(year, desde, hasta));
+  return handleApiRoute(() => getCostoM3Periodo(year, desde, hasta, leerRango(url.searchParams)));
 };

@@ -4,7 +4,7 @@ import { monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
 import { numeroAR } from './rentabilidad/planilla-google';
 import { fechaIso, GID_PLANILLA, leerPestanaPlanilla } from './logistica-planilla';
-import { getFacturacionGerencia } from './facturacion-gerencia';
+import { getFacturacionGerencia, getFacturacionTotalPesosRango } from './facturacion-gerencia';
 import type { ApunteLogistica } from '@/components/logistica/ArbolGastos';
 
 /**
@@ -136,6 +136,11 @@ interface LineaVenta extends Record<string, unknown> {
 export function getDespachoValorizadoMes(mes: string): Promise<DespachoValorizadoMes> {
   return withTtlCache(`logistica:despacho-valorizado:${mes}`, ttl(mes), async () => {
     const { start, endExclusive } = monthBounds(mes);
+    return { mes, ...(await despachoValorizado(start, endExclusive)) };
+  });
+}
+
+async function despachoValorizado(start: string, endExclusive: string): Promise<Omit<DespachoValorizadoMes, 'mes'>> {
     const moves = await searchReadAll<MoveValorizado>({
       model: 'stock.move',
       domain: [
@@ -168,8 +173,7 @@ export function getDespachoValorizadoMes(mes: string): Promise<DespachoValorizad
       facturacion += signo * m.quantity * (l.surcharge_price_unit || 0);
       recupero += signo * m.quantity * (l.surcharge_price || 0);
     }
-    return { mes, facturacion, recupero, pctRecupero: facturacion - recupero > 0 ? (recupero / (facturacion - recupero)) * 100 : null, movimientos: moves.length };
-  });
+    return { facturacion, recupero, pctRecupero: facturacion - recupero > 0 ? (recupero / (facturacion - recupero)) * 100 : null, movimientos: moves.length };
 }
 
 /* ───────────────────────── 3) Índice de costo por m³ (ideal / real) ───────────────────────── */
@@ -188,6 +192,8 @@ export interface CargaCosto {
   ajuste: number;
   /** Σ km ideal de las líneas despachadas en la carga. */
   kmIdeal: number;
+  /** m³ de clientes sin región en Odoo: no tienen km ideal. */
+  m3SinRegion: number;
   costoIdeal: number;
   /** (costo ideal + ajuste) ÷ (costo real + flete a clientes) × 100. */
   indice: number | null;
@@ -238,7 +244,7 @@ interface MoveCosto extends Record<string, unknown> {
 }
 
 export function getCostoM3Mes(mes: string): Promise<CostoM3Mes> {
-  return withTtlCache(`logistica:costo-m3:${mes}`, ttl(mes), () => computeCostoM3(mes));
+  return withTtlCache(`logistica:costo-m3b:${mes}`, ttl(mes), () => computeCostoM3(mes));
 }
 
 async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
@@ -305,6 +311,7 @@ async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
   const kmIdealPorCarga: Record<string, number> = {};
   const costoIdealPorCarga: Record<string, number> = {};
   let m3SinRegion = 0;
+  const sinRegionPorCarga: Record<string, number> = {};
   for (const m of moves) {
     const pk = pickingPorId.get(m.picking_id[0]);
     const carga = pk ? cargaDeRemito.get(pk.name) : undefined;
@@ -315,6 +322,7 @@ async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
     const tope = pct === undefined ? undefined : KM_TOPE_BANDA[String(Number(pct))];
     if (tope === undefined) {
       m3SinRegion += m3;
+      sumar(sinRegionPorCarga, carga, m3);
       continue;
     }
     const kmIdeal = (m3 / CAPACIDAD_CAMION_M3) * tope * 2;
@@ -332,7 +340,7 @@ async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
       const fleteClientes = fletePorCarga[c.id] ?? 0;
       const ajuste = ajustePorCarga[c.id] ?? 0;
       const costoIdeal = costoIdealPorCarga[c.id] ?? 0;
-      return { id: c.id, fecha: c.fecha, zona: c.zona, patente: c.patente, proveedor, km: c.km, tarifa, costoReal, fleteClientes, ajuste, kmIdeal: kmIdealPorCarga[c.id] ?? 0, costoIdeal, indice: costoReal + fleteClientes > 0 ? ((costoIdeal + ajuste) / (costoReal + fleteClientes)) * 100 : null };
+      return { id: c.id, fecha: c.fecha, zona: c.zona, patente: c.patente, proveedor, km: c.km, tarifa, costoReal, fleteClientes, ajuste, kmIdeal: kmIdealPorCarga[c.id] ?? 0, m3SinRegion: sinRegionPorCarga[c.id] ?? 0, costoIdeal, indice: costoReal + fleteClientes > 0 ? ((costoIdeal + ajuste) / (costoReal + fleteClientes)) * 100 : null };
     })
     .sort((a, b) => (a.fecha === b.fecha ? a.id.localeCompare(b.id) : a.fecha.localeCompare(b.fecha)));
 
@@ -370,6 +378,45 @@ function mesesDe(year: number, desde: number, hasta: number): string[] {
   return out;
 }
 
+/** Filtro Desde / Hasta de la pestaña: fechas 'YYYY-MM-DD', las dos incluidas. */
+export interface RangoFechas {
+  del: string;
+  al: string;
+}
+
+/** Meses 'YYYY-MM' que toca el rango. */
+function mesesDelRango({ del, al }: RangoFechas): string[] {
+  const out: string[] = [];
+  for (let y = Number(del.slice(0, 4)), m = Number(del.slice(5, 7)); ; m === 12 ? ((m = 1), y++) : m++) {
+    const mes = `${y}-${String(m).padStart(2, '0')}`;
+    if (mes > al.slice(0, 7) || mes > mesActual()) return out;
+    out.push(mes);
+  }
+}
+
+const diaSiguiente = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** Gastos, facturación, apuntes y despacho de un rango de días, con el mismo criterio que los meses enteros. */
+async function periodoPorRango(rango: RangoFechas): Promise<CostosLogisticosPeriodo['periodo']> {
+  const meses = mesesDelRango(rango);
+  const hastaExcl = diaSiguiente(rango.al);
+  const [porMes, facturacion, despacho] = await Promise.all([
+    enLotes(meses, getApuntesLogisticaMes),
+    getFacturacionTotalPesosRango(rango.del, hastaExcl),
+    despachoValorizado(rango.del, hastaExcl),
+  ]);
+  const apuntes = porMes.flat().filter((a) => a.fecha >= rango.del && a.fecha <= rango.al);
+  const porCuenta: Record<string, number> = {};
+  const porEmpresa: Record<string, Record<string, number>> = {};
+  let gastos = 0;
+  for (const a of apuntes) {
+    gastos += a.importe;
+    sumar(porCuenta, a.categoria, a.importe);
+    sumar((porEmpresa[a.empresa] ??= {}), a.categoria, a.importe);
+  }
+  return { meses, gastos, facturacion, pct: facturacion > 0 && gastos > 0 ? (gastos / facturacion) * 100 : null, porCuenta, porEmpresa, apuntes, despacho };
+}
+
 /** Corre `fn` sobre los meses de a 3 a la vez (no castigar a Odoo). */
 async function enLotes<T>(meses: string[], fn: (mes: string) => Promise<T>): Promise<T[]> {
   const out: T[] = [];
@@ -405,9 +452,9 @@ export interface CostosLogisticosPeriodo {
   };
 }
 
-export async function getCostosLogisticosPeriodo(year: number, desde: number, hasta: number): Promise<CostosLogisticosPeriodo> {
+export async function getCostosLogisticosPeriodo(year: number, desde: number, hasta: number, rango?: RangoFechas): Promise<CostosLogisticosPeriodo> {
   const todos = mesesDe(year, 0, 11);
-  const elegidos = mesesDe(year, desde, hasta);
+  const elegidos = rango ? [] : mesesDe(year, desde, hasta);
   const fact = await getFacturacionGerencia(year);
   const [gastos, despacho, apuntes] = await Promise.all([enLotes(todos, getGastosLogisticaMes), enLotes(elegidos, getDespachoValorizadoMes), enLotes(elegidos, getApuntesLogisticaMes)]);
   const serie: PuntoGastos[] = todos.map((mes, i) => {
@@ -426,6 +473,7 @@ export async function getCostosLogisticosPeriodo(year: number, desde: number, ha
   const totalFact = sel.reduce((a, p) => a + p.facturacion, 0);
   const dFact = despacho.reduce((a, d) => a + d.facturacion, 0);
   const dRec = despacho.reduce((a, d) => a + d.recupero, 0);
+  if (rango) return { year, desde, hasta, serie, periodo: await periodoPorRango(rango) };
   return {
     year,
     desde,
@@ -472,33 +520,37 @@ export interface CostoM3Periodo {
   porCarga: CargaCosto[];
 }
 
-export async function getCostoM3Periodo(year: number, desde: number, hasta: number): Promise<CostoM3Periodo> {
+export async function getCostoM3Periodo(year: number, desde: number, hasta: number, rango?: RangoFechas): Promise<CostoM3Periodo> {
   const todos = mesesDe(year, 0, 11);
   const meses = await enLotes(todos, getCostoM3Mes);
   const serie: PuntoCostoM3[] = meses.map((m) => ({ mes: m.mes, indice: m.indice, costoReal: m.costoReal, costoIdeal: m.costoIdeal, camiones: m.camiones }));
-  const elegidos = meses.filter((m) => m.mes >= `${year}-${String(desde + 1).padStart(2, '0')}` && m.mes <= `${year}-${String(hasta + 1).padStart(2, '0')}`);
-  const tot = (f: (m: CostoM3Mes) => number) => elegidos.reduce((a, m) => a + f(m), 0);
-  const costoReal = tot((m) => m.costoReal);
-  const fleteClientes = tot((m) => m.fleteClientes);
-  const ajustes = tot((m) => m.ajustes);
-  const costoIdeal = tot((m) => m.costoIdeal);
+  // Con Desde / Hasta se toman los camiones por la fecha de la carga, aunque el rango cruce de año.
+  const elegidos = rango
+    ? await enLotes(mesesDelRango(rango), getCostoM3Mes)
+    : meses.filter((m) => m.mes >= `${year}-${String(desde + 1).padStart(2, '0')}` && m.mes <= `${year}-${String(hasta + 1).padStart(2, '0')}`);
+  const porCarga = elegidos.flatMap((m) => m.porCarga).filter((c) => !rango || (c.fecha >= rango.del && c.fecha <= rango.al));
+  const tot = (f: (c: CargaCosto) => number) => porCarga.reduce((a, c) => a + f(c), 0);
+  const costoReal = tot((c) => c.costoReal);
+  const fleteClientes = tot((c) => c.fleteClientes);
+  const ajustes = tot((c) => c.ajuste);
+  const costoIdeal = tot((c) => c.costoIdeal);
   return {
     year,
     desde,
     hasta,
     serie,
     periodo: {
-      camiones: tot((m) => m.camiones),
-      km: tot((m) => m.km),
-      kmIdeal: tot((m) => m.kmIdeal),
+      camiones: porCarga.length,
+      km: tot((c) => c.km),
+      kmIdeal: tot((c) => c.kmIdeal),
       costoReal,
       fleteClientes,
       ajustes,
       costoIdeal,
       indice: costoReal + fleteClientes > 0 ? ((costoIdeal + ajustes) / (costoReal + fleteClientes)) * 100 : null,
-      sinTarifa: [...new Set(elegidos.flatMap((m) => m.sinTarifa))],
-      m3SinRegion: tot((m) => m.m3SinRegion),
+      sinTarifa: [...new Set(porCarga.filter((c) => !c.tarifa).map((c) => c.patente || '(sin patente)'))],
+      m3SinRegion: tot((c) => c.m3SinRegion),
     },
-    porCarga: elegidos.flatMap((m) => m.porCarga),
+    porCarga,
   };
 }

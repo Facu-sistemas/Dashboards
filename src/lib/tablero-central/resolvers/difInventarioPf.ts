@@ -24,7 +24,7 @@ export const difInventarioPf: Resolver = async ({ mes }) => {
     secundario: {
       etiqueta: '$ neto ajustado',
       texto: pesosM(neto),
-      ayuda: 'Ingresos + egresos de los ajustes de inventario del mes, solo producto final (colchones, reventa y sillones). Negativo = se ajustó stock a la baja.',
+      ayuda: 'Ingresos + egresos de los ajustes de inventario del mes, solo producto final (colchones, reventa y sillones). Negativo = se ajustó stock a la baja. Abajo va ese importe sin signo sobre la facturación del mes: es lo que mide el semáforo contra el objetivo.',
     },
     detalle: `${r < 0 ? 'Ajuste a la baja' : 'Ajuste al alza'}: $ neto ajustado ${fmtPesos(neto)} (10 categorías de producto final, como los filtros de Planta > Ajustes de inventario) ÷ facturación del mes ${fmtPesos(facturacion)}`,
   };

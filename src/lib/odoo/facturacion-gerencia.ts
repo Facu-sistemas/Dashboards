@@ -430,6 +430,19 @@ export async function getFacturacionTotalPesosMensual(year: number, companyIds?:
   return toMonthlyArray(byMonth, months);
 }
 
+/** Lo mismo entre dos fechas (`desde` incluido, `hasta` excluido, 'YYYY-MM-DD'), para el filtro Desde / Hasta de Costos logísticos. */
+export async function getFacturacionTotalPesosRango(desde: string, hasta: string): Promise<number> {
+  const companies = await getClientesActivosCompanies();
+  const ignoredMoveIds = new Set(
+    await getIgnoredCreditNoteMoveIds(
+      companies.map((c) => c.id),
+      desde
+    )
+  );
+  const byMonth = await monthlyByCategory([], desde, hasta, ignoredMoveIds, (l) => l.price_subtotal);
+  return [...byMonth.values()].reduce((a, v) => a + v, 0);
+}
+
 /** Prefijo de la caché de este cálculo (el botón "Forzar sincronización" la descarta con `invalidateByPrefix`). */
 export const CACHE_PREFIX_FACTURACION_GERENCIA = 'facturacion-gerencia:';
 const CACHE_TTL_MS = 10 * 60 * 1000;

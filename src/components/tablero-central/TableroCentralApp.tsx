@@ -208,6 +208,8 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
   const { ind, estado, valor } = f;
   const chip = CHIP[ind.tipo];
   const color = COL[estado];
+  // Indicadores que muestran primero los $ (cifra secundaria) y dejan el % abajo. Sin cifra secundaria (trimestre/acumulado) se ven como siempre.
+  const destacado = ind.destacarSecundario && valor != null ? f.secundario : undefined;
   const cuerpo = (
     <div
       className="flex h-full min-h-[190px] flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-left transition hover:-translate-y-0.5 hover:bg-slate-900 hover:shadow-xl"
@@ -238,7 +240,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
         <div className="mt-auto flex flex-col">
           <div className="flex min-h-8 items-center justify-between gap-3">
             <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: valor == null ? 'rgb(var(--slate-600))' : color }}>
-              {valor == null ? '—' : formatearValor(ind, valor)}
+              {destacado ? destacado.texto : valor == null ? '—' : formatearValor(ind, valor)}
             </div>
             <Linea puntos={serie} color={color} />
           </div>
@@ -250,7 +252,11 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
             </div>
             {/* Renglón reservado aunque el indicador no tenga dato secundario, para que todas las cards queden alineadas. */}
             <div className="mt-1 h-4 whitespace-nowrap text-xs font-semibold text-slate-400" title={f.secundario?.ayuda}>
-              {f.secundario && valor != null && (f.secundario.semaforos ? (
+              {destacado ? (
+                <>
+                  <span className="font-bold tabular-nums text-slate-200">{formatearValor(ind, valor!)}</span> de la facturación
+                </>
+              ) : f.secundario && valor != null && (f.secundario.semaforos ? (
                 // Cantidad por color, con su rango en chico.
                 <span className="flex items-center gap-2 text-base leading-4 tabular-nums">
                   {([['rojo', '<70%'], ['amarillo', '70-79%'], ['verde', '80%+']] as const).map(([k, rango]) => (

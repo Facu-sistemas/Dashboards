@@ -5,10 +5,13 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import ArbolGastos, { type ApunteLogistica } from '@/components/logistica/ArbolGastos';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
-import PeriodPicker, { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
+import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
+import SelectorPeriodo from '@/components/shared/SelectorPeriodo';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
 import { estadoDe } from '@/lib/tablero-central/semaforo';
+import { completarRango } from '@/lib/rango-fechas';
+import type { RangoFechas } from '@/lib/odoo/logistica-costos';
 
 interface PuntoGastos {
   mes: string;
@@ -81,10 +84,13 @@ const pctTxt = (v: number | null, d = 1) => (v === null ? '—' : `${v.toLocaleS
 const etiquetaMes = (mes: string) => `${MESES[Number(mes.slice(5, 7)) - 1]} ${mes.slice(2, 4)}`;
 const fmtFecha = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
 
-function etiquetaPeriodo(per: string, year: number, desde: number, hasta: number): string {
+const fechaLarga = (iso: string) => `${iso.slice(8)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+function etiquetaPeriodo(per: string, year: number, desde: number, hasta: number, rango?: RangoFechas): string {
+  if (rango) return `${fechaLarga(rango.del)} – ${fechaLarga(rango.al)}`;
   if (per.startsWith('M')) return `${MESES[desde]} ${year}`;
-  const rango = desde === hasta ? MESES[desde] : `${MESES[desde]}–${MESES[hasta]}`;
-  return per === 'ACU' ? `Acumulado ${year} (${rango})` : `${per} ${year} (${rango})`;
+  const tramo = desde === hasta ? MESES[desde] : `${MESES[desde]}–${MESES[hasta]}`;
+  return per === 'ACU' ? `Acumulado ${year} (${tramo})` : `${per} ${year} (${tramo})`;
 }
 
 const colorEstado = (e: ReturnType<typeof estadoDe>) =>
@@ -122,10 +128,10 @@ const td = 'px-2 py-1.5';
 
 /* ───────────────────────────── LOG-02 ───────────────────────────── */
 
-function SeccionCostos({ q, per, year, desde, hasta }: { q: ReturnType<typeof useApiQuery<CostosResp>>; per: string; year: number; desde: number; hasta: number }) {
+function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<typeof useApiQuery<CostosResp>>; per: string; year: number; desde: number; hasta: number; rango?: RangoFechas }) {
   const t = useChartTheme();
   const d = q.data;
-  const etiqueta = etiquetaPeriodo(per, year, desde, hasta);
+  const etiqueta = etiquetaPeriodo(per, year, desde, hasta, rango);
   const cuentasOrden = d ? Object.entries(d.periodo.porCuenta).sort((a, b) => b[1] - a[1]) : [];
   const colores = [t.primary, t.warn, 'rgb(var(--slate-500))', t.secondary];
   const estado = d ? estadoDe(LOG02, d.periodo.pct, LOG02.objetivo) : 'sin-dato';
@@ -273,10 +279,10 @@ function SeccionCostos({ q, per, year, desde, hasta }: { q: ReturnType<typeof us
 
 /* ───────────────────────────── LOG-03 ───────────────────────────── */
 
-function SeccionCostoM3({ q, per, year, desde, hasta }: { q: ReturnType<typeof useApiQuery<CostoM3Resp>>; per: string; year: number; desde: number; hasta: number }) {
+function SeccionCostoM3({ q, per, year, desde, hasta, rango }: { q: ReturnType<typeof useApiQuery<CostoM3Resp>>; per: string; year: number; desde: number; hasta: number; rango?: RangoFechas }) {
   const t = useChartTheme();
   const d = q.data;
-  const etiqueta = etiquetaPeriodo(per, year, desde, hasta);
+  const etiqueta = etiquetaPeriodo(per, year, desde, hasta, rango);
   const estado = d ? estadoDe(LOG03, d.periodo.indice, LOG03.objetivo) : 'sin-dato';
   const datos = (d?.serie ?? []).map((p) => ({ ...p, nombre: etiquetaMes(p.mes), valor: p.indice === null ? null : Math.round(p.indice * 100) / 100 }));
   const valores = datos.map((p) => p.valor).filter((v): v is number => v !== null);
@@ -290,7 +296,7 @@ function SeccionCostoM3({ q, per, year, desde, hasta }: { q: ReturnType<typeof u
           <span className="mr-2 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-300">LOG-03</span>Índice de costo por m³ (ideal / real)
         </h3>
         <p className="text-xs text-slate-400">
-          Cuánto del costo real de los camiones se justifica con el costo ideal (camión lleno y recorrido tipo de la zona). 100 % = sin desperdicio; cuanto más bajo, más caro salió cada m³ respecto del ideal. Es el índice del Power BI de logística.
+          Cuánto del costo real de los camiones se justifica con el costo ideal (camión lleno y recorrido tipo de la zona). 100 % = sin desperdicio; cuanto más bajo, más caro salió cada m³ respecto del ideal. Es el índice del Power BI de logística. Objetivo: {LOG03.objetivo} % o más.
         </p>
       </div>
       <Carga cargando={q.isLoading && !d} error={q.isError && !d ? (q.error as Error) : null} />
@@ -302,7 +308,7 @@ function SeccionCostoM3({ q, per, year, desde, hasta }: { q: ReturnType<typeof u
               color={colorEstado(estado)}
               exacto={pctExacto(d.periodo.indice)}
               sub={`Objetivo ${LOG03.objetivo} %`}
-              hint={'(Costo ideal + ajustes de carga) ÷ (costo real + fletes a clientes) de las cargas del período, por la fecha de la carga.'}
+              hint={'(Costo ideal + ajustes de carga) ÷ (costo real + fletes a clientes) de las cargas del período, por la fecha de la carga.\nObjetivo 95 %: fijo en la web hasta que haya una tabla de objetivos en Odoo.'}
             >
               {pctTxt(d.periodo.indice)}
             </Kpi>
@@ -425,23 +431,39 @@ function Inner() {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const [per, setPer] = useState(periodoActual);
+  const [del, setDel] = useState('');
+  const [al, setAl] = useState('');
   usePeriodoGerenciaDeUrl(setYear, setPer);
-  const nMeses = year === thisYear ? new Date().getMonth() + 1 : 12;
+  // Desde / Hasta manda sobre año, mes y trimestre.
+  const rango = del || al ? completarRango(del, al) : undefined;
+  const anio = rango ? Number(rango.al.slice(0, 4)) : year;
+  const nMeses = anio === thisYear ? new Date().getMonth() + 1 : 12;
   const idxs = idxsForPeriodo(per, nMeses);
   const desde = idxs.length ? idxs[0]! : 0;
   const hasta = idxs.length ? idxs[idxs.length - 1]! : 0;
-  const qs = `year=${year}&desde=${desde}&hasta=${hasta}`;
-  const costos = useApiQuery<CostosResp>(['logistica-costos', year, desde, hasta], `/api/logistica-costos?${qs}`);
-  const costoM3 = useApiQuery<CostoM3Resp>(['logistica-costo-m3', year, desde, hasta], `/api/logistica-costo-m3?${qs}`);
+  const qs = `year=${anio}&desde=${desde}&hasta=${hasta}${rango ? `&del=${rango.del}&al=${rango.al}` : ''}`;
+  const costos = useApiQuery<CostosResp>(['logistica-costos', qs], `/api/logistica-costos?${qs}`);
+  const costoM3 = useApiQuery<CostoM3Resp>(['logistica-costo-m3', qs], `/api/logistica-costo-m3?${qs}`);
 
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
+        <SelectorPeriodo
+          anio={year}
+          periodo={per}
+          del={del}
+          al={al}
+          onChange={(v) => {
+            setYear(v.anio);
+            setPer(v.periodo);
+            setDel(v.del);
+            setAl(v.al);
+          }}
+        />
         <LastUpdated dataUpdatedAt={Math.max(costos.dataUpdatedAt, costoM3.dataUpdatedAt)} />
       </div>
-      <SeccionCostos q={costos} per={per} year={year} desde={desde} hasta={hasta} />
-      <SeccionCostoM3 q={costoM3} per={per} year={year} desde={desde} hasta={hasta} />
+      <SeccionCostos q={costos} per={per} year={anio} desde={desde} hasta={hasta} rango={rango} />
+      <SeccionCostoM3 q={costoM3} per={per} year={anio} desde={desde} hasta={hasta} rango={rango} />
     </div>
   );
 }
