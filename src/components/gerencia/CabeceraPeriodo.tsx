@@ -12,8 +12,8 @@ const COLOR: Record<EstadoSemaforo, string> = {
   'sin-dato': 'rgb(var(--slate-500) / 0.35)',
 };
 
-// Se trunca: así un 99,6% no se lee como «100%» en amarillo y el color coincide con el de las tablas de abajo.
-const textoPct = (p: number | null) => (p === null ? '—' : `${Math.floor(p)}%`);
+// Se redondea igual que las barras de cumplimiento de abajo (toFixed(0)), para que cabecera y cuerpo muestren el mismo número.
+const textoPct = (p: number | null) => (p === null ? '—' : `${p.toFixed(0)}%`);
 
 export interface MesCumplimiento {
   /** real / objetivo prorrateado × 100; null = sin dato o mes que no empezó. */

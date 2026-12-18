@@ -97,3 +97,24 @@ export function seriesPorMedida(
     },
   };
 }
+
+/**
+ * Principal de la cabecera (barras mensuales y anillo) según la medida elegida.
+ * "Completo" usa el mismo total equivalente que las barras de cumplimiento de la
+ * solapa, así cabecera y cuerpo dan el mismo número. "Unidad equivalente" y
+ * "Cantidad" suman sillones + colchones en esa medida contra la suma de sus
+ * objetivos (el objetivo es el mismo en las tres).
+ */
+export function principalPorMedida(
+  medida: Medida,
+  completo: { real: number[]; objetivo: number[] },
+  series: { sillones: SerieMedida; colchones: SerieMedida },
+): { real: number[]; objetivo: number[]; indicador: string } {
+  if (medida === 'completo') return { ...completo, indicador: 'total equivalente (completo)' };
+  const suma = (a: number[], b: number[]) => Array.from({ length: Math.max(a.length, b.length) }, (_, i) => (a[i] ?? 0) + (b[i] ?? 0));
+  return {
+    real: suma(series.sillones.real, series.colchones.real),
+    objetivo: suma(series.sillones.objetivo, series.colchones.objetivo),
+    indicador: medida === 'ue' ? 'sillones + colchones en unidad equivalente' : 'sillones + colchones en cantidad',
+  };
+}

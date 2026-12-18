@@ -16,7 +16,7 @@ import { resumenCabecera } from './cabecera-calc';
 import { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
 import CumplimientoBars from './CumplimientoBars';
 import DiasHabilesStrip from './DiasHabilesStrip';
-import MedidaToggle, { seriesPorMedida, type Medida } from './MedidaToggle';
+import MedidaToggle, { seriesPorMedida, principalPorMedida, type Medida } from './MedidaToggle';
 
 interface Props {
   dehydratedState?: DehydratedState;
@@ -78,7 +78,7 @@ function VentasGerenciaInner() {
   const nMeses = data?.mesesConDatos ?? 12;
   const [periodo, setPeriodo] = useState(periodoActual);
   usePeriodoGerenciaDeUrl(setAnio, setPeriodo);
-  const [medida, setMedida] = useState<Medida>('ue');
+  const [medida, setMedida] = useState<Medida>('completo');
 
   const idxs = useMemo(() => idxsForPeriodo(periodo, nMeses), [periodo, nMeses]);
 
@@ -140,6 +140,8 @@ function VentasGerenciaInner() {
           );
           const ticketSillonPeriodo = idxs.length > 0 ? (ticketSillon[idxs[idxs.length - 1]!] ?? 0) : 0;
 
+          const principal = principalPorMedida(medida, { real: eqRealMonthly, objetivo: eqObjMonthly }, series);
+
           return (
             <>
               <CabeceraPeriodo
@@ -149,8 +151,8 @@ function VentasGerenciaInner() {
                 nMeses={nMeses}
                 periodo={periodo}
                 onChange={setPeriodo}
-                indicador="total equivalente"
-                {...resumenCabecera(data, nMeses, idxs, { real: eqRealMonthly, objetivo: eqObjMonthly }, [
+                indicador={principal.indicador}
+                {...resumenCabecera(data, nMeses, idxs, principal, [
                   { label: 'Sillones', real: series.sillones.real, objetivo: series.sillones.objetivo },
                   { label: 'Colchones', real: series.colchones.real, objetivo: series.colchones.objetivo },
                   { label: 'Block', real: data.real.block, objetivo: data.objetivo.block },
