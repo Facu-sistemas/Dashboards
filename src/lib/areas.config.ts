@@ -243,7 +243,7 @@ export const AREAS: AreaConfig[] = [
   {
     slug: 'planta',
     name: 'Planta',
-    description: 'Carpintería, embalaje, calidad CNC y ajustes de inventario',
+    description: 'Carpintería, embalaje, calidad CNC, ajustes de inventario y mantenimiento',
     accent: 'teal',
     icon: ICONS.factory,
     tabs: [
@@ -251,6 +251,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'embalaje', name: 'Embalaje' },
       { slug: 'calidad-cnc', name: 'Calidad (CNC)' },
       { slug: 'ajustes-inventario', name: 'Ajustes de inventario' },
+      { slug: 'mantenimiento', name: 'Mantenimiento' },
     ],
   },
   {

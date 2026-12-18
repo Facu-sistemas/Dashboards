@@ -1,0 +1,20 @@
+---
+import MantenimientoApp from './MantenimientoApp';
+import { getArgentinaTodayIso } from '@/lib/odoo/oee';
+
+const hoy = getArgentinaTodayIso();
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Mantenimiento</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Paradas de máquina cargadas en Odoo › Mantenimiento. Las <strong class="font-medium text-slate-300">horas de parada</strong> son las horas
+      corridas entre la detección del problema y la reparación. Se separan en preventivas y correctivas. Las
+      <strong class="font-medium text-slate-300">horas de trabajo</strong> van de la intervención a la reparación. Tocá una máquina o un técnico para ver sus solicitudes. Las marcadas con ⚠ tienen fechas para corregir
+      en Odoo. Solo lectura de Odoo.
+    </p>
+  </header>
+
+  <MantenimientoApp client:load hoy={hoy} />
+</div>

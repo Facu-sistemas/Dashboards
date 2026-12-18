@@ -45,6 +45,7 @@ import ErDiagramTab from '@/components/test/ErDiagramTab.astro';
 import EncuestaIaTab from '@/components/test/EncuestaIaTab.astro';
 import LineasSillonTab from '@/components/produccion/LineasSillonTab.astro';
 import CalidadCncTab from '@/components/calidad/CalidadCncTab.astro';
+import MantenimientoTab from '@/components/planta/MantenimientoTab.astro';
 import FichajeReconocerTab from '@/components/fichaje/FichajeReconocerTab.astro';
 import FichajeRegistrarTab from '@/components/fichaje/FichajeRegistrarTab.astro';
 import FichajeAvisoTab from '@/components/fichaje/FichajeAvisoTab.astro';
@@ -170,6 +171,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'gerencia-general' && tabSlug === 'facturacion' && <FacturacionGerenciaTab />}
   {area.slug === 'gerencia-general' && tabSlug === 'facturacion-pesos' && <FacturacionPesosTab />}
   {area.slug === 'planta' && tabSlug === 'ajustes-inventario' && <AjustesInventarioTab />}
+  {area.slug === 'planta' && tabSlug === 'mantenimiento' && <MantenimientoTab />}
   {area.slug === 'comercial' && tabSlug === 'clientes-activos' && <ClientesActivosTab />}
   {area.slug === 'rrhh' && tabSlug === 'resumen' && <ResumenRrhhTab />}
   {area.slug === 'rrhh' && tabSlug === 'vacaciones' && <VacacionesTab />}
