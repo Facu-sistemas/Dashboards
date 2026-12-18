@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
+import { Ordenable, Th } from '@/components/finanzas/objetivos-ui';
 import { monthLabel } from './month-label';
 import { formatExactCurrency } from './amount-format';
 import type { ChequeMesPoint, ClienteCreditoRow } from '@/lib/odoo/credito-clientes';
@@ -38,40 +39,6 @@ function ChequesMesDetailRow({ meses, colSpan }: { meses: ChequeMesPoint[]; colS
   );
 }
 
-const SORT_LABELS: Record<CreditoSortBy, string> = {
-  totalPorCobrar: 'Por Cobrar',
-  totalChequesActivos: 'Cheques Activos',
-  pedidosPendientes: 'Pedidos Pendientes',
-  totalCredito: 'Total Crédito',
-  limiteCredito: 'Límite',
-};
-
-function SortableHeader({
-  sortKey,
-  active,
-  onClick,
-  title,
-}: {
-  sortKey: CreditoSortBy;
-  active: boolean;
-  onClick: () => void;
-  title?: string;
-}) {
-  return (
-    <th className="py-2 pr-4 text-right font-medium">
-      <button
-        type="button"
-        onClick={onClick}
-        title={title}
-        className={`inline-flex items-center gap-1 hover:text-slate-300 ${active ? 'text-brand-400' : ''}`}
-      >
-        {SORT_LABELS[sortKey]}
-        {active && <span aria-hidden>▾</span>}
-      </button>
-    </th>
-  );
-}
-
 /** Rojo si ya superó el límite, ámbar si está por encima del 80%, verde si hay margen — null cuando no hay límite cargado. */
 function usoLimiteColor(totalCredito: number, limiteCredito: number): string | null {
   if (limiteCredito <= 0) return null;
@@ -81,7 +48,8 @@ function usoLimiteColor(totalCredito: number, limiteCredito: number): string | n
   return 'text-status-green';
 }
 
-export default function CreditoChequesTable({ rows, chequesPorMesPorCliente, selectedPartnerId, onSelectClient, sortBy, onSortByChange }: Props) {
+// El orden inicial es el que elige el padre (sortBy, de mayor a menor); además, cada encabezado ordena asc/desc al hacer click.
+export default function CreditoChequesTable({ rows, chequesPorMesPorCliente, selectedPartnerId, onSelectClient, sortBy }: Props) {
   const [search, setSearch] = useState('');
 
   const filtered = useMemo(() => {
@@ -109,24 +77,31 @@ export default function CreditoChequesTable({ rows, chequesPorMesPorCliente, sel
         <p className="py-8 text-center text-sm text-slate-500">Sin resultados.</p>
       ) : (
         <div className="max-h-[480px] overflow-y-auto overflow-x-auto rounded border border-slate-800">
+          <Ordenable
+            filas={filtered}
+            valores={{
+              cliente: (r) => r.partnerName,
+              totalPorCobrar: (r) => r.totalPorCobrar,
+              totalChequesActivos: (r) => r.totalChequesActivos,
+              pedidosPendientes: (r) => r.pedidosPendientes,
+              totalCredito: (r) => r.totalCredito,
+              limiteCredito: (r) => r.limiteCredito,
+            }}
+          >
+            {(fs) => (
           <table className="w-full min-w-[760px] border-collapse text-sm">
             <thead className="sticky top-0 z-10 bg-slate-900">
               <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-500">
-                <th className="py-2 pl-3 pr-4 font-medium">Cliente</th>
-                <SortableHeader sortKey="totalPorCobrar" active={sortBy === 'totalPorCobrar'} onClick={() => onSortByChange('totalPorCobrar')} />
-                <SortableHeader
-                  sortKey="totalChequesActivos"
-                  active={sortBy === 'totalChequesActivos'}
-                  onClick={() => onSortByChange('totalChequesActivos')}
-                  title="Click en una fila para ver el detalle mes a mes"
-                />
-                <SortableHeader sortKey="pedidosPendientes" active={sortBy === 'pedidosPendientes'} onClick={() => onSortByChange('pedidosPendientes')} />
-                <SortableHeader sortKey="totalCredito" active={sortBy === 'totalCredito'} onClick={() => onSortByChange('totalCredito')} />
-                <SortableHeader sortKey="limiteCredito" active={sortBy === 'limiteCredito'} onClick={() => onSortByChange('limiteCredito')} />
+                <Th k="cliente" className="py-2 pl-3 pr-4 text-left font-medium">Cliente</Th>
+                <Th k="totalPorCobrar" className="py-2 pr-4 text-right font-medium">Por Cobrar</Th>
+                <Th k="totalChequesActivos" className="py-2 pr-4 text-right font-medium">Cheques Activos</Th>
+                <Th k="pedidosPendientes" className="py-2 pr-4 text-right font-medium">Pedidos Pendientes</Th>
+                <Th k="totalCredito" className="py-2 pr-4 text-right font-medium">Total Crédito</Th>
+                <Th k="limiteCredito" className="py-2 pr-4 text-right font-medium">Límite</Th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => {
+              {fs.map((r) => {
                 const selected = r.partnerId === selectedPartnerId;
                 const usoColor = usoLimiteColor(r.totalCredito, r.limiteCredito);
                 return (
@@ -177,6 +152,8 @@ export default function CreditoChequesTable({ rows, chequesPorMesPorCliente, sel
               })}
             </tbody>
           </table>
+            )}
+          </Ordenable>
         </div>
       )}
     </div>

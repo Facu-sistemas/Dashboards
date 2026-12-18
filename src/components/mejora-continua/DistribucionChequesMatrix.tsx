@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { monthLabel } from './month-label';
+import { Ordenable, Th } from '@/components/finanzas/objetivos-ui';
 import { formatCompactCurrency } from '@/components/gerencia/format';
 import { formatExactCurrency } from './amount-format';
 import type { CreditoClientesData } from '@/lib/odoo/credito-clientes';
@@ -73,6 +74,15 @@ export default function DistribucionChequesMatrix({ data }: Props) {
               arranque (dimensionado para el monto exacto más largo posible), así
               alternar compacto/exacto en una fila no recalcula el ancho de toda la
               tabla ni corre el scroll horizontal. */}
+          <Ordenable
+            filas={filtered}
+            valores={{
+              cliente: (r) => r.partnerName,
+              total: (r) => r.total,
+              ...Object.fromEntries(months.map((m) => [m, (r: MatrixRow) => r.porMes.get(m) ?? 0])),
+            }}
+          >
+            {(fs) => (
           <table className="w-full min-w-[760px] table-fixed border-collapse text-sm">
             <colgroup>
               <col className="w-[220px]" />
@@ -83,17 +93,17 @@ export default function DistribucionChequesMatrix({ data }: Props) {
             </colgroup>
             <thead className="sticky top-0 z-20 bg-slate-900">
               <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-500">
-                <th className="sticky left-0 z-20 whitespace-nowrap bg-slate-900 py-2 pl-3 pr-4 font-medium">Cliente</th>
+                <Th k="cliente" className="sticky left-0 z-20 whitespace-nowrap bg-slate-900 py-2 pl-3 pr-4 text-left font-medium">Cliente</Th>
                 {months.map((m) => (
-                  <th key={m} className="whitespace-nowrap py-2 pr-4 text-right font-medium">
+                  <Th key={m} k={m} className="whitespace-nowrap py-2 pr-4 text-right font-medium">
                     {monthLabel(m)}
-                  </th>
+                  </Th>
                 ))}
-                <th className="whitespace-nowrap py-2 pr-4 text-right font-medium text-slate-300">Total</th>
+                <Th k="total" className="whitespace-nowrap py-2 pr-4 text-right font-medium text-slate-300">Total</Th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => {
+              {fs.map((r) => {
                 const exact = r.partnerId === exactPartnerId;
                 const fmt = exact ? formatExactCurrency : formatCompactCurrency;
                 const rowBg = exact ? 'bg-slate-700/50' : 'hover:bg-slate-800/40';
@@ -132,6 +142,8 @@ export default function DistribucionChequesMatrix({ data }: Props) {
               </tr>
             </tfoot>
           </table>
+            )}
+          </Ordenable>
         </div>
       )}
     </div>

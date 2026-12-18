@@ -8,7 +8,29 @@ import PeriodPicker, { anioActual, idxsForPeriodo } from '@/components/gerencia/
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { AreaPresupuesto, PresupuestoAreas } from '@/lib/odoo/presupuesto-areas';
 import type { EmpresaFinanzas } from '@/lib/odoo/reference';
-import { BotonSync, Explica, Grafico, MESES, Resumen, SelectorEmpresa, colorEstado, n0, pct, pesos, pesosM, plata, td, tdL, th, thL, tooltipProps, useForzarSync, type Estado } from './objetivos-ui';
+import {
+  BotonSync,
+  Explica,
+  Grafico,
+  MESES,
+  Resumen,
+  SelectorEmpresa,
+  colorEstado,
+  n0,
+  pct,
+  pesos,
+  pesosM,
+  plata,
+  td,
+  tdL,
+  th,
+  thL,
+  tooltipProps,
+  useForzarSync,
+  type Estado,
+  Ordenable,
+  Th,
+} from './objetivos-ui';
 
 const NOMBRES: Record<string, string> = {
   ADMINISTRACION: 'Administración',
@@ -170,19 +192,28 @@ function Contenido() {
       </div>
 
       <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 px-3 pb-3">
+        <Ordenable filas={vista} valores={{
+          area: (a) => nombre(a.clave),
+          plan: (a) => suma([a], idxs, 'plan'),
+          real: (a) => suma([a], idxs, 'real'),
+          disp: (a) => suma([a], idxs, 'plan') - suma([a], idxs, 'real'),
+          uso: (a) => uso(suma([a], idxs, 'real'), suma([a], idxs, 'plan')),
+          acum: (a) => uso(suma([a], acumulado, 'real'), suma([a], acumulado, 'plan')),
+        }}>
+        {(fs) => (
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL}>Área</th>
-              <th className={th}><Explica text="Líneas de presupuesto de Odoo del período. El mes en curso, proporcional a los días corridos.">Presupuesto</Explica></th>
-              <th className={th}><Explica text="Asientos de las cuentas de las posiciones del área, según su distribución analítica.">Gasto</Explica></th>
-              <th className={th}><Explica text="Presupuesto − gasto. En rojo, lo que se pasó.">Disponible</Explica></th>
-              <th className={th}><Explica text="Gasto ÷ presupuesto del período. Verde hasta 100%, amarillo hasta 105%, rojo arriba.">% usado</Explica></th>
-              <th className={th}><Explica text="Gasto ÷ presupuesto de enero al último mes del período.">% acumulado</Explica></th>
+              <Th k="area" className={thL}>Área</Th>
+              <Th k="plan" className={th}><Explica text="Líneas de presupuesto de Odoo del período. El mes en curso, proporcional a los días corridos.">Presupuesto</Explica></Th>
+              <Th k="real" className={th}><Explica text="Asientos de las cuentas de las posiciones del área, según su distribución analítica.">Gasto</Explica></Th>
+              <Th k="disp" className={th}><Explica text="Presupuesto − gasto. En rojo, lo que se pasó.">Disponible</Explica></Th>
+              <Th k="uso" className={th}><Explica text="Gasto ÷ presupuesto del período. Verde hasta 100%, amarillo hasta 105%, rojo arriba.">% usado</Explica></Th>
+              <Th k="acum" className={th}><Explica text="Gasto ÷ presupuesto de enero al último mes del período.">% acumulado</Explica></Th>
             </tr>
           </thead>
           <tbody>
-            {vista.map((a) => {
+            {fs.map((a) => {
               const p = suma([a], idxs, 'plan');
               const r = suma([a], idxs, 'real');
               const posiciones = new Map<string, { plan: number; real: number }>();
@@ -223,6 +254,8 @@ function Contenido() {
             })}
           </tbody>
         </table>
+        )}
+        </Ordenable>
       </div>
       <p className="text-sm text-slate-500">
         <Explica text="Gasto en cuentas que sí tienen presupuesto, pero cuyo asiento no tiene distribución analítica de ningún área. No está sumado en ninguna: si es alto, los porcentajes quedan más bajos que la realidad.">

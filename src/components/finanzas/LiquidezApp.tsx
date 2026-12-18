@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts';
+import type { DocumentoExport } from './exportar-objetivo';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -34,6 +35,9 @@ import {
   thL,
   tooltipProps,
   useForzarSync,
+  Ordenable,
+  Th,
+  nombreEmpresa,
 } from './objetivos-ui';
 
 /* ───────────────────────────── Agregado del período ───────────────────────────── */
@@ -154,8 +158,31 @@ function PrecisionCashFlow({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
     cobros: m.futuro || m.enCurso ? null : redondear(precisionDe(m.cobrosPrevistos, m.cobrosReales), 1),
     pagos: m.futuro || m.enCurso ? null : redondear(precisionDe(m.pagosPrevistos, m.pagosReales), 1),
   }));
+  const exportar = (): DocumentoExport => ({
+    archivo: 'precision-cash-flow',
+    titulo: 'Precisión del cash flow',
+    subtitulo: `${nombreEmpresa(d.empresa)} · ${p.etiqueta}`,
+    resumen: [
+      ['Precisión', pct(p.precision, 1)],
+      ['Precisión de cobros', pct(precisionDe(p.meses.reduce((a, x) => a + x.cobrosPrevistos, 0), p.meses.reduce((a, x) => a + x.cobrosReales, 0)), 1)],
+      ['Desvío', plata(p.desvio)],
+      ['Previsto (cobros + pagos)', plata(p.previsto)],
+    ],
+    tablas: [
+      {
+        nombre: 'Previsto contra real',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Cobros previstos', formato: 'pesos' }, { titulo: 'Cobrado', formato: 'pesos' }, { titulo: 'Pagos previstos', formato: 'pesos' }, { titulo: 'Pagado', formato: 'pesos' }, { titulo: 'Precisión', formato: 'pct' }],
+        filas: p.meses.map((m) => [etiquetaMes(m.mes), m.cobrosPrevistos, m.cobrosReales, m.pagosPrevistos, m.pagosReales, m.precision]),
+      },
+      {
+        nombre: 'Real por medio',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Cobrado en efectivo', formato: 'pesos' }, { titulo: 'Cobrado por banco', formato: 'pesos' }, { titulo: 'Cobrado en cheques', formato: 'pesos' }, { titulo: 'Pagado en efectivo', formato: 'pesos' }, { titulo: 'Pagado por banco', formato: 'pesos' }, { titulo: 'Pagado con cheques', formato: 'pesos' }],
+        filas: p.meses.map((m) => [etiquetaMes(m.mes), m.cobrado.efectivo, m.cobrado.banco, m.cobrado.cheque, m.pagado.efectivo, m.pagado.banco, m.pagado.cheque]),
+      },
+    ],
+  });
   return (
-    <Objetivo numero="Objetivo 2.1" titulo="Precisión del cash flow" subtitulo="Qué tan cerca estuvo la plata que entró y salió de lo que se esperaba para el mes, con cada cliente a su plazo pactado (30, 60, 90, 120 días…). 100% = entró y salió exactamente lo previsto.">
+    <Objetivo numero="Objetivo 2.1" exportar={exportar} titulo="Precisión del cash flow" subtitulo="Qué tan cerca estuvo la plata que entró y salió de lo que se esperaba para el mes, con cada cliente a su plazo pactado (30, 60, 90, 120 días…). 100% = entró y salió exactamente lo previsto.">
       <Resumen
         valor={pct(p.precision, 1)}
         referencia="de precisión"
@@ -200,19 +227,28 @@ function PrecisionCashFlow({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
         </Grafico>
       ))}
       <Plegable titulo="Previsto contra real por mes" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <Ordenable filas={mesesConDatos(d)} valores={{
+          mes: (m) => m.mes,
+          cobrosPrev: (m) => m.cobrosPrevistos,
+          cobrado: (m) => m.cobrosReales,
+          pagosPrev: (m) => m.pagosPrevistos,
+          pagado: (m) => m.pagosReales,
+          precision: (m) => m.precision,
+        }}>
+        {(fs) => (
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL}>Mes</th>
-              <th className={th}><Explica text="Facturas de clientes en las cuotas de su plazo pactado.">Cobros previstos</Explica></th>
-              <th className={th}><Explica text="Cobrado en efectivo, banco y cheques (por fecha de pago del cheque). Click en la fila para verlo por medio.">Cobrado</Explica></th>
-              <th className={th}><Explica text="Cuotas de facturas de proveedor que vencen en el mes más el presupuesto de lo que se paga por asiento.">Pagos previstos</Explica></th>
-              <th className={th}><Explica text="Todo lo pagado en efectivo, banco y cheques. Click en la fila para verlo por medio.">Pagado</Explica></th>
-              <th className={th}>Precisión</th>
+              <Th k="mes" className={thL}>Mes</Th>
+              <Th k="cobrosPrev" className={th}><Explica text="Facturas de clientes en las cuotas de su plazo pactado.">Cobros previstos</Explica></Th>
+              <Th k="cobrado" className={th}><Explica text="Cobrado en efectivo, banco y cheques (por fecha de pago del cheque). Click en la fila para verlo por medio.">Cobrado</Explica></Th>
+              <Th k="pagosPrev" className={th}><Explica text="Cuotas de facturas de proveedor que vencen en el mes más el presupuesto de lo que se paga por asiento.">Pagos previstos</Explica></Th>
+              <Th k="pagado" className={th}><Explica text="Todo lo pagado en efectivo, banco y cheques. Click en la fila para verlo por medio.">Pagado</Explica></Th>
+              <Th k="precision" className={th}>Precisión</Th>
             </tr>
           </thead>
           <tbody>
-            {mesesConDatos(d).map((m) => (
+            {fs.map((m) => (
               <Fragment key={m.mes}>
                 <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
                   <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
@@ -244,6 +280,8 @@ function PrecisionCashFlow({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
             ))}
           </tbody>
         </table>
+        )}
+        </Ordenable>
       </Plegable>
     </Objetivo>
   );
@@ -256,8 +294,31 @@ function FinanciacionNoPlanificada({ d, p }: { d: LiquidezFinanzas; p: Periodo }
   const [abierto, setAbierto] = useState(false);
   const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), comprado: m.futuro ? null : Math.round(m.compradoUrgente), pagado: m.futuro ? null : Math.round(m.pagadoUrgente) }));
   const primera = d.urgentes.length ? d.urgentes[d.urgentes.length - 1]!.fecha : null;
+  const exportar = (): DocumentoExport => ({
+    archivo: 'financiacion-no-planificada',
+    titulo: 'Financiación no planificada',
+    subtitulo: `${nombreEmpresa(d.empresa)} · ${p.etiqueta}`,
+    resumen: [
+      ['Pagado de compras urgentes', plata(p.pagadoUrgente)],
+      ['Comprado urgente', plata(p.compradoUrgente)],
+      ['Pagado a proveedores en total', plata(p.pagosProveedores)],
+      ['% de lo pagado a proveedores', pct(p.pagosProveedores > 0 ? (p.pagadoUrgente / p.pagosProveedores) * 100 : null, 2)],
+    ],
+    tablas: [
+      {
+        nombre: 'Por mes',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Comprado urgente', formato: 'pesos' }, { titulo: 'Pagado urgente', formato: 'pesos' }],
+        filas: p.meses.map((m) => [etiquetaMes(m.mes), m.compradoUrgente, m.pagadoUrgente]),
+      },
+      {
+        nombre: 'Órdenes urgentes',
+        columnas: [{ titulo: 'Orden' }, { titulo: 'Fecha' }, { titulo: 'Proveedor' }, { titulo: 'Motivo' }, { titulo: 'Comprado', formato: 'pesos' }, { titulo: 'Pagado', formato: 'pesos' }, { titulo: 'Pagos' }],
+        filas: d.urgentes.map((o) => [o.orden, o.fecha.split('-').reverse().join('/'), o.proveedor, o.motivo || null, o.comprado, o.pagado, o.pagos.map((x) => `${x.fecha.split('-').reverse().join('/')} ${pesos(x.monto)}`).join(' · ') || 'sin pagos']),
+      },
+    ],
+  });
   return (
-    <Objetivo numero="Objetivo 2.2" titulo="Financiación no planificada" subtitulo="Cuánto se pagó de las compras no planificadas (órdenes de compra marcadas como urgentes). Una cosa es comprar y otra es pagar.">
+    <Objetivo numero="Objetivo 2.2" exportar={exportar} titulo="Financiación no planificada" subtitulo="Cuánto se pagó de las compras no planificadas (órdenes de compra marcadas como urgentes). Una cosa es comprar y otra es pagar.">
       <Resumen
         valor={pesos(p.pagadoUrgente)}
         valorCorto={pesosM(p.pagadoUrgente)}
@@ -283,20 +344,30 @@ function FinanciacionNoPlanificada({ d, p }: { d: LiquidezFinanzas; p: Periodo }
         </BarChart>
       </Grafico>
       <Plegable titulo={`Órdenes urgentes (${d.urgentes.length})`} abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
+        <Ordenable filas={d.urgentes} valores={{
+          orden: (o) => o.orden,
+          fecha: (o) => o.fecha,
+          proveedor: (o) => o.proveedor,
+          motivo: (o) => o.motivo,
+          comprado: (o) => o.comprado,
+          pagado: (o) => o.pagado,
+          pagos: (o) => o.pagos[0]?.fecha,
+        }}>
+        {(fs) => (
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL}>Orden</th>
-              <th className={thL}>Fecha</th>
-              <th className={thL}>Proveedor</th>
-              <th className={thL}><Explica text="Motivo que cargó el comprador en la orden (x_studio_motivo).">Motivo</Explica></th>
-              <th className={th}>Comprado</th>
-              <th className={th}>Pagado</th>
-              <th className={thL}><Explica text="Fecha de cada pago conciliado con las facturas de la orden.">Pagos</Explica></th>
+              <Th k="orden" className={thL}>Orden</Th>
+              <Th k="fecha" className={thL}>Fecha</Th>
+              <Th k="proveedor" className={thL}>Proveedor</Th>
+              <Th k="motivo" className={thL}><Explica text="Motivo que cargó el comprador en la orden (x_studio_motivo).">Motivo</Explica></Th>
+              <Th k="comprado" className={th}>Comprado</Th>
+              <Th k="pagado" className={th}>Pagado</Th>
+              <Th k="pagos" className={thL}><Explica text="Fecha de cada pago conciliado con las facturas de la orden.">Pagos</Explica></Th>
             </tr>
           </thead>
           <tbody>
-            {d.urgentes.map((o) => (
+            {fs.map((o) => (
               <tr key={o.orden} className="border-t border-slate-800">
                 <td className={`${tdL} font-mono text-xs`}>{o.orden}</td>
                 <td className={tdL}>{o.fecha.split('-').reverse().join('/')}</td>
@@ -309,6 +380,8 @@ function FinanciacionNoPlanificada({ d, p }: { d: LiquidezFinanzas; p: Periodo }
             ))}
           </tbody>
         </table>
+        )}
+        </Ordenable>
       </Plegable>
     </Objetivo>
   );
@@ -323,8 +396,44 @@ function CoberturaLiquidez({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
   const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), coeficiente: m.enCurso ? null : redondear(m.coeficiente) }));
   const entra = (m: MesLiquidez) => m.efectivoInicial + m.cobertura.cobros;
   const sale = (m: MesLiquidez) => m.cobertura.salidas;
+  const exportar = (): DocumentoExport => ({
+    archivo: 'cobertura-de-liquidez',
+    titulo: 'Cobertura de liquidez',
+    subtitulo: `${nombreEmpresa(d.empresa)} · ${p.etiqueta}`,
+    resumen: [
+      ['Cobertura', c?.coeficiente == null ? '—' : n2.format(c.coeficiente)],
+      ['Mes', c ? `${etiquetaMes(c.mes)} (${c.esReal ? 'real' : 'proyectado'})` : '—'],
+      ['Efectivo al empezar el mes', c ? plata(c.efectivoInicial) : '—'],
+      ['Entra', c ? plata(c.cobertura.cobros) : '—'],
+      ['Sale', c ? plata(c.cobertura.salidas) : '—'],
+    ],
+    tablas: [
+      {
+        nombre: 'Por mes',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Efectivo inicial', formato: 'pesos' }, { titulo: 'Entra', formato: 'pesos' }, { titulo: 'Sale', formato: 'pesos' }, { titulo: 'Sobra / falta', formato: 'pesos' }, { titulo: 'Cobertura', formato: 'dec' }, { titulo: 'Base' }],
+        filas: p.meses.map((m) => [etiquetaMes(m.mes), m.efectivoInicial, m.cobertura.cobros, m.cobertura.salidas, entra(m) - sale(m), m.coeficiente, m.esReal ? 'Real' : 'Proyectado']),
+      },
+      {
+        nombre: 'Por concepto',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Concepto' }, { titulo: 'Entra', formato: 'pesos' }, { titulo: 'Sale', formato: 'pesos' }],
+        filas: p.meses.flatMap((m) =>
+          m.esReal
+            ? [
+                [etiquetaMes(m.mes), 'Cobrado en efectivo', m.cobrado.efectivo, null],
+                [etiquetaMes(m.mes), 'Cobrado por banco', m.cobrado.banco, null],
+                [etiquetaMes(m.mes), 'Cobrado en cheques', m.cobrado.cheque, null],
+                [etiquetaMes(m.mes), 'Préstamos', m.prestamos, null],
+                [etiquetaMes(m.mes), 'Pagado en efectivo', null, m.pagado.efectivo],
+                [etiquetaMes(m.mes), 'Pagado por banco', null, m.pagado.banco],
+                [etiquetaMes(m.mes), 'Pagado con cheques', null, m.pagado.cheque],
+              ]
+            : m.partidas.map((x) => [etiquetaMes(m.mes), `Presupuesto: ${x.nombre}`, null, x.monto]),
+        ),
+      },
+    ],
+  });
   return (
-    <Objetivo numero="Objetivo 2.3" titulo="Cobertura de liquidez" subtitulo="Con lo que había en caja más lo que entra en el mes, cuántas veces se cubre lo que sale. Los meses cerrados con lo real; el mes en curso, con lo proyectado. Por debajo de 1 no alcanza.">
+    <Objetivo numero="Objetivo 2.3" exportar={exportar} titulo="Cobertura de liquidez" subtitulo="Con lo que había en caja más lo que entra en el mes, cuántas veces se cubre lo que sale. Los meses cerrados con lo real; el mes en curso, con lo proyectado. Por debajo de 1 no alcanza.">
       <Resumen
         valor={c?.coeficiente == null ? '—' : n2.format(c.coeficiente)}
         referencia={c ? `en ${etiquetaMes(c.mes)} (${c.esReal ? 'real' : 'proyectado'})` : ''}
@@ -344,19 +453,28 @@ function CoberturaLiquidez({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
         </LineChart>
       </Grafico>
       <Plegable titulo="Lo que entra y lo que sale por mes" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <Ordenable filas={mesesConDatos(d)} valores={{
+          mes: (m) => m.mes,
+          inicial: (m) => m.efectivoInicial,
+          entra: (m) => m.cobertura.cobros,
+          sale: (m) => m.cobertura.salidas,
+          sobra: (m) => entra(m) - sale(m),
+          cobertura: (m) => m.coeficiente,
+        }}>
+        {(fs) => (
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL}>Mes</th>
-              <th className={th}><Explica text="Saldo de la cuenta Efectivo de las dos empresas al empezar el mes.">Efectivo inicial</Explica></th>
-              <th className={th}><Explica text="Mes cerrado: cobrado en efectivo, banco y cheques, más préstamos. Proyectado: cobros previstos.">Entra</Explica></th>
-              <th className={th}><Explica text="Mes cerrado: todo lo pagado. Proyectado: cuotas de proveedores más presupuesto de sueldos y cargas.">Sale</Explica></th>
-              <th className={th}><Explica text="Efectivo inicial + lo que entra − lo que sale.">Sobra / falta</Explica></th>
-              <th className={th}>Cobertura</th>
+              <Th k="mes" className={thL}>Mes</Th>
+              <Th k="inicial" className={th}><Explica text="Saldo de la cuenta Efectivo de las dos empresas al empezar el mes.">Efectivo inicial</Explica></Th>
+              <Th k="entra" className={th}><Explica text="Mes cerrado: cobrado en efectivo, banco y cheques, más préstamos. Proyectado: cobros previstos.">Entra</Explica></Th>
+              <Th k="sale" className={th}><Explica text="Mes cerrado: todo lo pagado. Proyectado: cuotas de proveedores más presupuesto de sueldos y cargas.">Sale</Explica></Th>
+              <Th k="sobra" className={th}><Explica text="Efectivo inicial + lo que entra − lo que sale.">Sobra / falta</Explica></Th>
+              <Th k="cobertura" className={th}>Cobertura</Th>
             </tr>
           </thead>
           <tbody>
-            {mesesConDatos(d).map((m) => (
+            {fs.map((m) => (
               <Fragment key={m.mes}>
                 <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
                   <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
@@ -390,6 +508,8 @@ function CoberturaLiquidez({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
             ))}
           </tbody>
         </table>
+        )}
+        </Ordenable>
       </Plegable>
     </Objetivo>
   );
@@ -401,8 +521,29 @@ function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
   const t = useChartTheme();
   const det = useDetalle(d.meses);
   const datos = d.meses.map((m) => ({ nombre: etiquetaMes(m.mes), fondo: m.fondoOcioso === null ? null : Math.round(m.fondoOcioso) }));
+  const exportar = (): DocumentoExport => ({
+    archivo: 'fondo-ocioso',
+    titulo: 'Fondo ocioso promedio',
+    subtitulo: `${nombreEmpresa(d.empresa)} · ${p.etiqueta}`,
+    resumen: [
+      ['Saldo diario promedio', p.fondoOcioso === null ? '—' : plata(p.fondoOcioso)],
+      ['Cuentas', d.cuentasFondo.map((x) => `${x.codigo} ${x.nombre}`).join(', ')],
+    ],
+    tablas: [
+      {
+        nombre: 'Por mes',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Días', formato: 'num' }, { titulo: 'Promedio', formato: 'pesos' }],
+        filas: p.meses.map((m) => [etiquetaMes(m.mes), m.diasFondo, m.fondoOcioso]),
+      },
+      {
+        nombre: 'Por empresa',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Cuenta' }, { titulo: 'Promedio', formato: 'pesos' }],
+        filas: p.meses.flatMap((m) => m.fondoPorCuenta.map((c) => [etiquetaMes(m.mes), `${c.codigo} ${c.nombre}`, c.promedio])),
+      },
+    ],
+  });
   return (
-    <Objetivo numero="Objetivo 2.4" titulo="Fondo ocioso promedio" subtitulo="Saldo promedio de cada día del mes de la cuenta Efectivo de Frontera Living más la de Presupuesto. Sin objetivo: es el cálculo.">
+    <Objetivo numero="Objetivo 2.4" exportar={exportar} titulo="Fondo ocioso promedio" subtitulo="Saldo promedio de cada día del mes de la cuenta Efectivo de Frontera Living más la de Presupuesto. Sin objetivo: es el cálculo.">
       <Resumen
         valor={p.fondoOcioso === null ? '—' : pesos(p.fondoOcioso)}
         valorCorto={p.fondoOcioso === null ? undefined : pesosM(p.fondoOcioso)}
@@ -420,16 +561,22 @@ function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
         </BarChart>
       </Grafico>
       <Plegable titulo="Promedio por mes y por empresa" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <Ordenable filas={mesesConDatos(d)} valores={{
+          mes: (m) => m.mes,
+          dias: (m) => m.diasFondo,
+          promedio: (m) => m.fondoOcioso,
+        }}>
+        {(fs) => (
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL}>Mes</th>
-              <th className={th}><Explica text="Días que entran en el promedio (todos los del mes; el mes en curso, hasta hoy).">Días</Explica></th>
-              <th className={th}>Promedio</th>
+              <Th k="mes" className={thL}>Mes</Th>
+              <Th k="dias" className={th}><Explica text="Días que entran en el promedio (todos los del mes; el mes en curso, hasta hoy).">Días</Explica></Th>
+              <Th k="promedio" className={th}>Promedio</Th>
             </tr>
           </thead>
           <tbody>
-            {mesesConDatos(d).map((m) => (
+            {fs.map((m) => (
               <Fragment key={m.mes}>
                 <tr className={filaMes(det.mesAbierto === m.mes)} onClick={() => det.alternarMes(m.mes)}>
                   <CeldaMes m={m} abierto={det.mesAbierto === m.mes} />
@@ -450,6 +597,8 @@ function FondoOcioso({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
             ))}
           </tbody>
         </table>
+        )}
+        </Ordenable>
       </Plegable>
     </Objetivo>
   );
@@ -462,8 +611,30 @@ function PresupuestoCompra({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
   const det = useDetalle(d.presupuestoMp);
   const cumplimiento = p.mpReal > 0 ? (p.mpPresupuestado / p.mpReal) * 100 : null;
   const datos = d.presupuestoMp.map((m) => ({ nombre: `${etiquetaMes(m.mes)}${m.tipo === 'retro' ? '*' : ''}`, presupuestado: Math.round(m.presupuestado), real: Math.round(m.real) }));
+  const exportar = (): DocumentoExport => ({
+    archivo: 'cumplimiento-presupuesto-de-compra',
+    titulo: 'Cumplimiento del presupuesto de compra',
+    subtitulo: `${nombreEmpresa(d.empresa)} · ${p.etiqueta}`,
+    resumen: [
+      ['Comprado (real)', p.mp.length ? plata(p.mpReal) : '—'],
+      ['Presupuestado', p.mp.length ? plata(p.mpPresupuestado) : '—'],
+      ['Cumplimiento', cumplimiento === null ? '—' : `${n0.format(cumplimiento)}%`],
+    ],
+    tablas: [
+      {
+        nombre: 'Por mes',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Base' }, { titulo: 'Presupuestado', formato: 'pesos' }, { titulo: 'Real', formato: 'pesos' }, { titulo: 'Cumplimiento', formato: 'pct' }],
+        filas: d.presupuestoMp.map((m) => [etiquetaMes(m.mes), m.tipo === 'retro' ? 'Prueba retrospectiva' : m.version ?? 'Versión aprobada', m.presupuestado, m.real, m.real > 0 ? (m.presupuestado / m.real) * 100 : null]),
+      },
+      {
+        nombre: 'Por categoría',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Categoría' }, { titulo: 'Presupuestado', formato: 'pesos' }, { titulo: 'Real', formato: 'pesos' }],
+        filas: d.presupuestoMp.flatMap((m) => m.categorias.map((x) => [etiquetaMes(m.mes), x.categoria, x.presupuestado, x.real])),
+      },
+    ],
+  });
   return (
-    <Objetivo numero="Objetivo 2.5" titulo="Cumplimiento del presupuesto de compra" subtitulo="Solo materia prima. Presupuestado ÷ real × 100, de los meses que mide Compras > Presupuesto y cumplimiento MP.">
+    <Objetivo numero="Objetivo 2.5" exportar={exportar} titulo="Cumplimiento del presupuesto de compra" subtitulo="Solo materia prima. Presupuestado ÷ real × 100, de los meses que mide Compras > Presupuesto y cumplimiento MP.">
       <Resumen
         valor={p.mp.length ? pesos(p.mpReal) : '—'}
         valorCorto={p.mp.length ? pesosM(p.mpReal) : undefined}
@@ -485,18 +656,26 @@ function PresupuestoCompra({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
         </BarChart>
       </Grafico>
       <Plegable titulo="Detalle por mes y por categoría" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <Ordenable filas={d.presupuestoMp} valores={{
+          mes: (m) => m.mes,
+          base: (m) => (m.tipo === 'retro' ? 'Prueba retrospectiva' : m.version ?? 'Versión aprobada'),
+          presupuestado: (m) => m.presupuestado,
+          real: (m) => m.real,
+          cumplimiento: (m) => (m.real > 0 ? m.presupuestado / m.real : null),
+        }}>
+        {(fs) => (
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL}>Mes</th>
-              <th className={thL}>Base</th>
-              <th className={th}>Presupuestado</th>
-              <th className={th}>Real</th>
-              <th className={th}>Cumplimiento</th>
+              <Th k="mes" className={thL}>Mes</Th>
+              <Th k="base" className={thL}>Base</Th>
+              <Th k="presupuestado" className={th}>Presupuestado</Th>
+              <Th k="real" className={th}>Real</Th>
+              <Th k="cumplimiento" className={th}>Cumplimiento</Th>
             </tr>
           </thead>
           <tbody>
-            {d.presupuestoMp.map((m) => {
+            {fs.map((m) => {
               const c = m.real > 0 ? (m.presupuestado / m.real) * 100 : null;
               return (
                 <Fragment key={m.mes}>
@@ -525,6 +704,8 @@ function PresupuestoCompra({ d, p }: { d: LiquidezFinanzas; p: Periodo }) {
             })}
           </tbody>
         </table>
+        )}
+        </Ordenable>
       </Plegable>
     </Objetivo>
   );
@@ -554,8 +735,43 @@ function PlazosAcordados({ d, p: delTab }: { d: LiquidezFinanzas; p: Periodo }) 
     cobrado: x.cobrado,
   }));
   const pctEnPlazo = p.cobradoPlazo > 0 ? (p.enPlazo / p.cobradoPlazo) * 100 : null;
+  const exportar = (): DocumentoExport => ({
+    archivo: 'cumplimiento-plazos-acordados',
+    titulo: 'Cumplimiento de plazos acordados',
+    subtitulo: `${nombreEmpresa(d.empresa)} · ${p.etiqueta}`,
+    resumen: [
+      ['DSO efectivo', diasTxt(p.efectivo)],
+      ['Plazo acordado', diasTxt(p.plazo)],
+      ['Cumplimiento', cumplimiento === null ? '—' : `${n0.format(cumplimiento)}%`],
+      ['Cobrado dentro del plazo', pct(pctEnPlazo, 0)],
+    ],
+    tablas: [
+      {
+        nombre: 'Por término de pago',
+        columnas: [{ titulo: 'Término de pago' }, { titulo: 'Plazo acordado', formato: 'dias' }, { titulo: 'Cobrado', formato: 'pesos' }, { titulo: 'DSO efectivo', formato: 'dias' }, { titulo: 'Mora', formato: 'dias' }, { titulo: 'Dentro del plazo', formato: 'pct' }, { titulo: 'Cumplimiento', formato: 'pct' }],
+        filas: p.terminos.map((x) => {
+          const ef = x.cobrado > 0 ? x.diasEfectivo / x.cobrado : null;
+          return [x.nombre, x.plazo, x.cobrado, ef, ef !== null ? ef - x.plazo : null, x.cobrado > 0 ? (x.enPlazo / x.cobrado) * 100 : null, cumplimientoPlazo(x.plazo, ef)];
+        }),
+      },
+      {
+        nombre: 'Por mes',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Cobrado', formato: 'pesos' }, { titulo: 'Plazo acordado', formato: 'dias' }, { titulo: 'DSO efectivo', formato: 'dias' }, { titulo: 'Mora', formato: 'dias' }, { titulo: 'Dentro del plazo', formato: 'pct' }, { titulo: 'Cumplimiento', formato: 'pct' }],
+        filas: p.meses.map((m) => [etiquetaMes(m.mes), m.cobradoDso, m.plazoAcordado, m.dsoEfectivo, m.plazoAcordado !== null && m.dsoEfectivo !== null ? m.dsoEfectivo - m.plazoAcordado : null, m.cobradoDso > 0 ? (m.enPlazo / m.cobradoDso) * 100 : null, cumplimientoPlazo(m.plazoAcordado, m.dsoEfectivo)]),
+      },
+      {
+        nombre: 'Por cliente',
+        columnas: [{ titulo: 'Mes' }, { titulo: 'Cliente' }, { titulo: 'Cobrado', formato: 'pesos' }, { titulo: 'Plazo acordado', formato: 'dias' }, { titulo: 'DSO efectivo', formato: 'dias' }, { titulo: 'Mora', formato: 'dias' }],
+        filas: p.meses.flatMap((m) =>
+          (d.clientesDso[m.mes] ?? [])
+            .filter((x) => x.montoPlazo > 0)
+            .map((x) => [etiquetaMes(m.mes), x.cliente, x.montoPlazo, x.diasPlazo / x.montoPlazo, x.diasEfectivoPlazo / x.montoPlazo, x.diasEfectivoPlazo / x.montoPlazo - x.diasPlazo / x.montoPlazo]),
+        ),
+      },
+    ],
+  });
   return (
-    <Objetivo numero="Objetivo 2.6" titulo="Cumplimiento de plazos acordados" subtitulo="Plazo pactado con cada cliente (30, 60, 90, 120 días…) contra el DSO efectivo: días desde la factura hasta que la plata está disponible.">
+    <Objetivo numero="Objetivo 2.6" exportar={exportar} titulo="Cumplimiento de plazos acordados" subtitulo="Plazo pactado con cada cliente (30, 60, 90, 120 días…) contra el DSO efectivo: días desde la factura hasta que la plata está disponible.">
       <label className="flex w-fit items-center gap-2 text-sm text-slate-400">
         Mes
         <select value={mesFiltro} onChange={(e) => setMesFiltro(e.target.value)} className="h-9 rounded border border-slate-700 bg-slate-900 px-2 text-sm text-slate-200">
@@ -612,21 +828,32 @@ function PlazosAcordados({ d, p: delTab }: { d: LiquidezFinanzas; p: Periodo }) 
         </BarChart>
       </Grafico>
       <Plegable titulo="Detalle por término de pago" abierto={abiertoTerminos} onToggle={() => setAbiertoTerminos((v) => !v)}>
+        <Ordenable filas={p.terminos} valores={{
+          termino: (x) => x.nombre,
+          plazo: (x) => x.plazo,
+          cobrado: (x) => x.cobrado,
+          pctCobrado: (x) => x.cobrado,
+          dso: (x) => (x.cobrado > 0 ? x.diasEfectivo / x.cobrado : null),
+          mora: (x) => (x.cobrado > 0 ? x.diasEfectivo / x.cobrado - x.plazo : null),
+          enPlazo: (x) => (x.cobrado > 0 ? x.enPlazo / x.cobrado : null),
+          cumplimiento: (x) => cumplimientoPlazo(x.plazo, (x.cobrado > 0 ? x.diasEfectivo / x.cobrado : null)),
+        }}>
+        {(fs) => (
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL}><Explica text="Nombre del término de pago más usado dentro del grupo (los términos con el mismo plazo promedio van juntos).">Término de pago</Explica></th>
-              <th className={th}>Plazo acordado</th>
-              <th className={th}><Explica text="Monto imputado a facturas de ese término en los recibos del período.">Cobrado</Explica></th>
-              <th className={th}>% del cobrado</th>
-              <th className={th}>DSO efectivo</th>
-              <th className={th}><Explica text="DSO efectivo − plazo acordado. Positivo = la plata llegó después del plazo.">Mora</Explica></th>
-              <th className={th}><Explica text="Monto cuyo DSO efectivo fue menor o igual al plazo pactado de su factura.">Dentro del plazo</Explica></th>
-              <th className={th}>Cumplimiento</th>
+              <Th k="termino" className={thL}><Explica text="Nombre del término de pago más usado dentro del grupo (los términos con el mismo plazo promedio van juntos).">Término de pago</Explica></Th>
+              <Th k="plazo" className={th}>Plazo acordado</Th>
+              <Th k="cobrado" className={th}><Explica text="Monto imputado a facturas de ese término en los recibos del período.">Cobrado</Explica></Th>
+              <Th k="pctCobrado" className={th}>% del cobrado</Th>
+              <Th k="dso" className={th}>DSO efectivo</Th>
+              <Th k="mora" className={th}><Explica text="DSO efectivo − plazo acordado. Positivo = la plata llegó después del plazo.">Mora</Explica></Th>
+              <Th k="enPlazo" className={th}><Explica text="Monto cuyo DSO efectivo fue menor o igual al plazo pactado de su factura.">Dentro del plazo</Explica></Th>
+              <Th k="cumplimiento" className={th}>Cumplimiento</Th>
             </tr>
           </thead>
           <tbody>
-            {p.terminos.map((x) => {
+            {fs.map((x) => {
               const ef = x.cobrado > 0 ? x.diasEfectivo / x.cobrado : null;
               const c = cumplimientoPlazo(x.plazo, ef);
               return (
@@ -648,22 +875,34 @@ function PlazosAcordados({ d, p: delTab }: { d: LiquidezFinanzas; p: Periodo }) 
             })}
           </tbody>
         </table>
+        )}
+        </Ordenable>
       </Plegable>
       <Plegable titulo="Detalle por mes y por cliente" abierto={det.abierto} onToggle={() => det.setAbierto((v) => !v)}>
+        <Ordenable filas={mesesConDatos(d)} valores={{
+          mes: (m) => m.mes,
+          cobrado: (m) => m.cobradoDso,
+          plazo: (m) => m.plazoAcordado,
+          dso: (m) => m.dsoEfectivo,
+          mora: (m) => (m.plazoAcordado !== null && m.dsoEfectivo !== null ? m.dsoEfectivo - m.plazoAcordado : null),
+          enPlazo: (m) => (m.cobradoDso > 0 ? m.enPlazo / m.cobradoDso : null),
+          cumplimiento: (m) => cumplimientoPlazo(m.plazoAcordado, m.dsoEfectivo),
+        }}>
+        {(fs) => (
         <table className="w-full text-sm text-slate-300">
           <thead className="text-slate-400">
             <tr>
-              <th className={thL}>Mes / cliente</th>
-              <th className={th}><Explica text="Monto imputado a facturas con término de pago legible, en los recibos del mes.">Cobrado</Explica></th>
-              <th className={th}>Plazo acordado</th>
-              <th className={th}>DSO efectivo</th>
-              <th className={th}><Explica text="DSO efectivo − plazo acordado. Positivo = la plata llegó después del plazo.">Mora</Explica></th>
-              <th className={th}><Explica text="Monto cuyo DSO efectivo fue menor o igual al plazo pactado de su factura.">Dentro del plazo</Explica></th>
-              <th className={th}>Cumplimiento</th>
+              <Th k="mes" className={thL}>Mes / cliente</Th>
+              <Th k="cobrado" className={th}><Explica text="Monto imputado a facturas con término de pago legible, en los recibos del mes.">Cobrado</Explica></Th>
+              <Th k="plazo" className={th}>Plazo acordado</Th>
+              <Th k="dso" className={th}>DSO efectivo</Th>
+              <Th k="mora" className={th}><Explica text="DSO efectivo − plazo acordado. Positivo = la plata llegó después del plazo.">Mora</Explica></Th>
+              <Th k="enPlazo" className={th}><Explica text="Monto cuyo DSO efectivo fue menor o igual al plazo pactado de su factura.">Dentro del plazo</Explica></Th>
+              <Th k="cumplimiento" className={th}>Cumplimiento</Th>
             </tr>
           </thead>
           <tbody>
-            {mesesConDatos(d).map((m) => {
+            {fs.map((m) => {
               const c = cumplimientoPlazo(m.plazoAcordado, m.dsoEfectivo);
               return (
                 <Fragment key={m.mes}>
@@ -707,6 +946,8 @@ function PlazosAcordados({ d, p: delTab }: { d: LiquidezFinanzas; p: Periodo }) 
             })}
           </tbody>
         </table>
+        )}
+        </Ordenable>
       </Plegable>
     </Objetivo>
   );

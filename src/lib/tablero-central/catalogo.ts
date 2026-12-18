@@ -734,7 +734,7 @@ export const INDICADORES: Indicador[] = [
     frecuencia: 'Mensual',
     responsable: "Responsable de Finanzas",
     fuenteDato: "Finanzas > Costos financieros (asientos contables de Odoo)",
-    destino: "/finanzas/numeros",
+    destino: "/finanzas/costos-financieros",
     resolver: "costoFinanciero",
   },
   {

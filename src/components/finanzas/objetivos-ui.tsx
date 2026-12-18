@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { ResponsiveContainer } from 'recharts';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ChartTheme } from '@/components/shared/useChartTheme';
 import Tip from '@/components/shared/Tip';
 import type { EmpresaFinanzas } from '@/lib/odoo/reference';
+import type { DocumentoExport } from './exportar-objetivo';
 
 /** Piezas comunes de las pestañas de objetivos de Finanzas (Números, Liquidez y cumplimiento). */
 
@@ -30,6 +31,8 @@ const EMPRESAS: { id: EmpresaFinanzas; nombre: string }[] = [
   { id: 'frontera', nombre: 'Frontera Living' },
   { id: 'presupuesto', nombre: 'Presupuesto' },
 ];
+
+export const nombreEmpresa = (e: EmpresaFinanzas) => EMPRESAS.find((x) => x.id === e)?.nombre ?? e;
 
 export function SelectorEmpresa({ empresa, onChange }: { empresa: EmpresaFinanzas; onChange: (e: EmpresaFinanzas) => void }) {
   return (
@@ -67,16 +70,60 @@ export const thL = 'px-3 py-2.5 text-left font-semibold whitespace-nowrap';
 export const td = 'px-3 py-2 text-right tabular-nums whitespace-nowrap';
 export const tdL = 'px-3 py-2 text-left whitespace-nowrap';
 
-export function Objetivo({ numero, titulo, subtitulo, children }: { numero: string; titulo: string; subtitulo: string; children: ReactNode }) {
+export function Objetivo({ numero, titulo, subtitulo, exportar, children }: { numero: string; titulo: string; subtitulo: string; exportar?: () => DocumentoExport; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-5 rounded-xl border border-slate-800 bg-slate-900/60 p-6 lg:p-8">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-brand-400">{numero}</p>
-        <h3 className="mt-1 text-2xl font-semibold text-slate-100">{titulo}</h3>
-        <p className="mt-1 text-sm text-slate-400">{subtitulo}</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-brand-400">{numero}</p>
+          <h3 className="mt-1 text-2xl font-semibold text-slate-100">{titulo}</h3>
+          <p className="mt-1 text-sm text-slate-400">{subtitulo}</p>
+        </div>
+        {exportar && <BotonesExportar obtener={exportar} />}
       </div>
       {children}
     </section>
+  );
+}
+
+/** Descarga del objetivo en Excel y PDF (se arman en el navegador con lo que ya está en pantalla). */
+function BotonesExportar({ obtener }: { obtener: () => DocumentoExport }) {
+  const [haciendo, setHaciendo] = useState<'xlsx' | 'pdf' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  async function descargar(formato: 'xlsx' | 'pdf', seccion: Element | null) {
+    setHaciendo(formato);
+    setError(null);
+    try {
+      const [{ exportarObjetivo }, { capturarGraficos }] = await Promise.all([import('./exportar-objetivo'), import('./capturar-graficos')]);
+      // Los gráficos se copian de lo que está dibujado en pantalla: la imagen del archivo es la misma que ve quien descarga.
+      await exportarObjetivo(formato, { ...obtener(), graficos: seccion ? await capturarGraficos(seccion) : [] });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo generar el archivo.');
+    } finally {
+      setHaciendo(null);
+    }
+  }
+  const clase =
+    'flex h-9 items-center gap-2 whitespace-nowrap rounded border border-slate-700 px-3 text-sm text-slate-300 transition-colors hover:border-brand-500 hover:text-brand-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 disabled:cursor-not-allowed disabled:opacity-50';
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex gap-2" role="group" aria-label="Descargar este objetivo">
+        {(
+          [
+            ['xlsx', 'Excel', 'Descarga el resumen, los gráficos y las tablas de este objetivo en un Excel, con los números sin redondear.'],
+            ['pdf', 'PDF', 'Descarga el resumen, los gráficos y las tablas de este objetivo en un PDF, con el logo y la fecha de generación.'],
+          ] as const
+        ).map(([formato, nombre, ayuda]) => (
+          <button key={formato} type="button" className={clase} title={ayuda} disabled={haciendo !== null} onClick={(e) => descargar(formato, e.currentTarget.closest('section'))}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+              <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" />
+            </svg>
+            {haciendo === formato ? 'Generando…' : nombre}
+          </button>
+        ))}
+      </div>
+      {error && <p className="text-xs text-status-red">{error}</p>}
+    </div>
   );
 }
 
@@ -211,5 +258,59 @@ export function BotonSync({ sincronizando, onClick, title }: { sincronizando: bo
       </svg>
       {sincronizando ? 'Sincronizando…' : 'Forzar sincronización'}
     </button>
+  );
+}
+
+/* ───────────────────────────── Orden de columnas ───────────────────────────── */
+
+export type ValorOrden = number | string | null | undefined;
+type Dir = 'asc' | 'desc';
+interface EstadoOrden {
+  orden: { k: string; dir: Dir } | null;
+  alternar: (k: string) => void;
+}
+const OrdenCtx = createContext<EstadoOrden>({ orden: null, alternar: () => {} });
+
+const vacio = (v: ValorOrden) => v === null || v === undefined || v === '' || (typeof v === 'number' && Number.isNaN(v));
+function comparar(a: ValorOrden, b: ValorOrden, dir: Dir): number {
+  // Lo que no tiene dato va siempre al final, en cualquier sentido.
+  if (vacio(a) || vacio(b)) return vacio(a) && vacio(b) ? 0 : vacio(a) ? 1 : -1;
+  const c = typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), 'es', { numeric: true, sensitivity: 'base' });
+  return dir === 'asc' ? c : -c;
+}
+
+/**
+ * Tabla con columnas que se ordenan al hacer click en el encabezado (<Th>): 1° click ascendente, 2° descendente, 3° vuelve al
+ * orden original. `valores` da, por clave de columna, el dato con el que se ordena (el número, no el texto formateado).
+ */
+export function Ordenable<T>({ filas, valores, children }: { filas: T[]; valores: Record<string, (f: T) => ValorOrden>; children: (ordenadas: T[]) => ReactNode }) {
+  const [orden, setOrden] = useState<EstadoOrden['orden']>(null);
+  const ordenadas = useMemo(() => {
+    const f = orden ? valores[orden.k] : undefined;
+    return orden && f ? [...filas].sort((a, b) => comparar(f(a), f(b), orden.dir)) : filas;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filas, orden]);
+  const alternar = (k: string) => setOrden((o) => (o?.k !== k ? { k, dir: 'asc' } : o.dir === 'asc' ? { k, dir: 'desc' } : null));
+  return <OrdenCtx.Provider value={{ orden, alternar }}>{children(ordenadas)}</OrdenCtx.Provider>;
+}
+
+/** Encabezado de columna ordenable; va dentro de <Ordenable>. */
+export function Th({ k, className = th, children }: { k: string; className?: string; children: ReactNode }) {
+  const { orden, alternar } = useContext(OrdenCtx);
+  const activo = orden?.k === k;
+  return (
+    <th className={className} aria-sort={activo ? (orden.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button
+        type="button"
+        onClick={() => alternar(k)}
+        title="Click para ordenar: ascendente, descendente y orden original"
+        className="inline-flex items-center gap-1 font-[inherit] hover:text-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+      >
+        {children}
+        <span aria-hidden="true" className={`text-[10px] ${activo ? 'text-brand-400' : 'text-slate-600'}`}>
+          {activo ? (orden.dir === 'asc' ? '▲' : '▼') : '↕'}
+        </span>
+      </button>
+    </th>
   );
 }

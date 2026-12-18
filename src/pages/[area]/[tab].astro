@@ -105,6 +105,8 @@ if (TABS_A_TEST.includes(`${areaSlug}/${tabSlug}`)) {
   return Astro.redirect(`/test/${tabSlug}`, 302);
 }
 // Presupuesto y cumplimiento MP pasó al área Test (el tab principal de Compras es Inventario inmovilizado).
+// Costos financieros se llamaba Números: la URL vieja (y los links del Tablero central guardados) redirigen.
+if (areaSlug === 'finanzas' && tabSlug === 'numeros') return Astro.redirect(`/finanzas/costos-financieros${Astro.url.search}`, 301);
 if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect('/test/compras-mp-test', 302);
 const area = getArea(areaSlug!);
 const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
@@ -175,7 +177,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'rrhh' && tabSlug === 'solicitudes' && <SolicitudesRrhhTab />}
   {area.slug === 'rrhh' && tabSlug === 'postulaciones' && <PostulacionesTab />}
   {area.slug === 'rrhh' && tabSlug === 'administracion' && <AdministracionRrhhTab />}
-  {area.slug === 'finanzas' && tabSlug === 'numeros' && <NumerosFinanzasTab />}
+  {area.slug === 'finanzas' && tabSlug === 'costos-financieros' && <NumerosFinanzasTab />}
   {area.slug === 'finanzas' && tabSlug === 'liquidez' && <LiquidezFinanzasTab />}
   {area.slug === 'finanzas' && tabSlug === 'presupuestos' && <PresupuestosFinanzasTab />}
   {area.slug === 'finanzas' && tabSlug === 'credito-cheques' && <CreditoChequesTab />}
