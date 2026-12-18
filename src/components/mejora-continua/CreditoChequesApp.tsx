@@ -4,7 +4,9 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { formatCompactCurrency } from '@/components/gerencia/format';
-import { dayLabel } from './month-label';
+import { dayLabel, monthLabel } from './month-label';
+import { Objetivo } from '@/components/finanzas/objetivos-ui';
+import type { DocumentoExport } from '@/components/finanzas/exportar-objetivo';
 import { formatExactCurrency } from './amount-format';
 import CreditoChequesTable, { type CreditoSortBy } from './CreditoChequesTable';
 import CreditoChequesChart from './CreditoChequesChart';
@@ -45,6 +47,8 @@ function KpiCard({
   );
 }
 
+const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+
 function CreditoChequesInner() {
   const [sortBy, setSortBy] = useState<CreditoSortBy>('totalCredito');
   const [selectedPartnerId, setSelectedPartnerId] = useState<number | null>(null);
@@ -61,7 +65,49 @@ function CreditoChequesInner() {
 
   const chartData = selectedPartnerId !== null ? data?.chequesPorMesPorCliente[selectedPartnerId] ?? [] : data?.chequesPorMes ?? [];
 
+  const exportar = (): DocumentoExport => {
+    if (!data) throw new Error('Los datos todavía no cargaron.');
+    const t = data.totales;
+    return {
+      archivo: 'credito-y-cheques',
+      titulo: 'Crédito y Cheques',
+      subtitulo: `Datos de Odoo · cheques desde ${dayLabel(data.asOf)} en adelante`,
+      resumen: [
+        ['Total por Cobrar', `$${n0.format(t.totalPorCobrar)}`],
+        ['Cheques Activos', `$${n0.format(t.totalChequesActivos)}`],
+        ['Pedidos Pendientes', `$${n0.format(t.pedidosPendientes)}`],
+        ['Total Crédito', `$${n0.format(t.totalCredito)}`],
+        ['Límite de Crédito', `$${n0.format(t.limiteCredito)}`],
+      ],
+      tablas: [
+        {
+          nombre: 'Clientes',
+          columnas: [
+            { titulo: 'Cliente' },
+            { titulo: 'Por cobrar', formato: 'pesos' },
+            { titulo: 'Cheques activos', formato: 'pesos' },
+            { titulo: 'Pedidos pendientes', formato: 'pesos' },
+            { titulo: 'Total crédito', formato: 'pesos' },
+            { titulo: 'Límite de crédito', formato: 'pesos' },
+          ],
+          filas: data.clientes.map((c) => [c.partnerName, c.totalPorCobrar, c.totalChequesActivos, c.pedidosPendientes, c.totalCredito, c.limiteCredito]),
+        },
+        {
+          nombre: selectedClient ? `Cheques por mes — ${selectedClient.partnerName}` : 'Cheques por mes — todos los clientes',
+          columnas: [{ titulo: 'Mes' }, { titulo: 'Monto', formato: 'pesos' }],
+          filas: chartData.map((m) => [monthLabel(m.month), m.monto]),
+        },
+      ],
+    };
+  };
+
   return (
+    <Objetivo
+      numero="Crédito y Cheques"
+      titulo="Crédito otorgado y cheques en cartera"
+      subtitulo="Lo que deben los clientes, los cheques de terceros en cartera y los pedidos confirmados sin entregar, contra su límite de crédito."
+      exportar={data ? exportar : undefined}
+    >
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <p className="text-xs text-slate-500">Solo lectura — datos de Odoo (deudores por ventas, cheques de terceros en cartera y pedidos confirmados sin entregar).</p>
@@ -139,6 +185,7 @@ function CreditoChequesInner() {
         )}
       </section>
     </div>
+    </Objetivo>
   );
 }
 
