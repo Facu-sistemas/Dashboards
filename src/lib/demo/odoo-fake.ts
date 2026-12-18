@@ -50,29 +50,111 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const aFecha = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const aFechaHora = (d: Date) => `${aFecha(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
 
+/** Número fijo por (modelo, fila, motivo): permite que los campos de una misma fila se relacionen entre sí (pedido vs entregado, plan vs real). */
+function porFila(_modelo: string, i: number, motivo: string): number {
+  // No depende del modelo: la fila N de una línea de compra y la fila N de su recepción comparten cantidades, fechas y cumplimiento.
+  return semilla(`${i}|${motivo}`)();
+}
+
+/**
+ * Qué tan bien salió la fila (0..1 = 100% o más): reparte los casos entre "cumplido", "casi", "flojo" y "mal"
+ * para que semáforos, porcentajes y desvíos muestren verdes, amarillos y rojos, no todo verde.
+ */
+function cumplimiento(modelo: string, i: number): number {
+  const u = porFila(modelo, i, 'cumple');
+  const r = porFila(modelo, i, 'cumple2');
+  if (u < 0.3) return 1 + r * 0.1; // cumplido o un poco más
+  if (u < 0.55) return 0.8 + r * 0.2; // casi
+  if (u < 0.8) return 0.4 + r * 0.4; // flojo
+  return 0.05 + r * 0.35; // mal
+}
+
+/** Días de atraso de lo real contra lo planificado: algo a tiempo, algo atrasado, y unos pocos muy atrasados. */
+function atrasoDias(modelo: string, i: number): number {
+  const u = porFila(modelo, i, 'atraso');
+  const r = porFila(modelo, i, 'atraso2');
+  if (u < 0.4) return -Math.floor(r * 2); // a tiempo o adelantado
+  if (u < 0.7) return 1 + Math.floor(r * 3);
+  if (u < 0.9) return 4 + Math.floor(r * 7);
+  return 11 + Math.floor(r * 25);
+}
+
+const ROL_REAL = /(done|received|recib|delivered|entreg|produced|real|actual|effective|reserved|available|disponible|paid|pagad|cobrad|collected)/;
+const ROL_PLAN_FECHA = /(deadline|planned|planning|scheduled|expected|promised|prometid|due|vencim|date_start|request)/;
+const ROL_REAL_FECHA = /(done|finished|real|received|recib|effective|close|closed|end|stop|check_out|paid|pago)/;
+const ESTADOS = ['done', 'done', 'done', 'posted', 'posted', 'sale', 'sale', 'confirmed', 'progress', 'progress', 'draft', 'cancel'];
+
+function fechaFila(modelo: string, campo: string, i: number, rnd: () => number): Date {
+  const base = haceDias(semilla(`${i}|fecha`), 90);
+  const plazo = 7 + Math.floor(porFila(modelo, i, 'plazo') * 30); // días entre el pedido y la fecha prometida
+  const esReal = ROL_REAL_FECHA.test(campo) || (/stock\.move/.test(modelo) && campo === 'date');
+  if (esReal) {
+    const d = new Date(base);
+    d.setDate(d.getDate() + plazo + atrasoDias(modelo, i));
+    return d > new Date() ? new Date() : d;
+  }
+  if (ROL_PLAN_FECHA.test(campo)) {
+    const d = new Date(base);
+    d.setDate(d.getDate() + plazo);
+    return d;
+  }
+  if (/(date_order|date_approve|order_date|create_date)/.test(campo)) return base;
+  return haceDias(rnd);
+}
+
+function PREFIJO_DOC(campo: string, modelo: string): string {
+  const c = `${campo} ${modelo}`;
+  if (/purchase/.test(c)) return 'OC-';
+  if (/sale/.test(c)) return 'PV-';
+  if (/production|mrp/.test(c)) return 'MO/';
+  if (/picking|stock/.test(c)) return 'WH/IN/';
+  if (/invoice|account|move/.test(c)) return 'FAC-';
+  return 'DOC-';
+}
+
 function valorCampo(modelo: string, campo: string, i: number, rnd: () => number): unknown {
   if (campo === 'id') return i + 1;
   if (campo === 'active') return true;
   if (campo === 'display_name' || campo === 'name' || campo === 'complete_name' || campo === 'default_code' || campo === 'barcode') {
     if (campo === 'default_code') return `COD-${1000 + i}`;
     if (campo === 'barcode') return `${7790000000000 + i}`;
+    if (/(order|picking|production|move|invoice|request)/.test(modelo)) return `${PREFIJO_DOC('', modelo)}${1000 + Math.floor(i / 3) + 1}`;
     const lista = nombresPara('name', modelo);
-    return `${lista[i % lista.length]}${modelo.includes('order') || modelo.includes('picking') || modelo.includes('production') || modelo.includes('move') ? ` #${1000 + i}` : ''}`;
+    return lista[i % lista.length];
   }
   if (/_ids$/.test(campo)) return [];
   if (/_id$/.test(campo) || /^(partner|product|company|currency|user|employee|department|location|picking_type|categ|uom|workcenter|warehouse)\w*$/.test(campo)) {
     if (/currency/.test(campo)) return [19, 'ARS'];
     if (/company/.test(campo)) return [1, 'Frontera Living'];
     const lista = nombresPara(campo, modelo);
+    if (/(order_id|production_id|picking_id)$/.test(campo)) {
+      const id = Math.floor(i / 3) + 1; // 3 líneas por orden
+      return [id, `${PREFIJO_DOC(campo, modelo)}${1000 + id}`];
+    }
+    if (/(_line_id|move_id)$/.test(campo)) return [i + 1, `${PREFIJO_DOC(campo, modelo)}${1000 + i}`]; // la fila N apunta a la línea N
     const n = Math.floor(rnd() * lista.length);
     return [n + 1, lista[n]];
   }
-  if (FECHA_HORA.test(campo)) return aFechaHora(haceDias(rnd));
-  if (FECHA.test(campo)) return aFecha(haceDias(rnd));
-  if (ESTADO.test(campo)) return ['done', 'posted', 'sale', 'confirmed', 'progress'][Math.floor(rnd() * 5)];
+  if (FECHA_HORA.test(campo)) return aFechaHora(fechaFila(modelo, campo, i, rnd));
+  if (FECHA.test(campo)) return aFecha(fechaFila(modelo, campo, i, rnd));
+  if (campo === 'picking_code') return porFila(modelo, i, 'tipo') < 0.9 ? 'incoming' : 'outgoing'; // recepciones y algunas devoluciones
+  if (ESTADO.test(campo)) return ESTADOS[Math.floor(rnd() * ESTADOS.length)];
   if (/^(is_|has_|can_|use_)/.test(campo)) return rnd() > 0.5;
-  if (MONEDA.test(campo)) return Math.round((20000 + rnd() * 480000) * 100) / 100;
-  if (CANTIDAD.test(campo)) return Math.round(1 + rnd() * 49);
+  if (/(percent|pct|porcentaje|cumpl|rate|ratio|score|eficiencia|oee)/.test(campo)) return Math.round(cumplimiento(modelo, i) * 1000) / 10;
+  if (MONEDA.test(campo)) {
+    const base = 20000 + porFila(modelo, i, 'monto') * 480000;
+    let v = base;
+    if (/(residual|pending|pendiente|due|adeud|saldo)/.test(campo)) v = porFila(modelo, i, 'saldo') < 0.4 ? 0 : base * (1 - cumplimiento(modelo, i) / 1.1);
+    else if (/(paid|pagad|cobrad|collected)/.test(campo)) v = base * Math.min(1, cumplimiento(modelo, i));
+    else if (/(cost|costo)/.test(campo)) v = base * (0.5 + porFila(modelo, i, 'costo') * 0.6);
+    else if (/margin|margen/.test(campo)) v = base * (porFila(modelo, i, 'margen') * 0.5 - 0.1);
+    return Math.round(v * 100) / 100;
+  }
+  if (CANTIDAD.test(campo)) {
+    const base = 10 + Math.floor(porFila(modelo, i, 'cant') * 90);
+    const esReal = ROL_REAL.test(campo) || (/stock\.move/.test(modelo) && /^(quantity|qty)/.test(campo));
+    return esReal ? Math.round(base * cumplimiento(modelo, i)) : base;
+  }
   if (MEDIDA.test(campo)) return Math.round(rnd() * 800) / 10;
   if (/(^|_)(priority|sequence|color)$/.test(campo)) return Math.floor(rnd() * 3);
   return false; // lo que Odoo devuelve para un campo vacío
