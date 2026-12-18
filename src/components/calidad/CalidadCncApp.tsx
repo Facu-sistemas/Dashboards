@@ -7,7 +7,8 @@ import Tip from '../shared/Tip';
 import { monthsBetween } from '../../lib/date';
 import type { CncData } from '../../lib/odoo/calidad-cnc';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
-import PeriodPicker, { idxsForPeriodo, periodoActual } from '../gerencia/PeriodPicker';
+import { idxsForPeriodo, periodoActual } from '../gerencia/PeriodPicker';
+import CabeceraPeriodo from '../gerencia/CabeceraPeriodo';
 import CncPanel, { type PuntoMes } from './CncPanel';
 import { Ranking, Reparto, Semaforo, agrupar, colorDe, type ItemSemaforo } from './CncAreas';
 import { IMPORTE_MINIMO, PARAMETROS, type ParametroNota } from './calidad-demo-data';
@@ -227,7 +228,7 @@ function Body({
 }: {
   data: CncData;
   objetivos: ObjetivosPeriodo;
-  selector: ReactNode;
+  selector: (historial: PuntoMes[]) => ReactNode;
   meses: CncData[];
   params: Record<string, ParamEdit>;
   setParam: (nota: string, patch: Partial<ParamEdit>) => void;
@@ -386,9 +387,9 @@ function Body({
 
   return (
     <div className="space-y-8">
+      {selector(historial)}
       <section className="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-lg border border-slate-700 bg-slate-800/40 p-4">
         <div className="text-sm text-slate-300">
-          {selector}
           <div className="mt-1 text-xs text-slate-500">
             Facturación neta {money(data.facturacionNeta)} · {data.pedidosEntregados} pedidos entregados
           </div>
@@ -780,7 +781,33 @@ function CalidadCncInner() {
   });
   const cargados = todos.flatMap((q) => (q.data ? [q.data] : []));
 
-  const selector = <PeriodPicker nMeses={nMeses} periodo={periodo} onChange={setPeriodo} primerMes={primerIdx} />;
+  // Cabecera estándar del Tablero central: costo de la no calidad (% de la facturación) de cada mes contra su objetivo (objetivo ÷ real, tope 100%).
+  const selector = (historial: PuntoMes[]) => {
+    const pctMes = (i: number) => {
+      const h = historial.find((x) => x.mes === keyMes(i));
+      if (!h || h.pct === null || h.objetivo === null) return null;
+      const real = h.pct * 100;
+      return real <= h.objetivo ? 100 : (h.objetivo / real) * 100;
+    };
+    const hasta = Math.max(0, ...idxsForPeriodo(periodo, nMeses), 0);
+    const prom = (a: number, b: number) => {
+      const v = Array.from({ length: Math.max(0, b - a + 1) }, (_, k) => pctMes(a + k)).filter((x): x is number => x !== null);
+      return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null;
+    };
+    return (
+      <CabeceraPeriodo
+        titulo="Costo de la no calidad"
+        anio={year}
+        onAnioChange={() => {}}
+        nMeses={nMeses}
+        periodo={periodo}
+        onChange={setPeriodo}
+        indicador="% de la facturación vs objetivo"
+        meses={Array.from({ length: 12 }, (_, i) => ({ pct: i < nMeses && keyMes(i) >= PRIMER_MES ? pctMes(i) : null, enCurso: i === nMeses - 1 }))}
+        acumulado={{ hasta, pct: prom(primerIdx, hasta), detalle: [1, 2, 3, 4].map((q) => ({ label: `Q${q}`, pct: (q - 1) * 3 <= hasta ? prom(Math.max(primerIdx, (q - 1) * 3), Math.min(q * 3 - 1, hasta)) : null })) }}
+      />
+    );
+  };
 
   const delPeriodo = todos.filter((_, i) => mesesSel.includes(meses[i]!));
   const error = delPeriodo.find((q) => q.isError)?.error as Error | undefined;
@@ -816,7 +843,7 @@ function CalidadCncInner() {
   if (!data || !params) {
     return (
       <div>
-        {selector}
+        {selector([])}
         <p className="mt-4 text-sm text-slate-400">Cargando notas de crédito desde Odoo…</p>
       </div>
     );

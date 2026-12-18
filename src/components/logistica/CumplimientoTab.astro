@@ -78,7 +78,9 @@ const totalVentana = data ? data.demora.reduce((s, b) => s + b.count, 0) : 0;
                   <th class="py-2 pr-4 text-right font-medium">Despachos</th>
                   <th class="py-2 pr-4 text-right font-medium">A tiempo</th>
                   <th class="py-2 pr-4 text-right font-medium">% a tiempo</th>
-                  <th class="py-2 text-right font-medium">Demora prom. (tardíos)</th>
+                  <th class="py-2 pr-4 text-right font-medium" title="Demora promedio de todos los despachos del mes contra su fecha programada; los que salieron a tiempo cuentan 0 días.">Demora prom. (todos)</th>
+                  <th class="py-2 pr-4 text-right font-medium" title="Desvío estándar de esa demora, en días: cuánto se dispersan los despachos alrededor del promedio. Cuanto más alto, más impredecible la entrega.">Desvío (días)</th>
+                  <th class="py-2 text-right font-medium" title="Demora promedio solo de los despachos que salieron tarde.">Demora prom. (tardíos)</th>
                 </tr>
               </thead>
               <tbody>
@@ -88,6 +90,8 @@ const totalVentana = data ? data.demora.reduce((s, b) => s + b.count, 0) : 0;
                     <td class="py-2 pr-4 text-right tabular-nums">{fmt(m.total)}</td>
                     <td class="py-2 pr-4 text-right tabular-nums">{fmt(m.aTiempo)}</td>
                     <td class={`py-2 pr-4 text-right tabular-nums ${pctClass(m.pctATiempo)}`}>{fmtPct(m.pctATiempo)}</td>
+                    <td class="py-2 pr-4 text-right tabular-nums">{m.demoraPromedio === null ? '—' : `${fmtDias(m.demoraPromedio)} días`}</td>
+                    <td class="py-2 pr-4 text-right tabular-nums">{m.desvioDemora === null ? '—' : `${fmtDias(m.desvioDemora)} días`}</td>
                     <td class="py-2 text-right tabular-nums">{m.demoraPromedioTardios === null ? '—' : `${fmtDias(m.demoraPromedioTardios)} días`}</td>
                   </tr>
                 ))}

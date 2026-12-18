@@ -4,7 +4,8 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
-import PeriodPicker, { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
+import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
+import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 
 interface CargaDia {
@@ -309,6 +310,8 @@ function Inner() {
   const hasta = idxs.length ? idxs[idxs.length - 1]! : 0;
   const query = useApiQuery<CargaLogisticaResult>(['logistica-carga'], '/api/logistica-carga');
   const realQuery = useApiQuery<CargaRealMes>(['logistica-carga-real', year, desde, hasta], `/api/logistica-carga-real?year=${year}&desde=${desde}&hasta=${hasta}`);
+  // Comparte caché con el evolutivo de m³ de más abajo: alimenta la cabecera estándar (m³ cargados del mes ÷ objetivo del mes).
+  const evolutivo = useApiQuery<{ year: number; meses: CargaMesEvolutivo[] }>(['logistica-carga-evolutivo', year], `/api/logistica-carga-evolutivo?year=${year}`);
   const { refetch } = query;
   const { refetch: refetchReal } = realQuery;
   useEffect(() => {
@@ -344,8 +347,31 @@ function Inner() {
   const eficienciaReal = real?.pct ?? null;
   const brecha = eficienciaReal === null ? null : eficienciaReal - d.eficienciaObjetivoPct;
 
+  const hoyMes = d.hoy.slice(0, 7);
+  const pctMes = (i: number) => {
+    const m = evolutivo.data?.meses.find((x) => Number(x.mes.slice(5, 7)) - 1 === i);
+    return m && m.objetivoM3 > 0 ? (m.m3 / m.objetivoM3) * 100 : null;
+  };
+  const hastaCab = idxs.length ? idxs[idxs.length - 1]! : Math.max(0, nMeses - 1);
+  const pctRango = (a: number, b: number) => {
+    const ms = (evolutivo.data?.meses ?? []).filter((x) => { const i = Number(x.mes.slice(5, 7)) - 1; return i >= a && i <= b; });
+    const o = ms.reduce((x, m) => x + m.objetivoM3, 0);
+    return o > 0 ? (ms.reduce((x, m) => x + m.m3, 0) / o) * 100 : null;
+  };
+
   return (
     <div className="flex flex-col gap-6">
+      <CabeceraPeriodo
+        titulo="Avance de carga"
+        anio={year}
+        onAnioChange={setYear}
+        nMeses={nMeses}
+        periodo={per}
+        onChange={setPer}
+        indicador="m³ cargados vs objetivo del mes"
+        meses={Array.from({ length: 12 }, (_, i) => ({ pct: i < nMeses ? pctMes(i) : null, enCurso: `${year}-${String(i + 1).padStart(2, '0')}` === hoyMes }))}
+        acumulado={{ hasta: hastaCab, pct: pctRango(0, hastaCab), detalle: [1, 2, 3, 4].map((q) => ({ label: `Q${q}`, pct: (q - 1) * 3 <= hastaCab ? pctRango((q - 1) * 3, Math.min(q * 3 - 1, hastaCab)) : null })) }}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-slate-400">
           {d.hoy.split('-').reverse().join('/')} · {fmtHora(d.horaActual)} · jornada {fmtHora(d.jornada.inicio)}–{fmtHora(d.jornada.fin)} · se actualiza solo cada 2 min
@@ -410,7 +436,6 @@ function Inner() {
       <section>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Resultado del período · {etiquetaPeriodo(per, year, desde, hasta)}</h3>
-          <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
         </div>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
           <MensualCard

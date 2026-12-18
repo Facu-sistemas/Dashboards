@@ -6,6 +6,8 @@ import ArbolGastos, { type ApunteLogistica } from '@/components/logistica/ArbolG
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
+import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
+import { resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicador';
 import SelectorPeriodo from '@/components/shared/SelectorPeriodo';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
@@ -445,8 +447,39 @@ function Inner() {
   const costos = useApiQuery<CostosResp>(['logistica-costos', qs], `/api/logistica-costos?${qs}`);
   const costoM3 = useApiQuery<CostoM3Resp>(['logistica-costo-m3', qs], `/api/logistica-costo-m3?${qs}`);
 
+  // Cabecera estándar del Tablero central: costo logístico (LOG-02) de cada mes del año contra su objetivo.
+  const hoyMes = new Date().toISOString().slice(0, 7);
+  const cab = resumenCabeceraIndicador(
+    LOG02,
+    LOG02.objetivo,
+    Array.from({ length: 12 }, (_, i) => {
+      const p = costos.data?.serie.find((x) => x.mes === `${anio}-${String(i + 1).padStart(2, '0')}`);
+      return { valor: p?.pct ?? null, enCurso: p?.mes === hoyMes };
+    }),
+    nMeses,
+    idxs,
+  );
+
   return (
     <div className="flex flex-col gap-8">
+      <CabeceraPeriodo
+        titulo="Costos logísticos"
+        anio={anio}
+        onAnioChange={(a) => {
+          setYear(a);
+          setDel('');
+          setAl('');
+        }}
+        nMeses={nMeses}
+        periodo={per}
+        onChange={(p) => {
+          setPer(p);
+          setDel('');
+          setAl('');
+        }}
+        indicador={`costo logístico vs objetivo ${LOG02.objetivo}%`}
+        {...cab}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SelectorPeriodo
           anio={year}
