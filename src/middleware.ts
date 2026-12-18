@@ -2,6 +2,7 @@ import { defineMiddleware } from 'astro:middleware';
 import { createSupabaseServerClient } from './lib/supabase/server';
 import { AREA_SLUGS } from './lib/areas.config';
 import { SESSION_STARTED_COOKIE } from './lib/auth-constants';
+import { DEMO_MODE } from './lib/demo/flag';
 import { claveSesion, guardarSesion, leerSesion, olvidarSesion } from './lib/sesion-cache';
 
 interface SesionValidada {
@@ -36,6 +37,13 @@ function isStaticAsset(pathname: string): boolean {
 // decision #6) — this middleware only decides what the UI renders/redirects to.
 export const onRequest = defineMiddleware(async (context, next) => {
   const { pathname } = context.url;
+
+  // Modo demo (solo `astro dev`, ver lib/demo/flag.ts): sin login, usuario de mentira con todas las áreas.
+  if (DEMO_MODE) {
+    if (pathname === '/login') return context.redirect('/');
+    context.locals.usuario = { id: 'demo', username: 'demo', rol: 'dev', esLider: true, areasPermitidas: [...AREA_SLUGS] };
+    return next();
+  }
 
   if (PUBLIC_PATHS.has(pathname) || esPortalEmpleados(pathname) || isStaticAsset(pathname)) {
     return next();

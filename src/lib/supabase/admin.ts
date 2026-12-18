@@ -1,4 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { DEMO_MODE } from '@/lib/demo/flag';
+import { createFakeSupabase } from '@/lib/demo/supabase-fake';
 
 /**
  * Service-role Supabase client — bypasses RLS entirely. Only ever import
@@ -21,6 +23,7 @@ let cached: SupabaseClient | undefined;
 
 export function getSupabaseAdminClient(): SupabaseClient {
   if (cached) return cached;
+  if (DEMO_MODE) return (cached = createFakeSupabase() as SupabaseClient);
 
   cached = createClient(
     required('PUBLIC_SUPABASE_URL', import.meta.env.PUBLIC_SUPABASE_URL),

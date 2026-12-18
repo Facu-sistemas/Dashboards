@@ -25,3 +25,4 @@ deploy_mrp_fixes/
 scripts/
 tmp/
 public/data
+!.env.demo

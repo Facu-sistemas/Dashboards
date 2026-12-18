@@ -1,4 +1,6 @@
 import { getOdooConfig } from '@/lib/env';
+import { DEMO_MODE } from '@/lib/demo/flag';
+import { fakeReadGroup, fakeSearchCount, fakeSearchRead } from '@/lib/demo/odoo-fake';
 import { withTtlCache, cacheKey } from '@/lib/cache';
 import {
   OdooError,
@@ -138,6 +140,7 @@ function buildDomain(domain?: OdooDomain): OdooDomain {
 export async function searchRead<T extends Record<string, unknown>>(
   params: SearchReadParams
 ): Promise<T[]> {
+  if (DEMO_MODE) return fakeSearchRead<T>(params);
   const config = getOdooConfig();
   const key = cacheKey('search_read', params as unknown as Record<string, unknown>);
   return withTtlCache(key, config.cacheTtlMs, () =>
@@ -181,6 +184,7 @@ export async function searchReadAll<T extends Record<string, unknown>>(
 
 /** Read-only `search_count` — exact row count, unaffected by any `limit`. */
 export async function searchCount(model: string, domain?: OdooDomain): Promise<number> {
+  if (DEMO_MODE) return fakeSearchCount(model, domain);
   const config = getOdooConfig();
   const key = cacheKey('search_count', { model, domain });
   return withTtlCache(key, config.cacheTtlMs, () =>
@@ -190,6 +194,7 @@ export async function searchCount(model: string, domain?: OdooDomain): Promise<n
 
 /** Read-only `read_group`, for aggregated series (sums/averages per bucket). */
 export async function readGroup(params: ReadGroupParams): Promise<OdooReadGroupResult[]> {
+  if (DEMO_MODE) return fakeReadGroup(params);
   const config = getOdooConfig();
   const key = cacheKey('read_group', params as unknown as Record<string, unknown>);
   return withTtlCache(key, config.cacheTtlMs, () =>

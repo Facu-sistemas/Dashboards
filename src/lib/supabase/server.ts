@@ -1,5 +1,7 @@
 import { createServerClient, parseCookieHeader } from '@supabase/ssr';
 import type { APIContext } from 'astro';
+import { DEMO_MODE } from '@/lib/demo/flag';
+import { createFakeSupabase } from '@/lib/demo/supabase-fake';
 
 function required(name: string, value: string | undefined): string {
   if (!value) {
@@ -17,7 +19,8 @@ function required(name: string, value: string | undefined): string {
  * every request — never cache/share one across requests.
  */
 export function createSupabaseServerClient(context: Pick<APIContext, 'request' | 'cookies'>, alEscribirCookies?: () => void) {
-  return createServerClient(
+  const real = () =>
+    createServerClient(
     required('PUBLIC_SUPABASE_URL', import.meta.env.PUBLIC_SUPABASE_URL),
     required('PUBLIC_SUPABASE_ANON_KEY', import.meta.env.PUBLIC_SUPABASE_ANON_KEY),
     {
@@ -34,4 +37,5 @@ export function createSupabaseServerClient(context: Pick<APIContext, 'request' |
       },
     }
   );
+  return DEMO_MODE ? (createFakeSupabase() as unknown as ReturnType<typeof real>) : real();
 }

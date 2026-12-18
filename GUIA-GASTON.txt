@@ -1,0 +1,53 @@
+GUÍA PARA GASTÓN — cómo trabajar el diseño del tablero en tu PC
+================================================================
+
+Vas a usar Claude Code (el que corre en la terminal, NO el chat de la web/app).
+El proyecto tiene un "modo demo": se ve con datos inventados, sin claves de nada.
+
+1) INSTALAR (una sola vez)
+   - Git para Windows ......... https://git-scm.com
+   - Node.js (versión LTS) .... https://nodejs.org
+   - Claude Code .............. en PowerShell:  irm https://claude.ai/install.ps1 | iex
+   Cerrá la terminal y abrí una nueva. Comprobá que andan:
+       node -v      npm -v      git --version      claude --version
+   Configurá Git (con tu nombre y mail):
+       git config --global user.name "Gastón"
+       git config --global user.email "tu-mail"
+   Necesitás tu propia cuenta de Claude con plan de pago (la primera vez que abras claude te loguea en el navegador).
+
+2) BAJAR EL PROYECTO (una sola vez)
+       git clone https://github.com/Facu-sistemas/Dashboards.git
+       cd Dashboards
+       git checkout gaston
+       npm install
+       copy .env.demo .env
+
+   (Facundo te tiene que haber invitado al repo en GitHub. La primera vez Git te pide loguearte.)
+
+3) TRABAJAR (cada día)
+       cd Dashboards
+       git pull origin gaston
+       claude
+
+   Ya adentro de Claude Code, pedile en lenguaje normal, por ejemplo:
+       "Levantá el proyecto en local"
+       "Cambiá el color de las tarjetas del tab Finanzas > Números"
+   El proyecto queda en http://localhost:4321 y entra directo, sin login.
+
+4) SUBIR TUS CAMBIOS
+   Pedile a Claude: "Hacé commit de los cambios y subilos a la rama gaston".
+   (O a mano:  git add .   git commit -m "lo que cambiaste"   git push origin gaston)
+   Facundo los revisa y los aprueba antes de que lleguen a la web de verdad.
+
+REGLAS
+   - Solo cambios VISUALES (colores, tamaños, textos, orden, estilos). Las reglas detalladas están en CLAUDE.md.
+   - Siempre en la rama "gaston". Nunca subas a "main".
+   - No pidas ni crees claves, .env de producción, ni toques Odoo/Supabase.
+
+QUÉ ESPERAR DEL MODO DEMO
+   - Los números son inventados: sirven para ver cómo queda el diseño, no para validar cifras.
+   - Algunas pestañas que leen "tableros de planillas" de Odoo (Plan de producción, Logística > Carga, Gerencia, Telamax, etc.)
+     van a mostrar error o vacío. Es normal en el demo; Facundo las ve en la versión real.
+   - Todo lo que "guarda" (formularios, ajustes) no guarda nada: es de mentira.
+   - Si una pantalla se ve vacía o rota y debería mostrar algo, pedile a Claude que ajuste los datos de ejemplo en
+     src/lib/demo/odoo-fake.ts (ahí se inventan los datos de Odoo).
