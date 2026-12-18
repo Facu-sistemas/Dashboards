@@ -8,6 +8,7 @@ import PeriodPicker, { anioActual, idxsForPeriodo } from '@/components/gerencia/
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { AreaPresupuesto, PresupuestoAreas } from '@/lib/odoo/presupuesto-areas';
 import type { EmpresaFinanzas } from '@/lib/odoo/reference';
+import { GERENCIAS, agruparPorGerencia } from '@/lib/presupuesto-gerencias';
 import {
   BotonSync,
   Explica,
@@ -56,6 +57,89 @@ function Pct({ valor }: { valor: number | null }) {
     <span className="font-semibold" style={{ color: colorEstado(estadoUso(valor)) }}>
       {pct(valor, 1)}
     </span>
+  );
+}
+
+/** Las áreas de arriba, juntadas en las 4 gerencias del Tablero central. Es la misma plata, sumada de otra forma. */
+function TablaGerencias({ areas, idxs, acumulado }: { areas: AreaPresupuesto[]; idxs: number[]; acumulado: number[] }) {
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const grupos = agruparPorGerencia(areas);
+  const filas = [
+    ...grupos.map((g) => ({ clave: g.gerencia.clave, nombre: g.gerencia.nombre, areas: g.areas })),
+    ...(grupos.sinGerencia?.length ? [{ clave: 'SIN', nombre: 'Sin gerencia', areas: grupos.sinGerencia }] : []),
+  ];
+  const fila = (etiqueta: string, as: AreaPresupuesto[], opts: { sangria?: boolean; fuerte?: boolean; onClick?: () => void; marca?: string }) => {
+    const p = suma(as, idxs, 'plan');
+    const r = suma(as, idxs, 'real');
+    return (
+      <tr key={etiqueta + (opts.sangria ? 'sub' : '')} className={`border-t border-slate-800 ${opts.onClick ? 'cursor-pointer hover:bg-slate-800/40' : ''} ${opts.fuerte ? 'font-semibold text-slate-100' : ''} ${opts.sangria ? 'bg-slate-950/40 text-slate-400' : ''}`} onClick={opts.onClick}>
+        <td className={`${tdL} ${opts.sangria ? 'pl-8' : ''}`}>
+          {opts.marca && <span className="mr-1 text-slate-500">{opts.marca}</span>}
+          {etiqueta}
+        </td>
+        <td className={td}>{pesos(p)}</td>
+        <td className={td}>{pesos(r)}</td>
+        <td className={td} style={p - r < 0 ? { color: colorEstado('rojo') } : undefined}>{pesos(p - r)}</td>
+        <td className={td}><Pct valor={uso(r, p)} /></td>
+        <td className={td}><Pct valor={uso(suma(as, acumulado, 'real'), suma(as, acumulado, 'plan'))} /></td>
+      </tr>
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-base font-semibold text-slate-100">Por gerencia</h3>
+      <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900 px-3 pb-3">
+        <table className="w-full text-sm text-slate-300">
+          <thead className="text-slate-400">
+            <tr>
+              <th className={thL}><Explica text="Las 4 gerencias del Tablero central. Comercial = Comercial + Diseño. Administración = Administración + Compras (Recursos Humanos, Finanzas, Gastos generales y Directorio ya están dentro de Administración). Click para ver las áreas de cada una.">Gerencia</Explica></th>
+              <th className={th}><Explica text="Suma del presupuesto de las áreas de la gerencia en el período.">Presupuesto</Explica></th>
+              <th className={th}><Explica text="Suma del gasto de las áreas de la gerencia, calculado igual que en la tabla de áreas.">Gasto</Explica></th>
+              <th className={th}><Explica text="Presupuesto − gasto. En rojo, lo que se pasó.">Disponible</Explica></th>
+              <th className={th}><Explica text="Gasto ÷ presupuesto del período. Verde hasta 100%, amarillo hasta 105%, rojo arriba.">% usado</Explica></th>
+              <th className={th}><Explica text="Gasto ÷ presupuesto de enero al último mes del período.">% acumulado</Explica></th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.flatMap((f) => [
+              fila(f.nombre, f.areas, { onClick: () => setAbierta((v) => (v === f.clave ? null : f.clave)), marca: f.areas.length > 1 ? (abierta === f.clave ? '▾' : '▸') : '' }),
+              ...(abierta === f.clave && f.areas.length > 1 ? f.areas.map((a) => fila(nombre(a.clave), [a], { sangria: true })) : []),
+            ])}
+            {fila('Total', filas.flatMap((f) => f.areas), { fuerte: true })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** El alquiler de camiones es lo que más pesa en Logística; se muestra aparte para no tener que abrir el área. */
+function AlquilerCamiones({ areas, idxs }: { areas: AreaPresupuesto[]; idxs: number[] }) {
+  const log = areas.find((a) => a.clave === 'LOGISTICA');
+  if (!log) return null;
+  let p = 0;
+  let r = 0;
+  let total = 0;
+  for (const i of idxs) {
+    total += log.meses[i]!.plan;
+    for (const x of log.meses[i]!.posiciones) {
+      if (x.posicion.toUpperCase().includes('ALQUILER DE CAMIONES')) {
+        p += x.plan;
+        r += x.real;
+      }
+    }
+  }
+  if (!p && !r) return null;
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3">
+      <span className="font-semibold text-slate-100">
+        <Explica text="Posición presupuestaria «Alquiler de camiones» dentro del plan Logística. Mismo cálculo de gasto que la tabla de áreas.">Alquiler de camiones · Logística</Explica>
+      </span>
+      <span className="text-slate-300">Presupuesto {plata(p)}</span>
+      <span className="text-slate-300">Gasto {plata(r)}</span>
+      <span><Pct valor={uso(r, p)} /> usado</span>
+      <span className="text-sm text-slate-500">{total > 0 ? `${pct((p / total) * 100, 0)} del presupuesto de Logística` : ''}</span>
+    </div>
   );
 }
 
@@ -139,6 +223,17 @@ function Contenido() {
               ↳ {nombre(a.clave)}
             </button>
           ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Gerencia">
+        <span className="text-sm text-slate-400">Gerencia:</span>
+        {GERENCIAS.map((g) => {
+          const activa = elegidas.length === g.areas.length && g.areas.every((x) => elegidas.includes(x));
+          return (
+            <button key={g.clave} type="button" aria-pressed={activa} title={`Suma ${g.areas.map(nombre).join(' + ')}`} onClick={() => setElegidas(g.areas)} className={boton(activa)}>
+              {g.nombre}
+            </button>
+          );
+        })}
       </div>
       {empresa !== 'frontera' && <p className="text-sm text-status-yellow">El presupuesto de la empresa Presupuesto está confirmado en Odoo pero no validado. El Tablero central usa solo Frontera Living.</p>}
 
@@ -257,6 +352,8 @@ function Contenido() {
         )}
         </Ordenable>
       </div>
+      <TablaGerencias areas={principales} idxs={idxs} acumulado={acumulado} />
+      <AlquilerCamiones areas={principales} idxs={idxs} />
       <p className="text-sm text-slate-500">
         <Explica text="Gasto en cuentas que sí tienen presupuesto, pero cuyo asiento no tiene distribución analítica de ningún área. No está sumado en ninguna: si es alto, los porcentajes quedan más bajos que la realidad.">
           Gasto sin área asignada en el período
