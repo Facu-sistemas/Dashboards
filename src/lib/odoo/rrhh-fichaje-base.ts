@@ -13,7 +13,7 @@ import { leerNominaOdoo } from './rrhh-nomina';
  *  - En los dos casos, nunca antes de su fecha de ingreso.
  */
 
-const CONVENIOS_QUE_FICHAN = new Set(['SOIVA', 'MADEREROS']);
+export const CONVENIOS_QUE_FICHAN = new Set(['SOIVA', 'MADEREROS']);
 
 export interface BaseFichaje {
   /** Primera fecha (ISO, hora argentina) en que se puede evaluar al empleado dentro de `desde`, o null si no se lo evalúa. */

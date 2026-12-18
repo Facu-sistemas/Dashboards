@@ -1,0 +1,21 @@
+---
+import AusentismoApp from './AusentismoApp';
+import { getArgentinaTodayIso } from '@/lib/odoo/oee';
+
+const hoy = getArgentinaTodayIso();
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Ausentismo</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Horas ausentes sobre las horas en las que se podía asistir, medido <strong class="font-medium text-slate-300">por horas</strong> y no por días:
+      si alguien entra a las 6 y a las 8 se va y no vuelve, esas horas cuentan. Cuenta enfermedad, accidente, maternidad, permisos sin goce, los días
+      sin fichada ni licencia, las llegadas tarde y las salidas antes de las 14:18 que no cubre ninguna licencia. No cuenta el banco de horas (se paga y se
+      devuelve), ni trámites, ni vacaciones (salen de las horas disponibles). Presentismo = 100% − ausentismo. Tocá una tarjeta o una barra para ver su detalle
+      por motivo, sector y persona. Solo lectura de Odoo.
+    </p>
+  </header>
+
+  <AusentismoApp client:load hoy={hoy} />
+</div>
