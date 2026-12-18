@@ -5,6 +5,8 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import EspumadoStockPanel from './EspumadoStockPanel';
+import EspumadoPlanPanel from './EspumadoPlanPanel';
+import EspumadoAnalisisPanel from './EspumadoAnalisisPanel';
 import type {
   EspumadoCategoria,
   EspumadoMovimiento,
@@ -302,12 +304,14 @@ function EspumadoInner() {
 }
 
 const VISTAS = [
-  { id: 'stock', label: 'Stock por medida' },
+  { id: 'plan', label: 'Plan del espumador' },
+  { id: 'stock', label: 'Stock y carga del día' },
+  { id: 'analisis', label: 'Análisis de consumo' },
   { id: 'odoo', label: 'Flujo en Odoo' },
 ] as const;
 
 export default function EspumadoApp() {
-  const [vista, setVista] = useState<(typeof VISTAS)[number]['id']>('stock');
+  const [vista, setVista] = useState<(typeof VISTAS)[number]['id']>('plan');
   return (
     <QueryProvider>
       <div className="flex flex-col gap-6">
@@ -322,7 +326,10 @@ export default function EspumadoApp() {
             </button>
           ))}
         </div>
-        {vista === 'stock' ? <EspumadoStockPanel /> : <EspumadoInner />}
+        {vista === 'plan' && <EspumadoPlanPanel />}
+        {vista === 'stock' && <EspumadoStockPanel />}
+        {vista === 'analisis' && <EspumadoAnalisisPanel />}
+        {vista === 'odoo' && <EspumadoInner />}
       </div>
     </QueryProvider>
   );

@@ -36,3 +36,41 @@ export const BLOQUES_CATALOGO: BloqueMedida[] = [
 export function bloqueKey(tipo: string, medida: string): string {
   return `${tipo}|${medida}`;
 }
+
+/**
+ * Stock ideal (kanban) por tipo y medida, de la pestaña "kamban" de la planilla de planificación (columna "STOCK ideal").
+ * Es lo que la planta quiere tener en el depósito: si el stock queda por debajo, la diferencia se agrega al plan del espumador.
+ * Para cambiarlo se edita acá (los que no figuran valen 0).
+ */
+const IDEAL: [string, string, number][] = [
+  ['15 VERDE OSCURO', '188 x 276', 5],
+  ['15 VERDE OSCURO', '188 x 312', 4],
+  ['15 AMARILLO', '188 x 276', 3],
+  ['18 GRIS CLARO', '188 x 276', 6],
+  ['18 GRIS CLARO', '188 x 312', 2],
+  ['20 BLANCO (V)', '188 x 276', 18],
+  ['20 BLANCO (V)', '188 x 312', 2],
+  ['20 NARANJA', '188 x 276', 1],
+  ['26 GRIS OSCURO', '188 x 276', 2],
+  ['26 ROSADO', '188 x 276', 8],
+  ['26 SOFT - AZUL HIPER', '188 x 276', 4],
+  ['24 CELESTE', '188 x 276', 51],
+  ['24 CELESTE', '188 x 312', 6],
+  ['24 CELESTE', '198 x 316', 2],
+  ['24 CELESTE', '198 x 356', 5],
+  ['28 VERDE (B)', '188 x 276', 12],
+  ['28 VERDE (B)', '198 x 316', 1],
+  ['28 VERDE (B)', '198 x 356', 4],
+  ['31 LILA (C)', '188 x 276', 6],
+  ['31 LILA (C)', '198 x 316', 1],
+  ['31 LILA (C)', '198 x 356', 5],
+  ['CILINDRO (BLANCO)', '1,80 diam.', 32],
+  ['CILINDRO (Celeste)', '1,80 diam.', 6],
+  ['Cilindro ALTO 1,50', '1,80 diam.', 1],
+];
+
+export const STOCK_IDEAL: Record<string, number> = Object.fromEntries(IDEAL.map(([tipo, medida, n]) => [bloqueKey(tipo, medida), n]));
+
+export function stockIdeal(tipo: string, medida: string): number {
+  return STOCK_IDEAL[bloqueKey(tipo, medida)] ?? 0;
+}
