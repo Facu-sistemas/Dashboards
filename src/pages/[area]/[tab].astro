@@ -79,6 +79,7 @@ import CostosTestTab from '@/components/finanzas-test/CostosTestTab.astro';
 import CostosProductosTestTab from '@/components/finanzas-test/CostosProductosTestTab.astro';
 import NumerosFinanzasTab from '@/components/finanzas/NumerosTab.astro';
 import LiquidezFinanzasTab from '@/components/finanzas/LiquidezTab.astro';
+import RiesgoCreditoTab from '@/components/finanzas/RiesgoCreditoTab.astro';
 import PresupuestosFinanzasTab from '@/components/finanzas/PresupuestosTab.astro';
 import TableroCentralTab from '@/components/tablero-central/TableroCentralTab.astro';
 import { getArea } from '@/lib/areas.config';
@@ -180,6 +181,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'finanzas' && tabSlug === 'costos-financieros' && <NumerosFinanzasTab />}
   {area.slug === 'finanzas' && tabSlug === 'liquidez' && <LiquidezFinanzasTab />}
   {area.slug === 'finanzas' && tabSlug === 'presupuestos' && <PresupuestosFinanzasTab />}
+  {area.slug === 'finanzas' && tabSlug === 'riesgo-credito' && <RiesgoCreditoTab />}
   {area.slug === 'finanzas' && tabSlug === 'credito-cheques' && <CreditoChequesTab />}
   {area.slug === 'finanzas' && tabSlug === 'distribucion-cheques' && <DistribucionChequesTab />}
   {area.slug === 'logistica' && tabSlug === 'despachos' && <DespachosTab />}

@@ -163,6 +163,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'costos-financieros', name: 'Costos financieros' },
       { slug: 'liquidez', name: 'Liquidez y cumplimiento' },
       { slug: 'presupuestos', name: 'Presupuestos' },
+      { slug: 'riesgo-credito', name: 'Riesgo de crédito' },
       { slug: 'credito-cheques', name: 'Crédito y Cheques' },
       { slug: 'distribucion-cheques', name: 'Distribución de Cheques' },
     ],
