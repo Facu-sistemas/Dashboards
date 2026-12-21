@@ -1,0 +1,103 @@
+---
+/**
+ * Test > Cruce tiempos: cada producto intermedio de sillón de TOTAL_por_producto ("TIEMPOS LEAN ESTE SI") contra Odoo.
+ * Se ignoran las columnas pintadas D (corte de tela), G y H (tapicería por separado). Foto estática del 17/12/2026, solo lectura.
+ * El intermedio sale de la lista de materiales del sillón en Odoo (si no está ahí, por nombre).
+ * cruce-tiempos.json: [fila, sillón planilla, sillón Odoo, etapa, producto Odoo, min planilla, min Odoo[], estado, observación, a confirmar].
+ */
+import filas from './cruce-tiempos.json';
+
+const COLOR: Record<string, string> = {
+  Coincide: 'text-emerald-400',
+  'Coincide con 16,7 %': 'text-sky-400',
+  Difiere: 'text-amber-400',
+  'Varios en Odoo': 'text-violet-400',
+  'Sin tiempo en Odoo': 'text-slate-400',
+  'Sin producto en Odoo': 'text-red-400',
+};
+const estados = Object.keys(COLOR).filter((e) => filas.some((f) => f[7] === e));
+const etapas = [...new Set(filas.map((f) => f[3] as string))];
+const n2 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
+const CLASE = 'rounded border border-slate-700 bg-transparent px-3 py-1.5 text-sm text-slate-200';
+---
+
+<section>
+  <header class="mb-4">
+    <h2 class="text-lg font-semibold text-slate-100">Sillones: planilla de tiempos contra Odoo</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Una fila por sillón y producto intermedio (PIP1, PIP2, PIC2, PIC1, TAP y ALL). No se comparan las columnas pintadas de la planilla. Foto del
+      17/12/2026, no escribe nada en Odoo.
+    </p>
+  </header>
+  <div class="mb-3 flex flex-wrap items-center gap-2">
+    <input id="ct-buscar" type="search" placeholder="Buscar sillón o producto" class={`${CLASE} w-72`} />
+    <select id="ct-etapa" class={CLASE}>
+      <option value="">Todas las etapas</option>
+      {etapas.map((e) => <option value={e}>{e}</option>)}
+    </select>
+    <select id="ct-estado" class={CLASE}>
+      <option value="">Todos los estados</option>
+      {estados.map((e) => <option value={e}>{e} ({filas.filter((f) => f[7] === e).length})</option>)}
+    </select>
+    <label class="flex items-center gap-2 text-sm text-slate-300">
+      <input id="ct-confirmar" type="checkbox" /> Solo sillones a confirmar
+    </label>
+    <span id="ct-cuenta" class="text-sm text-slate-500">{filas.length} filas</span>
+  </div>
+  <div class="overflow-x-auto rounded border border-slate-800">
+    <table class="w-full text-left text-sm">
+      <thead class="text-slate-400">
+        <tr>
+          <th class="px-3 py-2" title="Columna A de TOTAL_por_producto, con su número de fila">Sillón en planilla</th>
+          <th class="px-3 py-2" title="Producto de Odoo (sin la tela) con el que se emparejó">Sillón en Odoo</th>
+          <th class="px-3 py-2" title="Columna de la planilla">Etapa</th>
+          <th class="px-3 py-2" title="Producto intermedio de Odoo, tomado de la lista de materiales del sillón">Producto intermedio en Odoo</th>
+          <th class="px-3 py-2 text-right" title="Minutos por unidad de la planilla, sin el suplemento del 16,7 %">Planilla (min)</th>
+          <th class="px-3 py-2 text-right" title="Tiempo estimado de la lista de materiales del intermedio, pasado a minutos">Odoo (min)</th>
+          <th class="px-3 py-2" title="Coincide: diferencia de hasta 0,3 min">Estado</th>
+          <th class="px-3 py-2" title="Qué hay que confirmar">Observación</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          filas.map((f) => (
+            <tr class="border-t border-slate-800" data-etapa={f[3]} data-estado={f[7]} data-confirmar={f[9]} data-texto={`${f[1]} ${f[2]} ${f[4]}`.toLowerCase()}>
+              <td class="px-3 py-1.5 text-slate-200">
+                <span class="text-slate-500">{f[0]}.</span> {f[1]}
+              </td>
+              <td class={`px-3 py-1.5 ${f[9] ? 'text-orange-400' : 'text-slate-300'}`}>{f[2] || '—'}</td>
+              <td class="px-3 py-1.5 text-slate-400">{f[3]}</td>
+              <td class="px-3 py-1.5 text-slate-200">{f[4] || '—'}</td>
+              <td class="px-3 py-1.5 text-right tabular-nums text-slate-300">{typeof f[5] === 'number' ? n2.format(f[5]) : '—'}</td>
+              <td class="px-3 py-1.5 text-right tabular-nums text-slate-300">{(f[6] as number[]).map((v) => n2.format(v)).join(' / ') || '—'}</td>
+              <td class={`px-3 py-1.5 whitespace-nowrap ${COLOR[f[7] as string]}`}>{f[7]}</td>
+              <td class="px-3 py-1.5 text-slate-500">{f[8]}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<script>
+  const valor = (id: string) => (document.getElementById(id) as HTMLInputElement | null)?.value ?? '';
+  function filtrar() {
+    const texto = valor('ct-buscar').trim().toLowerCase();
+    const etapa = valor('ct-etapa');
+    const estado = valor('ct-estado');
+    const soloConfirmar = (document.getElementById('ct-confirmar') as HTMLInputElement | null)?.checked;
+    let visibles = 0;
+    document.querySelectorAll<HTMLTableRowElement>('tr[data-etapa]').forEach((tr) => {
+      const d = tr.dataset;
+      tr.hidden =
+        (!!texto && !d.texto?.includes(texto)) || (!!etapa && d.etapa !== etapa) || (!!estado && d.estado !== estado) || (!!soloConfirmar && d.confirmar !== '1');
+      if (!tr.hidden) visibles++;
+    });
+    const cuenta = document.getElementById('ct-cuenta');
+    if (cuenta) cuenta.textContent = `${visibles} filas`;
+  }
+  document.addEventListener('input', (e) => {
+    if ((e.target as HTMLElement).id.startsWith('ct-')) filtrar();
+  });
+</script>

@@ -276,6 +276,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'flujo', name: 'Flujo', menu: 'Pruebas' },
       { slug: 'colchon', name: 'Colchón', menu: 'Pruebas' },
       { slug: 'tiempos-nuevos', name: 'Tiempos nuevos', menu: 'Pruebas' },
+      { slug: 'cruce-tiempos', name: 'Cruce tiempos', menu: 'Pruebas' },
     ],
   },
 ];

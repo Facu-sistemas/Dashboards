@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import Tip from '@/components/shared/Tip';
+import SillonesVista from './SillonesVista';
 import { CLASE_INPUT, Kpi, Panel, Pildora, descargarCsv, fmtEntero } from '@/components/finanzas-test/ui';
 import type { EstadoFila, FilaTiempos, TiemposNuevosResultado } from '@/lib/odoo/tiempos-nuevos';
 
@@ -212,9 +213,22 @@ function Inner() {
 }
 
 export default function TiemposNuevosApp() {
+  const [vista, setVista] = useState<'colchones' | 'sillones'>('colchones');
   return (
     <QueryProvider>
-      <Inner />
+      <div className="mb-4 flex gap-2">
+        {(['colchones', 'sillones'] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => setVista(v)}
+            className={`rounded border px-3 py-1.5 text-sm capitalize ${vista === v ? 'border-brand-500 bg-slate-800 text-slate-100' : 'border-slate-700 text-slate-400 hover:bg-slate-800'}`}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+      {vista === 'colchones' ? <Inner /> : <SillonesVista />}
     </QueryProvider>
   );
 }

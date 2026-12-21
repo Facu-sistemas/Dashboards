@@ -77,6 +77,7 @@ import CumplimientoProveedoresTab from '@/components/compras/cumplimiento-provee
 import ComprasUrgentesTab from '@/components/compras/compras-urgentes/ComprasUrgentesTab.astro';
 import FacturacionTestTab from '@/components/finanzas-test/FacturacionTestTab.astro';
 import TiemposNuevosTab from '@/components/tiempos-nuevos/TiemposNuevosTab.astro';
+import CruceTiemposTab from '@/components/test/CruceTiemposTab.astro';
 import CostosTestTab from '@/components/finanzas-test/CostosTestTab.astro';
 import CostosProductosTestTab from '@/components/finanzas-test/CostosProductosTestTab.astro';
 import NumerosFinanzasTab from '@/components/finanzas/NumerosTab.astro';
@@ -200,6 +201,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'test' && tabSlug === 'facturacion-productos-test' && <FacturacionTestTab />}
   {area.slug === 'test' && tabSlug === 'costos-test' && <CostosTestTab />}
   {area.slug === 'test' && tabSlug === 'tiempos-nuevos' && <TiemposNuevosTab />}
+  {area.slug === 'test' && tabSlug === 'cruce-tiempos' && <CruceTiemposTab />}
   {area.slug === 'test' && tabSlug === 'costos-productos-test' && <CostosProductosTestTab />}
   {!['compras', 'comercial', 'manufactura', 'almacen', 'planta', 'produccion', 'gestion-calidad', 'test', 'gerencia-general', 'rrhh', 'finanzas', 'logistica', 'fichaje', 'tablero-central'].includes(
     area.slug
