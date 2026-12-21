@@ -96,12 +96,15 @@ type EmpleadoRow = { id: number; name: string; job_id: [number, string] | false;
 type DeptoRow = { id: number; complete_name: string; manager_id: [number, string] | false };
 type AsistenciaRow = { employee_id: [number, string]; check_in: string; check_out: string | false; worked_hours: number };
 
-export async function getProductividadPuestos(mes: string): Promise<ProductividadPuestos> {
+/** `periodo` = «YYYY-MM» (un mes) o «YYYY» (el año entero: lo usan el evolutivo y los períodos Q1–Q4 y Acumulado). */
+export async function getProductividadPuestos(periodo: string): Promise<ProductividadPuestos> {
+  const mes = periodo;
   const hoy = getArgentinaTodayIso();
-  return withTtlCache(cacheKey('productividad-puestos', { mes, hoy }), TTL_MS, async () => {
+  // El año entero es pesado (~26 mil órdenes): se guarda más tiempo que un mes suelto.
+  return withTtlCache(cacheKey('productividad-puestos', { mes, hoy }), mes.includes('-') ? TTL_MS : 5 * 60_000, async () => {
     const [y, m] = mes.split('-').map(Number);
-    const inicio = `${mes}-01 0${OFFSET_AR_H}:00:00`;
-    const fin = `${new Date(Date.UTC(y!, m!, 1)).toISOString().slice(0, 10)} 0${OFFSET_AR_H}:00:00`;
+    const inicio = m ? `${mes}-01 0${OFFSET_AR_H}:00:00` : `${y}-01-01 0${OFFSET_AR_H}:00:00`;
+    const fin = `${m ? new Date(Date.UTC(y!, m, 1)).toISOString().slice(0, 10) : `${y! + 1}-01-01`} 0${OFFSET_AR_H}:00:00`;
     const { companyId } = await getFronteraCompany();
 
     const [ordenes, empleados, deptos, asistencias] = await Promise.all([
@@ -112,6 +115,10 @@ export async function getProductividadPuestos(mes: string): Promise<Productivida
           ['company_id', '=', companyId],
           ['date_finished', '>=', inicio],
           ['date_finished', '<', fin],
+          // Solo producto terminado de Living y Colchones: los semielaborados (PI…) no cuentan y son ~80% de las órdenes del año.
+          '|',
+          ['x_studio_categoria_producto_r.complete_name', '=ilike', 'sill%'],
+          ['x_studio_categoria_producto_r.complete_name', '=ilike', 'colchones%'],
         ],
         fields: ['date_finished', 'estimated_time', 'product_qty', 'product_id', 'x_studio_categoria_producto_r'],
       }),

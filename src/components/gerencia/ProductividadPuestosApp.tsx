@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
@@ -7,13 +8,15 @@ import SelectorMesAnio from '@/components/shared/SelectorMesAnio';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { useMesDeUrl } from '@/lib/mes-desde-url';
+import { calcularPorMes, mesesAtras, type Historicas } from '@/lib/productividad-calculo';
+import { ProductividadEvolutivo, ProductividadTortas } from './ProductividadEvolutivo';
 import { HS_UNIDAD_SOSPECHOSA } from '@/lib/productividad-constantes';
 import type { PersonaProductividad, ProductividadPuestos, Sector } from '@/lib/productividad-puestos';
 import ProductividadAnterior from './ProductividadApp';
 
-type Vista = 'planta' | 'living' | 'colchones';
+type Vista = 'planta' | 'living' | 'colchones' | 'apoyo';
 
-const VISTAS: { key: Vista; label: string; nota: string }[] = [
+const VISTAS: { key: 'planta' | 'living' | 'colchones'; label: string; nota: string }[] = [
   { key: 'planta', label: 'Planta', nota: 'Todo lo producido ÷ lo fichado en Producción (incluye apoyo y almacén).' },
   { key: 'living', label: 'Living', nota: 'Sillones terminados (sin TAP ni piezas, que ya están dentro de su tiempo) ÷ fichado en Living.' },
   { key: 'colchones', label: 'Colchones y Espumado', nota: 'Colchones y bases terminados (sin semielaborados) ÷ fichado en Colchones y Espumado.' },
@@ -46,10 +49,25 @@ function Ayuda({ text, children }: { text: string; children: string }) {
   );
 }
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+type Periodo = 'month' | 'q1' | 'q2' | 'q3' | 'q4' | 'ytd';
+const PERIODOS: { key: Periodo; label: string; ayuda: string }[] = [
+  { key: 'month', label: 'Mes', ayuda: 'Un mes: todo el detalle (día por día, quiénes ficharon, puestos).' },
+  { key: 'q1', label: 'Q1', ayuda: 'Primer trimestre (enero a marzo) del año elegido. Suma los meses; no se promedian los porcentajes: es hs de producción ÷ hs fichadas de todo el trimestre.' },
+  { key: 'q2', label: 'Q2', ayuda: 'Segundo trimestre (abril a junio) del año elegido.' },
+  { key: 'q3', label: 'Q3', ayuda: 'Tercer trimestre (julio a septiembre) del año elegido.' },
+  { key: 'q4', label: 'Q4', ayuda: 'Cuarto trimestre (octubre a diciembre) del año elegido.' },
+  { key: 'ytd', label: 'Acumulado', ayuda: 'Desde enero hasta el mes elegido, del año elegido. Es hs de producción ÷ hs fichadas de todo ese tramo.' },
+];
+
 function Inner() {
   const mesActual = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
-  const [mes, setMes] = useState(mesActual);
-  useMesDeUrl(setMes);
+  const [anio, setAnio] = useState(Number(mesActual.slice(0, 4)));
+  const [mesNum, setMesNum] = useState(Number(mesActual.slice(5, 7)));
+  const [tipo, setTipo] = useState<Periodo>('month');
+  const mes = `${anio}-${pad2(mesNum)}`;
+  useMesDeUrl((m) => { setAnio(Number(m.slice(0, 4))); setMesNum(Number(m.slice(5, 7))); });
   const [vista, setVista] = useState<Vista>('planta');
   const [conLideres, setConLideres] = useState(false);
   const [conSospechosos, setConSospechosos] = useState(false);
@@ -58,19 +76,52 @@ function Inner() {
   const [anterior, setAnterior] = useState(false);
   const tema = useChartTheme();
 
-  const query = useApiQuery<ProductividadPuestos>(['productividad-puestos', mes], `/api/productividad-puestos?mes=${mes}`);
-  const data = query.data?.mes === mes ? query.data : undefined;
+  // Rango de meses del período elegido (nunca más allá del mes en curso).
+  const q = tipo.startsWith('q') ? Number(tipo[1]) : 0;
+  let desde = q ? `${anio}-${pad2((q - 1) * 3 + 1)}` : tipo === 'ytd' ? `${anio}-01` : mes;
+  let hasta = q ? `${anio}-${pad2(q * 3)}` : mes;
+  if (hasta > mesActual) hasta = mesActual;
+  if (desde > hasta) desde = hasta;
+  const etiquetaPeriodo = tipo === 'month' ? `${MESES[mesNum - 1]} ${anio}` : q ? `Q${q} ${anio}` : `acumulado ${anio}`;
 
+  // Se baja el año entero de una vez: de ahí salen el período, el evolutivo y las tortas (un mes suelto no alcanzaba).
+  const inicioEvolutivo = (() => { const m = mesesAtras(hasta, 11); return m < '2025-01' ? '2025-01' : m; })();
+  const anioPrevio = Number(inicioEvolutivo.slice(0, 4)) < anio;
+  const query = useApiQuery<ProductividadPuestos>(['productividad-puestos', String(anio)], `/api/productividad-puestos?mes=${anio}`);
+  const previoQuery = useApiQuery<ProductividadPuestos>(['productividad-puestos', String(anio - 1)], `/api/productividad-puestos?mes=${anio - 1}`, { enabled: anioPrevio });
+  const historicasQuery = useApiQuery<{ disponible: boolean; filas: Historicas }>(['productividad-historicas'], '/api/productividad-historicas');
+  const hist: Historicas = historicasQuery.data?.filas ?? [];
+  const anual = query.data?.mes === String(anio) ? query.data : undefined;
+  const previo = anioPrevio && previoQuery.data?.mes === String(anio - 1) ? previoQuery.data : undefined;
+  const enRango = (dia: string) => dia.slice(0, 7) >= desde && dia.slice(0, 7) <= hasta;
+  const data: ProductividadPuestos | undefined = anual && {
+    ...anual,
+    mes: hasta,
+    produccion: anual.produccion.filter((f) => enRango(f.dia)),
+    personas: anual.personas
+      .map((p) => ({ ...p, horas: Object.fromEntries(Object.entries(p.horas).filter(([d]) => enRango(d))), sinSalida: p.sinSalida.filter(enRango) }))
+      .filter((p) => Object.keys(p.horas).length > 0 || p.sinSalida.length > 0),
+  };
+
+  const op = { conLideres, conSospechosos };
   const enVista = (v: Vista, s: Sector) => v === 'planta' || v === s;
   const gente = (v: Vista): PersonaProductividad[] => (data?.personas ?? []).filter((p) => enVista(v, p.sector) && (conLideres || !p.lider));
   // Hoy no entra: la jornada no terminó.
   const filasProd = (v: Vista) => (data?.produccion ?? []).filter((f) => enVista(v, f.sector) && f.dia < data!.hoy && (conSospechosos || !f.sospechoso));
   const horasCerradas = (p: PersonaProductividad) => Object.entries(p.horas).reduce((s, [d, h]) => (d < data!.hoy ? s + h : s), 0);
-  const totales = (v: Vista) => ({
-    prod: filasProd(v).reduce((s, f) => s + f.horas, 0),
-    fich: data ? gente(v).reduce((s, p) => s + horasCerradas(p), 0) : 0,
-    personas: gente(v).length,
-  });
+  // Mes por mes: un mes sin fichadas de Odoo usa las horas del reporte de RRHH cargadas a mano (ver el panel de abajo).
+  const filasMes = (v: Vista, d: string, h: string) => (anual ? calcularPorMes(previo ? [previo, anual] : [anual], v, d, h, op, hist) : []);
+  const totales = (v: Vista) => {
+    const todos = filasMes(v, desde, hasta);
+    // Un mes sin horas fichadas (antes del reloj y sin reporte cargado) no entra: sumaría producción sin su contraparte e inflaría el %.
+    const f = todos.filter((r) => r.fich > 0);
+    return { prod: f.reduce((s, r) => s + r.prod, 0), fich: f.reduce((s, r) => s + r.fich, 0), personas: gente(v).length, historico: f.some((r) => r.historico), sinHoras: todos.length - f.length };
+  };
+  const evolutivo = (v: Vista) => filasMes(v, inicioEvolutivo, hasta);
+  const evPlanta = evolutivo('planta');
+  const primero = Math.max(0, evPlanta.findIndex((r) => r.prod > 0 || r.fich > 0));
+  const recorte = (f: ReturnType<typeof evolutivo>) => f.slice(primero);
+  const sectorEnPeriodo = (v: Vista) => totales(v);
 
   const prod = filasProd(vista);
   const personas = gente(vista);
@@ -109,11 +160,29 @@ function Inner() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
         <div className="flex flex-wrap items-center gap-4">
-          <SelectorMesAnio
-            anio={Number(mes.slice(0, 4))}
-            mes={Number(mes.slice(5, 7))}
-            onChange={(y, m) => { setMes(`${y}-${String(m).padStart(2, '0')}`); setDiaSel(null); }}
-          />
+          <span role="group" aria-label="Período" className="inline-flex overflow-hidden rounded border border-slate-700">
+            {PERIODOS.map((o) => {
+              const deshabilitado = o.key.startsWith('q') && `${anio}-${pad2((Number(o.key[1]) - 1) * 3 + 1)}` > mesActual;
+              return (
+                <Tip key={o.key} text={o.ayuda}>
+                  <button
+                    type="button"
+                    aria-pressed={tipo === o.key}
+                    disabled={deshabilitado}
+                    onClick={() => { setTipo(o.key); setDiaSel(null); }}
+                    className={`px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${tipo === o.key ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`}
+                  >
+                    {o.label}
+                  </button>
+                </Tip>
+              );
+            })}
+          </span>
+          {q ? (
+            <SelectorMesAnio anio={anio} onChange={(y) => { setAnio(y); setDiaSel(null); }} />
+          ) : (
+            <SelectorMesAnio anio={anio} mes={mesNum} onChange={(y, m) => { setAnio(y); setMesNum(m); setDiaSel(null); }} />
+          )}
           <label className="flex items-center gap-2 text-xs text-slate-300">
             <input type="checkbox" checked={conLideres} onChange={(e) => setConLideres(e.target.checked)} />
             <Ayuda text={AYUDA_LIDERES}>Sumar horas de líderes</Ayuda>
@@ -127,7 +196,7 @@ function Inner() {
       </div>
 
       {query.error && !data && <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{(query.error as Error).message}</p>}
-      {!data && !query.error && <p className="text-sm text-slate-400">Cruzando órdenes terminadas con asistencias de Odoo…</p>}
+      {!data && !query.error && <p className="text-sm text-slate-400">Cruzando órdenes terminadas con asistencias de Odoo (se baja el año entero)…</p>}
 
       {data && (
         <>
@@ -140,15 +209,40 @@ function Inner() {
               return (
                 <button key={v.key} type="button" onClick={() => { setVista(v.key); setPuestoSel(null); }} className={`flex flex-col rounded-lg border bg-slate-900 p-4 text-left ${principal ? 'md:py-6' : ''} ${vista === v.key ? 'border-brand-500' : 'border-slate-800 hover:border-slate-600'}`}>
                   <span className="text-xs uppercase tracking-wide text-slate-500">
-                    <Ayuda text={`${v.nota}\n\nTiempo de producción ÷ tiempo fichado, sumando los días del mes ya terminados (hoy no entra).${principal ? '\n\nEs el número principal: junta todos los sectores y todo el personal fichado en Producción, así los estándares de cada sector se compensan entre sí.' : '\n\nEs el detalle de Planta. Cada sector usa el tiempo estándar de su lista de materiales.'}\n\n${ORIGEN_PROD}\n\n${ORIGEN_HORAS}`}>{principal ? 'Productividad de Planta' : v.label}</Ayuda>
+                    <Ayuda text={`${v.nota}\n\nTiempo de producción ÷ tiempo fichado, sumando los días ya terminados del período elegido (hoy no entra). Los meses anteriores al reloj usan las horas del reporte de RRHH cargadas a mano, si las hay.${principal ? '\n\nEs el número principal: junta todos los sectores y todo el personal fichado en Producción, así los estándares de cada sector se compensan entre sí.' : '\n\nEs el detalle de Planta. Cada sector usa el tiempo estándar de su lista de materiales.'}\n\n${ORIGEN_PROD}\n\n${ORIGEN_HORAS}`}>{principal ? 'Productividad de Planta' : v.label}</Ayuda>
                   </span>
                   <span className={`mt-1 font-semibold text-slate-100 ${principal ? 'text-6xl' : 'text-3xl text-slate-300'}`}>{pct(t.prod, t.fich)}</span>
-                  <span className="mt-1 text-xs text-slate-400">{n0.format(t.prod)} hs de producción ÷ {n0.format(t.fich)} hs fichadas · {t.personas} personas</span>
+                  <span className="mt-1 text-xs text-slate-400">{n0.format(t.prod)} hs de producción ÷ {n0.format(t.fich)} hs fichadas{t.personas > 0 ? ` · ${t.personas} personas` : ''}</span>
+                  {t.historico && <span className="mt-1 text-[11px] text-slate-500">Incluye horas del reporte de RRHH (meses sin reloj)</span>}
+                  {t.sinHoras > 0 && <span className="mt-1 text-[11px] text-status-yellow">{t.sinHoras} {t.sinHoras === 1 ? 'mes sin horas fichadas no entra' : 'meses sin horas fichadas no entran'} en el cálculo</span>}
                   {resp.length > 0 && <span className="mt-2 text-xs text-slate-500">Responsable: {resp.join(' · ')}</span>}
                   {principal && <span className="mt-3 text-[11px] text-slate-500">Detalle por sector →</span>}
                 </button>
               );
             })}
+          </div>
+
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+            <ProductividadEvolutivo
+              planta={recorte(evPlanta)}
+              living={recorte(evolutivo('living'))}
+              colchones={recorte(evolutivo('colchones'))}
+              mesElegido={hasta}
+              mesEnCurso={mesActual}
+              onElegir={(m) => { setTipo('month'); setAnio(Number(m.slice(0, 4))); setMesNum(Number(m.slice(5, 7))); setDiaSel(null); }}
+            />
+            <ProductividadTortas
+              etiquetaPeriodo={etiquetaPeriodo}
+              produccion={[
+                { nombre: 'Living', valor: sectorEnPeriodo('living').prod },
+                { nombre: 'Colchones y Espumado', valor: sectorEnPeriodo('colchones').prod },
+              ]}
+              fichado={[
+                { nombre: 'Living', valor: sectorEnPeriodo('living').fich },
+                { nombre: 'Colchones y Espumado', valor: sectorEnPeriodo('colchones').fich },
+                { nombre: 'Apoyo / almacén', valor: sectorEnPeriodo('apoyo').fich },
+              ]}
+            />
           </div>
 
           {(sospechososPorProducto.length > 0 || sinTiempo > 0 || sinSalida > 0 || diasSinFichada.length > 0) && (
@@ -167,6 +261,7 @@ function Inner() {
             </div>
           )}
 
+          {tipo === 'month' && (
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200">
               <Ayuda text={`${ORIGEN_PROD}\n\n${ORIGEN_HORAS}`}>Día por día</Ayuda>
@@ -256,6 +351,7 @@ function Inner() {
               </div>
             )}
           </section>
+          )}
 
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200"><Ayuda text={`Cómo se reparten las horas fichadas del mes entre los puestos de la ficha del empleado en Odoo. Respeta el sector elegido arriba y la opción de sumar líderes.\n\n${ORIGEN_HORAS}`}>Tiempo fichado por puesto de trabajo</Ayuda></h3>
@@ -301,6 +397,16 @@ function Inner() {
         </>
       )}
 
+      {anual && (
+        <HorasHistoricas
+          anio={anio}
+          mesActual={mesActual}
+          sinReloj={calcularPorMes([anual], 'planta', `${anio}-01`, `${anio}-12`, op, []).filter((r) => r.fich <= 0 && r.mes <= mesActual).map((r) => r.mes)}
+          hist={hist}
+          disponible={historicasQuery.data?.disponible ?? true}
+        />
+      )}
+
       <div>
         <Tip text="La vista que había antes de medir por puesto: unidades equivalentes producidas por hora y por máquina. Se deja acá para comparar.">
           <button type="button" onClick={() => setAnterior(!anterior)} aria-expanded={anterior} className="text-xs text-slate-500 hover:text-slate-200">
@@ -310,6 +416,87 @@ function Inner() {
         {anterior && <div className="mt-4"><ProductividadAnterior /></div>}
       </div>
     </div>
+  );
+}
+
+const SECTORES_HIST: { key: 'living' | 'colchones' | 'apoyo'; label: string }[] = [
+  { key: 'living', label: 'Living' },
+  { key: 'colchones', label: 'Colchones y Espumado' },
+  { key: 'apoyo', label: 'Apoyo / almacén' },
+];
+
+/** Carga a mano de las horas fichadas de los meses sin reloj (el reporte que completaba RRHH). */
+function HorasHistoricas({ anio, mesActual, sinReloj, hist, disponible }: { anio: number; mesActual: string; sinReloj: string[]; hist: Historicas; disponible: boolean }) {
+  const queryClient = useQueryClient();
+  const [abierto, setAbierto] = useState(false);
+  const [edicion, setEdicion] = useState<Record<string, string>>({});
+  const [estado, setEstado] = useState<Record<string, string>>({});
+  const valor = (mes: string, sector: string) => edicion[`${mes}|${sector}`] ?? String(hist.find((h) => h.mes === mes && h.sector === sector)?.horas ?? '');
+  const guardar = async (mes: string) => {
+    setEstado((e) => ({ ...e, [mes]: 'Guardando…' }));
+    const body: Record<string, unknown> = { mes };
+    for (const s of SECTORES_HIST) {
+      const t = valor(mes, s.key).trim().replace(',', '.');
+      body[s.key] = t === '' ? null : Number(t);
+      if (t !== '' && !Number.isFinite(Number(t))) { setEstado((e) => ({ ...e, [mes]: `«${t}» no es un número` })); return; }
+    }
+    const r = await fetch('/api/productividad-historicas', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!r.ok || !j.ok) { setEstado((e) => ({ ...e, [mes]: j.error ?? 'No se pudo guardar' })); return; }
+    setEstado((e) => ({ ...e, [mes]: 'Guardado' }));
+    await queryClient.invalidateQueries({ queryKey: ['productividad-historicas'] });
+  };
+  return (
+    <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+      <Tip text="Las fichadas por puesto en Odoo existen desde noviembre 2026. Para los meses anteriores las horas fichadas salen del reporte que completaba RRHH: se cargan acá a mano, una cifra por sector y mes, y entran al porcentaje, al evolutivo y a las tortas. Solo aparecen los meses del año elegido que no tienen fichadas en Odoo.">
+        <button type="button" aria-expanded={abierto} onClick={() => setAbierto(!abierto)} className="text-sm font-medium text-slate-200 hover:text-white">
+          {abierto ? '▾' : '▸'} Horas de meses anteriores al reloj (reporte de RRHH) · {anio}
+        </button>
+      </Tip>
+      {abierto && (
+        <div className="mt-3">
+          {!disponible && <p className="mb-3 rounded border border-status-yellow/40 bg-status-yellow/10 p-2 text-xs text-status-yellow">Falta crear la tabla en Supabase: correr docs/productividad-horas-historicas.sql (y su grant a service_role).</p>}
+          <p className="mb-3 text-xs text-slate-500">Horas fichadas totales del mes por sector, de personas de Producción sin líderes (igual que el cálculo por defecto). Dejá en blanco lo que no tengas.</p>
+          {sinReloj.length === 0 ? (
+            <p className="text-xs text-slate-500">Todos los meses de {anio} hasta {mesActual} tienen fichadas en Odoo.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-xs">
+                <thead className="border-b border-slate-800 uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="py-1.5 pr-3 text-left">Mes</th>
+                    {SECTORES_HIST.map((s) => <th key={s.key} className="py-1.5 pr-3 text-right">{s.label} (hs)</th>)}
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {sinReloj.map((mes) => (
+                    <tr key={mes} className="border-b border-slate-800/50 text-slate-300">
+                      <td className="py-1.5 pr-3 capitalize">{MESES[Number(mes.slice(5, 7)) - 1]}</td>
+                      {SECTORES_HIST.map((s) => (
+                        <td key={s.key} className="py-1 pr-3 text-right">
+                          <input
+                            inputMode="decimal"
+                            aria-label={`${s.label} ${mes}`}
+                            value={valor(mes, s.key)}
+                            onChange={(e) => setEdicion((x) => ({ ...x, [`${mes}|${s.key}`]: e.target.value }))}
+                            className="w-24 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-right font-mono text-slate-100 focus:border-brand-500 focus:outline-none"
+                          />
+                        </td>
+                      ))}
+                      <td className="py-1 text-right">
+                        <button type="button" onClick={() => void guardar(mes)} className="rounded border border-slate-600 px-2 py-1 font-bold text-slate-200 hover:border-brand-500">Guardar</button>
+                        {estado[mes] && <span className="ml-2 text-slate-500">{estado[mes]}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

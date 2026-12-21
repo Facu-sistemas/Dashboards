@@ -12,6 +12,7 @@ export const GET: APIRoute = async (context) => {
     return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
   }
   const pedido = context.url.searchParams.get('mes') ?? '';
-  const mes = /^\d{4}-(0[1-9]|1[0-2])$/.test(pedido) ? pedido : getArgentinaTodayIso().slice(0, 7);
+  // «YYYY-MM» = un mes; «YYYY» = el año entero (evolutivo, trimestres y acumulado).
+  const mes = /^\d{4}(-(0[1-9]|1[0-2]))?$/.test(pedido) ? pedido : getArgentinaTodayIso().slice(0, 7);
   return handleApiRoute(() => getProductividadPuestos(mes));
 };
