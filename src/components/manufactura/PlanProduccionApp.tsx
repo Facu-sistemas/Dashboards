@@ -179,12 +179,6 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
         </p>
       )}
 
-      {evolutivo.length > 0 ? (
-        <PlanProduccionEvolutivo rows={evolutivo} mesElegido={mesEv} mesEnCurso={mesEnCurso} onElegir={(y, m) => setDate(`${y}-${String(m).padStart(2, '0')}-01`)} />
-      ) : (evActual.isLoading || (date.slice(5, 7) !== '12' && evPrevio.isLoading)) ? (
-        <div className="h-36 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
-      ) : null}
-
       {query.isLoading ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div className="h-40 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
@@ -196,6 +190,12 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
           <PlanProduccionCard title="Colchones" gauge={query.data?.colchones ?? EMPTY_GAUGE} unit="u" periodKind={periodKind} />
         </div>
       )}
+
+      {evolutivo.length > 0 ? (
+        <PlanProduccionEvolutivo rows={evolutivo} mesElegido={mesEv} mesEnCurso={mesEnCurso} onElegir={(y, m) => setDate(`${y}-${String(m).padStart(2, '0')}-01`)} />
+      ) : (evActual.isLoading || (date.slice(5, 7) !== '12' && evPrevio.isLoading)) ? (
+        <div className="h-36 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
+      ) : null}
 
       {diariaQuery.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
