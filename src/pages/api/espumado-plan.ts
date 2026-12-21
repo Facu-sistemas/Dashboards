@@ -4,6 +4,7 @@ import { listarPlan, guardarPlanDia } from '@/lib/supabase/espumado-plan';
 import { listarEspumadoDias } from '@/lib/supabase/espumado-dia';
 import { calcularFilas } from '@/lib/espumado-stock';
 import { calcularPlan } from '@/lib/espumado-plan';
+import { leerCorteSheet, CORTE_SHEET_URL, type CorteIgnorada, type CorteLinea } from '@/lib/espumado-corte-sheet';
 import { BLOQUES_CATALOGO, bloqueKey } from '@/lib/espumado-catalogo';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
 
@@ -32,16 +33,43 @@ export const GET: APIRoute = async ({ url }) => {
     const dia2 = sumarDia(dia1, 1);
     const hoy = hoyLocal();
 
-    const [plan, dias] = await Promise.all([listarPlan(dia1, dia2), listarEspumadoDias(hoy)]);
+    // El corte de poliéster se lee en vivo de la hoja de Google de Mai; si Google no responde se cae a lo cargado a mano en la web.
+    const [plan, dias, sheet] = await Promise.all([
+      listarPlan(dia1, dia2),
+      listarEspumadoDias(hoy),
+      leerCorteSheet(hoy).then(
+        (r) => ({ ok: true as const, r }),
+        (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : 'No se pudo leer la hoja' })
+      ),
+    ]);
     const stock = calcularFilas(dias.filas, hoy);
+
+    const corteHoja: CorteLinea[] = sheet.ok ? sheet.r.lineas.filter((l) => l.fecha === dia1 || l.fecha === dia2) : [];
+    const ignoradas: CorteIgnorada[] = sheet.ok ? sheet.r.ignoradas.filter((l) => l.fecha === dia1 || l.fecha === dia2) : [];
+    const lineasPlan = sheet.ok
+      ? [
+          ...plan.lineas.filter((l) => l.origen !== 'corte'),
+          ...corteHoja.map((l) => ({ fecha: l.fecha, origen: 'corte' as const, producto: l.producto, colchones: l.colchones, tipo: l.tipo, medida: l.medida, bloques: l.bloques })),
+        ]
+      : plan.lineas;
+
     return {
       dia1,
       dia2,
       stockAl: hoy,
       disponible: plan.disponible,
       stockDisponible: dias.disponible,
-      lineas: plan.lineas,
-      plan: calcularPlan(plan.lineas, dia1, dia2, stock),
+      // Solo lo que se carga a mano (venta, agrega y, si la hoja falló, el corte). El corte de la hoja va aparte y no se guarda.
+      lineas: plan.lineas.filter((l) => !sheet.ok || l.origen !== 'corte'),
+      corte: {
+        origen: sheet.ok ? ('hoja' as const) : ('web' as const),
+        error: sheet.ok ? null : sheet.error,
+        url: CORTE_SHEET_URL,
+        lineas: corteHoja,
+        ignoradas,
+        diasEnHoja: sheet.ok ? sheet.r.fechas.filter((f) => f === dia1 || f === dia2) : [],
+      },
+      plan: calcularPlan(lineasPlan, dia1, dia2, stock),
     };
   });
 };

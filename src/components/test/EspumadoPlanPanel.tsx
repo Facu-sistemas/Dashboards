@@ -4,6 +4,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { BLOQUES_CATALOGO } from '@/lib/espumado-catalogo';
 import type { PlanFila } from '@/lib/espumado-plan';
 import type { PlanLinea, PlanOrigen } from '@/lib/supabase/espumado-plan';
+import type { CorteIgnorada, CorteLinea } from '@/lib/espumado-corte-sheet';
 
 interface PlanResult {
   dia1: string;
@@ -12,6 +13,14 @@ interface PlanResult {
   disponible: boolean;
   stockDisponible: boolean;
   lineas: PlanLinea[];
+  corte: {
+    origen: 'hoja' | 'web';
+    error: string | null;
+    url: string;
+    lineas: CorteLinea[];
+    ignoradas: CorteIgnorada[];
+    diasEnHoja: string[];
+  };
   plan: PlanFila[];
 }
 
@@ -198,6 +207,97 @@ function EditorLineas({
   );
 }
 
+function CorteHoja({ corte, dia1, dia2, actualizando, onActualizar }: { corte: PlanResult['corte']; dia1: string; dia2: string; actualizando: boolean; onActualizar: () => void }) {
+  const total = corte.lineas.reduce((a, l) => a + l.bloques, 0);
+  return (
+    <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-200">Corte de poliéster · leído de la planilla de Google</h3>
+        <div className="flex items-center gap-3 text-xs">
+          <span className="text-slate-400">{nf.format(total)} bloques</span>
+          <a href={corte.url} target="_blank" rel="noreferrer" className="text-brand-400 hover:underline">
+            Abrir «Plan. Corte Polieter»
+          </a>
+          <button
+            onClick={onActualizar}
+            disabled={actualizando}
+            className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:text-slate-100 disabled:opacity-40"
+            title="Vuelve a leer la planilla (se guarda hasta 1 minuto)"
+          >
+            {actualizando ? 'Leyendo…' : 'Actualizar desde la planilla'}
+          </button>
+        </div>
+      </div>
+      <p className="mb-3 text-xs text-slate-500">
+        Se lee sola de la pestaña «Plan. Corte Polieter»: no hay que volver a escribirla acá. La columna del bloque se interpreta como «cantidad color
+        medida» (ej. «8 CELESTE 276» = 8 bloques 24 CELESTE 188 x 276). Si cambiás algo en la planilla, tocá «Actualizar».
+      </p>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {[dia1, dia2].map((d) => {
+          const lineas = corte.lineas.filter((l) => l.fecha === d);
+          const ign = corte.ignoradas.filter((l) => l.fecha === d);
+          const enHoja = corte.diasEnHoja.includes(d);
+          return (
+            <div key={d}>
+              <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-300">
+                {etiquetaDia(d)} · {nf.format(lineas.reduce((a, l) => a + l.bloques, 0))} bloques
+              </h4>
+              {!enHoja ? (
+                <p className="rounded border border-amber-900 bg-amber-950/40 p-2 text-xs text-amber-300">
+                  La planilla todavía no tiene el día {etiquetaDia(d)} (falta la fila con el nombre del día y la fecha).
+                </p>
+              ) : lineas.length === 0 ? (
+                <p className="text-xs text-slate-500">La planilla tiene el día, pero ninguna fila con bloque.</p>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400">
+                    <tr>
+                      <th className="py-1 pr-2">Producto</th>
+                      <th className="py-1 pr-2 text-right">Colch.</th>
+                      <th className="py-1 pr-2" title="Lo que dice la columna del bloque en la planilla">Planilla</th>
+                      <th className="py-1 pr-2" title="Cómo se interpretó: tipo y medida del catálogo">Bloque</th>
+                      <th className="py-1 text-right">Bloques</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-slate-300">
+                    {lineas.map((l, i) => (
+                      <tr key={i} className="border-t border-slate-800/70" title={l.aviso}>
+                        <td className="py-1 pr-2">{l.producto}</td>
+                        <td className="py-1 pr-2 text-right tabular-nums">{l.colchones || ''}</td>
+                        <td className="py-1 pr-2 text-slate-500">{l.texto}</td>
+                        <td className="py-1 pr-2">
+                          {l.tipo} <span className="text-slate-500">{l.medida}</span>
+                          {l.aviso && <span className="ml-1 text-status-yellow">⚠</span>}
+                        </td>
+                        <td className="py-1 text-right font-medium tabular-nums">{l.bloques}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {ign.length > 0 && (
+                <ul className="mt-2 flex flex-col gap-0.5 text-xs text-slate-500">
+                  {ign.map((g, i) => (
+                    <li key={i} title={g.motivo}>
+                      No se suma: {g.producto} → «{g.texto}»
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {lineas.filter((l) => l.aviso).map((l, i) => (
+                <p key={i} className="mt-1 text-xs text-status-yellow">
+                  ⚠ {l.producto}: {l.aviso}
+                </p>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function imprimir(dia1: string, dia2: string, filas: PlanFila[], totalKg: number) {
   const w = window.open('', '_blank');
   if (!w) return;
@@ -247,8 +347,10 @@ export default function EspumadoPlanPanel() {
   // El plan se recalcula en vivo con lo que se está cargando; el stock y el ideal vienen del servidor.
   const filas = useMemo(() => {
     if (!data) return [];
+    const hoja: Linea[] = data.corte.origen === 'hoja' ? data.corte.lineas.map(({ fecha, producto, colchones, tipo, medida, bloques }) => ({ fecha, origen: 'corte' as const, producto, colchones, tipo, medida, bloques })) : [];
+    const todas = [...lineas, ...hoja];
     const suma = (origen: PlanOrigen, f: PlanFila, fecha: string) =>
-      lineas.filter((l) => l.origen === origen && l.fecha === fecha && l.tipo === f.tipo && l.medida === f.medida).reduce((a, l) => a + l.bloques, 0);
+      todas.filter((l) => l.origen === origen && l.fecha === fecha && l.tipo === f.tipo && l.medida === f.medida).reduce((a, l) => a + l.bloques, 0);
     return data.plan.map((f) => {
       const corte1 = suma('corte', f, dia1);
       const corte2 = suma('corte', f, dia2);
@@ -354,8 +456,16 @@ export default function EspumadoPlanPanel() {
         <div className="h-64 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
       ) : (
         <>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <EditorLineas
+          {data.corte.origen === 'hoja' ? (
+            <CorteHoja corte={data.corte} dia1={dia1} dia2={dia2} actualizando={query.isFetching} onActualizar={() => void query.refetch()} />
+          ) : (
+            <>
+              <p className="rounded border border-amber-900 bg-amber-950/40 p-3 text-sm text-amber-300">
+                No se pudo leer la planilla «Plan. Corte Polieter» ({data.corte.error}). Mientras tanto cargá el corte a mano acá abajo.{' '}
+                <button onClick={() => void query.refetch()} className="underline">Reintentar</button>
+              </p>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <EditorLineas
               titulo={`Corte de poliéster · ${etiquetaDia(dia1)}`}
               ayuda="Lo que se corta ese día y con qué bloque. Es lo que hoy se carga en «Plan. Corte Polieter» (ej. «8 CELESTE 276» = 8 bloques 24 CELESTE 188 x 276)."
               origen="corte"
@@ -364,7 +474,7 @@ export default function EspumadoPlanPanel() {
               conProducto
               onChange={cambiar}
             />
-            <EditorLineas
+                <EditorLineas
               titulo={`Corte de poliéster · ${etiquetaDia(dia2)}`}
               ayuda="Lo mismo para el día siguiente: el espumador necesita los bloques de los dos días."
               origen="corte"
@@ -373,6 +483,11 @@ export default function EspumadoPlanPanel() {
               conProducto
               onChange={cambiar}
             />
+              </div>
+            </>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-2">
             <EditorLineas
               titulo="Venta de bloques"
               ayuda="Bloques que hay que dejar listos para vender (columna «venta» de la planilla de planificación)."
