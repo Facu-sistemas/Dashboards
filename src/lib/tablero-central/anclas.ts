@@ -24,7 +24,7 @@ export const ANCLAS: Record<string, string> = {
   'auditoria-5s-almacen': 'Almacén',
   'auditoria-5s-deposito': 'Depósito producto terminado',
   'clientes-activos-meta': 'Evolución de clientes activos',
-  'productividad-mo': 'Unidades eq. por hora-hombre',
+  'productividad-mo': 'Productividad de planta',
   ausentismo: 'Ausentismo',
   'calif-proveedores': 'Entrega a tiempo',
   'inventario-inmovilizado': 'N1 · Capital inmovilizado',
