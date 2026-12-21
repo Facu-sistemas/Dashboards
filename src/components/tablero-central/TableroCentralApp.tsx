@@ -225,6 +225,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
         <div className="mt-auto flex flex-col">
           <div className="flex min-h-8 items-center justify-between gap-3">
             <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: valor == null ? 'rgb(var(--slate-600))' : color }}>
+              {destacado && ind.etiquetaDestacado && <span className="mb-1 block text-[10px] font-bold leading-none tracking-normal text-slate-400">{ind.etiquetaDestacado}</span>}
               {destacado ? destacado.texto : valor == null ? '—' : formatearValor(ind, valor)}
             </div>
             <Linea puntos={serie} color={color} />
@@ -239,7 +240,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
             <div className="mt-1 h-4 whitespace-nowrap text-xs font-semibold text-slate-400" title={f.secundario?.ayuda}>
               {destacado ? (
                 <>
-                  <span className="font-bold tabular-nums text-slate-200">{formatearValor(ind, valor!)}</span> de la facturación
+                  <span className="font-bold tabular-nums text-slate-200">{formatearValor(ind, valor!)}</span> {ind.sufijoDestacado ?? 'de la facturación'}
                 </>
               ) : f.secundario && valor != null && (f.secundario.semaforos ? (
                 // Cantidad por color, con su rango en chico.

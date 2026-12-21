@@ -35,6 +35,10 @@ export interface Indicador {
   filtro?: Record<string, string>;
   /** La tarjeta muestra en grande la cifra secundaria (los $) y el valor queda abajo; semáforo, objetivo y gráfico siguen sobre el valor. */
   destacarSecundario?: boolean;
+  /** Con destacarSecundario: texto chico antes de la cifra grande (ej. «Cumplimiento:»). */
+  etiquetaDestacado?: string;
+  /** Con destacarSecundario: lo que sigue al valor en el renglón chico (por defecto «de la facturación»). */
+  sufijoDestacado?: string;
   /** Clave en resolvers/index.ts. null = todavía sin dato real. */
   resolver: string | null;
 }
@@ -186,12 +190,15 @@ export const INDICADORES: Indicador[] = [
     direccion: '-',
     tolerancia: 0.2,
     acumulado: false,
-    formula: "| $ neto ajustado del mes (ingresos + egresos de los ajustes de inventario, solo producto final) |. Se compara sin signo contra el objetivo en $ del mes: la fila «Producto Terminado» de la hoja «Objetivos Inventario» del tablero de gestión de Odoo (si el mes no tiene objetivo cargado, $ 600.000). Abajo se muestra el % contra el objetivo (objetivo ÷ diferencia real, tope 100%: 100% = cumple), el mismo cumplimiento de la pestaña",
+    formula: "| $ neto ajustado del mes (ingresos + egresos de los ajustes de inventario, solo producto final) |. Se compara sin signo contra el objetivo en $ del mes: la fila «Producto Terminado» de la hoja «Objetivos Inventario» del tablero de gestión de Odoo (si el mes no tiene objetivo cargado, $ 600.000). En grande se muestra el cumplimiento (objetivo ÷ diferencia real, tope 100%: 100% = cumple), el mismo de la pestaña; el $ va abajo en chico",
     frecuencia: "Mensual",
     responsable: "Jefe de Logística",
     fuenteDato: "Planta > Ajustes de inventario (vista Producto terminado) y hoja «Objetivos Inventario» del tablero de gestión de Odoo",
     destino: "/planta/ajustes-inventario",
     filtro: { vista: 'logistica' },
+    destacarSecundario: true,
+    etiquetaDestacado: 'Cumplimiento',
+    sufijoDestacado: 'de diferencia neta',
     resolver: "difInventarioPf",
   },
   {
