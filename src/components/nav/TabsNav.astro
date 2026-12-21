@@ -17,9 +17,9 @@ const tabs = area.tabs.filter((t) => tabVisible(t, Astro.locals.usuario));
 const veSolicitudes = area.slug === 'rrhh' && tabs.some((t) => t.slug === 'solicitudes');
 const estadoInicial = veSolicitudes ? await estadoSolicitudes().catch(() => ({ pendientes: 0, ultima: null, nuevas: 0 })) : { pendientes: 0, ultima: null, nuevas: 0 };
 const pendientesSolicitudes = estadoInicial.pendientes;
-// Círculos de alertas de planificación (Compras > Aviso de quiebre, Producción > Piezas sin orden). El conteo se pide desde el
+// Círculos de alertas de planificación (Compras > Aviso de quiebre, Producción > Más Detalles, donde quedó Piezas sin orden). El conteo se pide desde el
 // navegador a /api/alertas-planificacion?resumen=1 para no sumar una lectura de Odoo al render de cada pestaña del área.
-const BADGE_ALERTAS: Record<string, 'insumos' | 'piezas'> = { 'compras/aviso-quiebre': 'insumos', 'manufactura/piezas-sin-orden': 'piezas' };
+const BADGE_ALERTAS: Record<string, 'insumos' | 'piezas'> = { 'compras/aviso-quiebre': 'insumos', 'manufactura/mas-detalles': 'piezas' };
 const conAlertas = tabs.some((t) => BADGE_ALERTAS[`${area.slug}/${t.slug}`]);
 // Desplegables (TabConfig.menu): las pestañas con el mismo menú se juntan en un botón, ubicado donde está la primera.
 type Item = { tab: (typeof tabs)[number] } | { menu: string; tabs: typeof tabs };

@@ -7,9 +7,9 @@ import TendenciaPreciosTab from '@/components/comercial/TendenciaPreciosTab.astr
 import CostosTab from '@/components/comercial/CostosTab.astro';
 import CarteraClientesTab from '@/components/comercial/CarteraClientesTab.astro';
 import ClientesActivosTab from '@/components/comercial/ClientesActivosTab.astro';
-import PlanProduccionDetalleTab from '@/components/manufactura/PlanProduccionDetalleTab.astro';
 import SeguimientoMoTab from '@/components/manufactura/SeguimientoMoTab.astro';
-import PiezasSinOrdenTab from '@/components/manufactura/PiezasSinOrdenTab.astro';
+import MasDetallesTab from '@/components/manufactura/MasDetallesTab.astro';
+import LineasDotacionTab from '@/components/manufactura/LineasDotacionTab.astro';
 import PlanProduccionTab from '@/components/manufactura/PlanProduccionTab.astro';
 import MapaDepositoTab from '@/components/almacen/MapaDepositoTab.astro';
 import HistorialTab from '@/components/almacen/HistorialTab.astro';
@@ -111,6 +111,8 @@ if (TABS_A_TEST.includes(`${areaSlug}/${tabSlug}`)) {
 // Presupuesto y cumplimiento MP pasó al área Test (el tab principal de Compras es Inventario inmovilizado).
 // Costos financieros se llamaba Números: la URL vieja (y los links del Tablero central guardados) redirigen.
 if (areaSlug === 'finanzas' && tabSlug === 'numeros') return Astro.redirect(`/finanzas/costos-financieros${Astro.url.search}`, 301);
+// Piezas sin orden pasó a Más Detalles (una sola pestaña): la URL vieja baja directo a esa sección.
+if (areaSlug === 'manufactura' && tabSlug === 'piezas-sin-orden') return Astro.redirect('/manufactura/mas-detalles#piezas', 301);
 if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect('/test/compras-mp-test', 302);
 const area = getArea(areaSlug!);
 const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
@@ -131,9 +133,9 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'comercial' && tabSlug === 'tendencia-precios' && <TendenciaPreciosTab />}
   {area.slug === 'comercial' && tabSlug === 'costos' && <CostosTab />}
   {area.slug === 'comercial' && tabSlug === 'salud-cartera' && <CarteraClientesTab />}
-  {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <PlanProduccionDetalleTab />}
+  {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <MasDetallesTab />}
   {area.slug === 'manufactura' && tabSlug === 'seguimiento-mo' && <SeguimientoMoTab />}
-  {area.slug === 'manufactura' && tabSlug === 'piezas-sin-orden' && <PiezasSinOrdenTab />}
+  {area.slug === 'manufactura' && tabSlug === 'lineas-dotacion' && <LineasDotacionTab />}
   {area.slug === 'manufactura' && tabSlug === 'plan-produccion' && <PlanProduccionTab />}
   {area.slug === 'almacen' && tabSlug === 'mapa-deposito' && <MapaDepositoTab />}
   {area.slug === 'almacen' && tabSlug === 'historial' && <HistorialTab />}
