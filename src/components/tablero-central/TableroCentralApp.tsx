@@ -13,6 +13,15 @@ import { CLAVE_ACCIONES, abierta } from './PlanAccionPanel';
 import type { Accion } from '@/lib/supabase/tablero-central-acciones';
 import { ETIQUETA, desvio, estadoDe, formatearValor, type Estado } from '@/lib/tablero-central/semaforo';
 
+/** Títulos que se muestran en las tarjetas en lugar del nombre del catálogo (solo texto: no cambia el cálculo). */
+const TITULO_VISIBLE: Record<string, string> = {
+  'presupuesto-comercial': 'Presupuesto Área Comercial',
+  'auditoria-5s-3s': 'Orden y Limpieza · Línea 3S',
+  'auditoria-5s-almacen': 'Orden y Limpieza · Almacén 4S',
+  'auditoria-calidad': 'Auditoría de calidad',
+};
+const INDICADORES_VISIBLES: Indicador[] = INDICADORES.map((ind) => ({ ...ind, nombre: TITULO_VISIBLE[ind.id] ?? ind.nombre }));
+
 interface Meta {
   mes: string;
   mesActual: string;
@@ -479,7 +488,7 @@ function Contenido() {
 
   const filas: Fila[] = useMemo(() => {
     const idxArea: Record<string, number> = {};
-    return INDICADORES.map((ind) => {
+    return INDICADORES_VISIBLES.map((ind) => {
       idxArea[ind.area] = (idxArea[ind.area] ?? 0) + 1;
       const q = valorDe.get(ind.id);
       const guardado = data?.cache[`valor:${ind.id}:${mes}`];
