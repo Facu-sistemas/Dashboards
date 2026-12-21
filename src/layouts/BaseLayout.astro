@@ -15,6 +15,8 @@ import '@fontsource/ibm-plex-mono/600.css';
 import '@/styles/estilo-industrial.css';
 import manropeLatin from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url';
 import ScrollToTop from '@/components/nav/ScrollToTop.astro';
+import AsistenteChat from '@/components/asistente/AsistenteChat';
+import { getArea } from '@/lib/areas.config';
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
 
@@ -37,6 +39,11 @@ const commitMessage = import.meta.env.VERCEL_GIT_COMMIT_MESSAGE?.split('\n')[0];
 
 // Cada app instalable tiene su manifest: Fichaje (kiosco) en /fichaje, Embalaje (puesto de escaneo) en su pantalla y Frontera Living en el resto.
 const ruta = Astro.url.pathname;
+// Dónde está parado el usuario ("Área › Pestaña"), para que el asistente responda sobre esa pestaña.
+const [areaSlug, tabSlug] = ruta.split('/').filter(Boolean);
+const areaActual = areaSlug ? getArea(areaSlug) : undefined;
+const tabActual = areaActual?.tabs.find((t) => t.slug === tabSlug);
+const ubicacion = areaActual ? (tabActual ? `${areaActual.name} › ${tabActual.name}` : areaActual.name) : undefined;
 const manifest = ruta.startsWith('/fichaje')
   ? '/manifest-fichaje.webmanifest'
   : ruta.startsWith('/planta/embalaje')
@@ -279,6 +286,7 @@ const manifest = ruta.startsWith('/fichaje')
 
     <slot />
     <ScrollToTop />
+    {usuario && !ruta.startsWith('/fichaje') && !ruta.startsWith('/planta/embalaje') && <AsistenteChat client:idle ubicacion={ubicacion} />}
     <!-- Vercel Web Analytics + Speed Insights: visitas por solapa y tiempos de carga reales; se ven en el panel de Vercel (Analytics / Speed Insights). Sin cookies, no identifican al usuario. -->
     <Analytics />
     <SpeedInsights />
