@@ -209,7 +209,8 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
   const chip = CHIP[ind.tipo];
   const color = COL[estado];
   // Indicadores que muestran primero los $ (cifra secundaria) y dejan el % abajo. Sin cifra secundaria (trimestre/acumulado) se ven como siempre.
-  const destacado = ind.destacarSecundario && valor != null ? f.secundario : undefined;
+  // Excepción: LOG-01 (diferencias de inventario de producto final) muestra el % en grande y los $ abajo.
+  const destacado = ind.destacarSecundario && ind.id !== 'dif-inventario-pf' && valor != null ? f.secundario : undefined;
   const cuerpo = (
     <div
       className="flex h-full min-h-[190px] flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-left transition hover:-translate-y-0.5 hover:bg-slate-900 hover:shadow-xl"
