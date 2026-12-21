@@ -7,6 +7,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import SelectorMesAnio from '@/components/shared/SelectorMesAnio';
 import PlanProduccionCard from './PlanProduccionCard';
 import PlanProduccionTrendChart from './PlanProduccionTrendChart';
+import PlanProduccionEvolutivo from './PlanProduccionEvolutivo';
 import PlanProduccionAcumuladoTable from './PlanProduccionAcumuladoTable';
 import { dateToWeekValue, weekValueToDate } from './isoWeek';
 import type { PlanProduccionDailyRow, PlanProduccionGauge, PlanProduccionPeriodKind, PlanProduccionResult } from './types';
@@ -70,6 +71,25 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
   const today = new Date().toISOString().slice(0, 10);
   const candidate = periodKind === 'day' ? date : periodKind === 'week' ? addDaysIso(date, 6) : today;
   const cutoff = candidate < today ? candidate : today;
+
+  // Evolutivo: los últimos 12 meses terminados en el mes elegido, mes contra mes (como en el Tablero central). Solo entran meses con objetivo
+  // cargado por Gerencia (hoy desde enero 2026): sin objetivo, Planificado % y Cerrado % no se pueden calcular.
+  const anioEv = Number(date.slice(0, 4));
+  const mesEv = date.slice(0, 7);
+  const evActual = useApiQuery<PlanProduccionDailyRow[]>(
+    ['plan-produccion-evolutivo', anioEv],
+    `/api/plan-produccion-diaria?${new URLSearchParams({ period: 'year', date: `${anioEv}-01-01` })}`
+  );
+  // El año anterior solo hace falta si el mes elegido no es diciembre (los 12 meses cruzan de año).
+  const evPrevio = useApiQuery<PlanProduccionDailyRow[]>(
+    ['plan-produccion-evolutivo', anioEv - 1],
+    `/api/plan-produccion-diaria?${new URLSearchParams({ period: 'year', date: `${anioEv - 1}-01-01` })}`,
+    { enabled: date.slice(5, 7) !== '12' }
+  );
+  const evolutivo = [...(evPrevio.data ?? []), ...(evActual.data ?? [])]
+    .filter((r) => r.date.slice(0, 7) <= mesEv && (r.living.objetivo > 0 || r.colchones.objetivo > 0))
+    .slice(-12);
+  const mesEnCurso = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
 
   const trimestre = Math.ceil(Number(date.slice(5, 7)) / 3);
   const tendenciaMensual = periodKind === 'year' || periodKind === 'ytd';
@@ -158,6 +178,12 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
           No se pudieron cargar los datos: {(query.error as Error).message}
         </p>
       )}
+
+      {evolutivo.length > 0 ? (
+        <PlanProduccionEvolutivo rows={evolutivo} mesElegido={mesEv} mesEnCurso={mesEnCurso} onElegir={(y, m) => setDate(`${y}-${String(m).padStart(2, '0')}-01`)} />
+      ) : (evActual.isLoading || (date.slice(5, 7) !== '12' && evPrevio.isLoading)) ? (
+        <div className="h-36 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
+      ) : null}
 
       {query.isLoading ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

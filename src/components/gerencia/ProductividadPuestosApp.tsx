@@ -7,6 +7,7 @@ import SelectorMesAnio from '@/components/shared/SelectorMesAnio';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { useMesDeUrl } from '@/lib/mes-desde-url';
+import { HS_UNIDAD_SOSPECHOSA } from '@/lib/productividad-constantes';
 import type { PersonaProductividad, ProductividadPuestos, Sector } from '@/lib/productividad-puestos';
 import ProductividadAnterior from './ProductividadApp';
 
@@ -22,6 +23,11 @@ const ORIGEN_PROD =
   'Tiempo de producción: «Tiempo estimado (hs)» de las órdenes de fabricación terminadas en Odoo (tiempo de la lista de materiales × cantidad). Cuenta el día en que la orden se cerró.';
 const ORIGEN_HORAS =
   'Tiempo fichado: horas trabajadas de Asistencias de Odoo, de quienes en su ficha tienen puesto «Colaborador nivel 1 a 5» o «Responsable operativo». Una entrada sin salida no suma.';
+
+const AYUDA_LIDERES =
+  'Por defecto no se cuentan las horas fichadas de las personas con puesto «Líder»: no producen directamente. Si lo tildás se suman al tiempo fichado, y el porcentaje baja un poco.';
+const AYUDA_SOSPECHOSOS =
+  `Hay órdenes cuyo tiempo en la lista de materiales supera las ${HS_UNIDAD_SOSPECHOSA} hs por unidad: casi seguro es un tiempo mal cargado. Por defecto no se suman a la producción; si lo tildás entran y el porcentaje sube.`;
 
 const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
@@ -110,11 +116,11 @@ function Inner() {
           />
           <label className="flex items-center gap-2 text-xs text-slate-300">
             <input type="checkbox" checked={conLideres} onChange={(e) => setConLideres(e.target.checked)} />
-            Sumar horas de líderes
+            <Ayuda text={AYUDA_LIDERES}>Sumar horas de líderes</Ayuda>
           </label>
           <label className="flex items-center gap-2 text-xs text-slate-300">
             <input type="checkbox" checked={conSospechosos} onChange={(e) => setConSospechosos(e.target.checked)} />
-            Incluir tiempos sospechosos
+            <Ayuda text={AYUDA_SOSPECHOSOS}>Incluir tiempos sospechosos</Ayuda>
           </label>
         </div>
         <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
@@ -147,7 +153,7 @@ function Inner() {
 
           {(sospechososPorProducto.length > 0 || sinTiempo > 0 || sinSalida > 0 || diasSinFichada.length > 0) && (
             <div className="rounded-lg border border-status-yellow/40 bg-status-yellow/10 p-4 text-xs text-slate-300">
-              <p className="mb-1 font-medium text-status-yellow">A revisar antes de sacar conclusiones</p>
+              <p className="mb-1 font-medium text-status-yellow"><Ayuda text="Cosas de los datos de Odoo que pueden torcer el porcentaje: tiempos mal cargados en la lista de materiales, órdenes sin tiempo, fichadas sin salida y días con producción pero sin nadie fichado.">A revisar antes de sacar conclusiones</Ayuda></p>
               <ul className="list-disc space-y-1 pl-4">
                 {sospechososPorProducto.map((s) => (
                   <li key={s.producto}>
@@ -175,7 +181,21 @@ function Inner() {
                     <YAxis yAxisId="hs" stroke={tema.axis} fontSize={12} width={50} />
                     <YAxis yAxisId="pct" orientation="right" stroke={tema.axisSecondary} fontSize={12} width={45} unit="%" />
                     <Tooltip contentStyle={{ background: tema.tooltipBg, border: `1px solid ${tema.tooltipBorder}`, borderRadius: 8 }} labelStyle={{ color: tema.tooltipText }} />
-                    <Legend />
+                    <Legend
+                      formatter={(value: string) => (
+                        <Ayuda
+                          text={
+                            value === 'Hs de producción'
+                              ? `Barra: horas estándar de las órdenes terminadas ese día.\n\n${ORIGEN_PROD}`
+                              : value === 'Hs fichadas'
+                                ? `Barra: horas fichadas ese día.\n\n${ORIGEN_HORAS}`
+                                : 'Línea (eje derecho): hs de producción ÷ hs fichadas del día. Un día suelto puede dar muy alto o muy bajo: una orden se cuenta el día que se cierra, aunque se haya trabajado antes.'
+                          }
+                        >
+                          {value}
+                        </Ayuda>
+                      )}
+                    />
                     <Bar yAxisId="hs" dataKey="produccion" name="Hs de producción" fill={tema.primary} isAnimationActive={false} />
                     <Bar yAxisId="hs" dataKey="fichado" name="Hs fichadas" fill={tema.mutedBar} isAnimationActive={false} />
                     <Line yAxisId="pct" dataKey="pct" name="Productividad %" stroke={tema.warn} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
@@ -187,7 +207,7 @@ function Inner() {
               <table className="w-full min-w-[420px] text-xs">
                 <thead className="border-b border-slate-800 uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th className="py-1.5 pr-3 text-left">Día</th>
+                    <th className="py-1.5 pr-3 text-left"><Ayuda text="Día calendario. Solo aparecen los días del mes con producción o con fichadas; hoy no entra porque la jornada no terminó. Tocá un día para ver el detalle.">Día</Ayuda></th>
                     <th className="py-1.5 pr-3 text-right"><Ayuda text={ORIGEN_PROD}>Hs producción</Ayuda></th>
                     <th className="py-1.5 pr-3 text-right"><Ayuda text={ORIGEN_HORAS}>Hs fichadas</Ayuda></th>
                     <th className="py-1.5 text-right"><Ayuda text="Hs de producción ÷ hs fichadas del día. Una orden puede haberse trabajado en días anteriores al de su cierre: un día suelto puede dar muy alto o muy bajo.">Productividad</Ayuda></th>
@@ -211,7 +231,7 @@ function Inner() {
             {diaSel && (
               <div className="mt-4 grid gap-4 rounded-md border border-slate-800 bg-slate-950/40 p-3 md:grid-cols-2">
                 <div>
-                  <p className="mb-1 text-xs font-medium text-slate-400">Qué se terminó el {etiquetaDia(diaSel)} · hs de producción</p>
+                  <p className="mb-1 text-xs font-medium text-slate-400"><Ayuda text={`Órdenes de fabricación que se cerraron ese día, con sus horas estándar (tiempo de la lista de materiales × cantidad). «sin tiempo» = el producto no tiene tiempo cargado: suma 0 hs.\n\n${ORIGEN_PROD}`}>{`Qué se terminó el ${etiquetaDia(diaSel)} · hs de producción`}</Ayuda></p>
                   <ul className="max-h-64 overflow-y-auto text-xs">
                     {detalleProd.length === 0 && <li className="text-slate-500">Nada terminado.</li>}
                     {detalleProd.map((f) => (
@@ -223,7 +243,7 @@ function Inner() {
                   </ul>
                 </div>
                 <div>
-                  <p className="mb-1 text-xs font-medium text-slate-400">Quiénes ficharon ({detalleGente.length})</p>
+                  <p className="mb-1 text-xs font-medium text-slate-400"><Ayuda text={`Personas que ficharon ese día y cuántas horas suma cada una (entrada a salida). Solo puestos Colaborador nivel 1 a 5 y Responsable operativo.\n\n${ORIGEN_HORAS}`}>{`Quiénes ficharon (${detalleGente.length})`}</Ayuda></p>
                   <ul className="max-h-64 overflow-y-auto text-xs">
                     {detalleGente.map((p) => (
                       <li key={p.id} className="flex justify-between gap-3 border-b border-slate-800/50 py-1">
@@ -238,7 +258,7 @@ function Inner() {
           </section>
 
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
-            <h3 className="mb-1 text-sm font-medium text-slate-200">Tiempo fichado por puesto de trabajo</h3>
+            <h3 className="mb-1 text-sm font-medium text-slate-200"><Ayuda text={`Cómo se reparten las horas fichadas del mes entre los puestos de la ficha del empleado en Odoo. Respeta el sector elegido arriba y la opción de sumar líderes.\n\n${ORIGEN_HORAS}`}>Tiempo fichado por puesto de trabajo</Ayuda></h3>
             <p className="mb-3 text-xs text-slate-500">Las órdenes de Odoo no dicen quién las hizo: el porcentaje es por sector y acá se ve cómo se reparten las horas. Tocá un puesto para ver las personas.</p>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[480px] text-xs">
@@ -282,9 +302,11 @@ function Inner() {
       )}
 
       <div>
-        <button type="button" onClick={() => setAnterior(!anterior)} aria-expanded={anterior} className="text-xs text-slate-500 hover:text-slate-200">
-          {anterior ? '▾' : '▸'} Vista anterior (unidades equivalentes por hora y máquinas)
-        </button>
+        <Tip text="La vista que había antes de medir por puesto: unidades equivalentes producidas por hora y por máquina. Se deja acá para comparar.">
+          <button type="button" onClick={() => setAnterior(!anterior)} aria-expanded={anterior} className="text-xs text-slate-500 hover:text-slate-200">
+            {anterior ? '▾' : '▸'} Vista anterior (unidades equivalentes por hora y máquinas)
+          </button>
+        </Tip>
         {anterior && <div className="mt-4"><ProductividadAnterior /></div>}
       </div>
     </div>

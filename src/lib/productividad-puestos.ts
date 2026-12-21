@@ -2,6 +2,7 @@ import { searchReadAll } from './odoo/client';
 import { getFronteraCompany } from './odoo/reference';
 import { getArgentinaTodayIso } from './odoo/oee';
 import { withTtlCache, cacheKey } from './cache';
+import { HS_UNIDAD_SOSPECHOSA } from './productividad-constantes';
 
 /**
  * Productividad = tiempo de producción ÷ tiempo fichado. SOLO LECTURA, todo sale de Odoo.
@@ -15,8 +16,7 @@ import { withTtlCache, cacheKey } from './cache';
 
 export type Sector = 'living' | 'colchones' | 'apoyo';
 
-/** Más de estas horas por unidad es casi seguro un tiempo mal cargado en la lista de materiales. */
-export const HS_UNIDAD_SOSPECHOSA = 24;
+export { HS_UNIDAD_SOSPECHOSA };
 
 export interface ProduccionDia {
   dia: string;
