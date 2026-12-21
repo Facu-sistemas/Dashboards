@@ -12,7 +12,7 @@ export interface TabConfig {
   slug: string;
   name: string;
   /** Pestaña restringida: solo la ven y abren quienes cumplan la regla (ver tab-acceso.ts). Sin esto, la ve todo el que tenga el área. */
-  acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras';
+  acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras' | 'planta-general';
   /** Subdivisión dentro del área: la barra de pestañas muestra una fila por grupo, con su nombre a la izquierda. */
   grupo?: string;
   /** Desplegable: las pestañas con el mismo `menu` se juntan en un solo botón de la barra que abre la lista. */
@@ -249,9 +249,9 @@ export const AREAS: AreaConfig[] = [
     tabs: [
       { slug: 'calculadora-carpinteria', name: 'Calculadora Carpintería' },
       { slug: 'embalaje', name: 'Embalaje' },
-      { slug: 'calidad-cnc', name: 'Calidad (CNC)' },
-      { slug: 'ajustes-inventario', name: 'Ajustes de inventario' },
-      { slug: 'mantenimiento', name: 'Mantenimiento' },
+      { slug: 'calidad-cnc', name: 'Calidad (CNC)', acceso: 'planta-general' },
+      { slug: 'ajustes-inventario', name: 'Ajustes de inventario', acceso: 'planta-general' },
+      { slug: 'mantenimiento', name: 'Mantenimiento', acceso: 'planta-general' },
     ],
   },
   {
