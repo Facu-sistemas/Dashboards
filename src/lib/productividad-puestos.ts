@@ -70,10 +70,18 @@ function sectorDeDepartamento(nombre: string): Sector | null {
   return 'apoyo';
 }
 
-/** «PI» a secas son los semielaborados de sillón; «PI / …» los de colchones y bases. */
-function sectorDeCategoria(categ: string): Sector | null {
-  if (/^sill[oó]n/i.test(categ) || categ === 'PI') return 'living';
-  if (/^(colchones|PI \/ (colchones|bases|block))/i.test(categ)) return 'colchones';
+/** «PI» a secas son los semielaborados de sillón (TAP, PIP, PIC); «PI / …» los de colchones y bases. */
+export function esSemielaborado(categ: string): boolean {
+  return categ === 'PI' || /^PI \//i.test(categ);
+}
+
+/**
+ * Solo el producto terminado entra en la productividad. Los semielaborados (TAP, PIP, PIC…) no: sus horas ya están
+ * dentro del tiempo del producto final, y sumarlos duplicaba horas y inflaba el %.
+ */
+export function sectorDeCategoria(categ: string): Sector | null {
+  if (/^sill[oó]n/i.test(categ)) return 'living';
+  if (/^colchones/i.test(categ)) return 'colchones';
   return null;
 }
 
@@ -127,7 +135,9 @@ export async function getProductividadPuestos(mes: string): Promise<Productivida
     const produccion = new Map<string, ProduccionDia>();
     let ordenesSinSector = 0;
     for (const o of ordenes) {
-      const sector = sectorDeCategoria(o.x_studio_categoria_producto_r ? o.x_studio_categoria_producto_r[1] : '');
+      const categoria = o.x_studio_categoria_producto_r ? o.x_studio_categoria_producto_r[1] : '';
+      if (esSemielaborado(categoria)) continue;
+      const sector = sectorDeCategoria(categoria);
       if (!sector) {
         ordenesSinSector += 1;
         continue;

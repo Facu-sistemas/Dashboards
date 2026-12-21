@@ -6,12 +6,14 @@ import CopiadoRapido from './CopiadoRapido';
 import QrLogin from './QrLogin';
 import BarcodeCode128 from './BarcodeCode128';
 import QrGenerador from './QrGenerador';
+import Gs1Texto from './Gs1Texto';
 
 const secciones = [
   { id: 'conversor', titulo: 'Conversor Excel / CSV', texto: 'Convertí archivos entre Excel y CSV. Todo se procesa en tu navegador, no se sube nada a ningún servidor.' },
   { id: 'copiado', titulo: 'Copiado rápido', texto: 'Guardá los pedacitos de texto que usás siempre y copialos al portapapeles con un clic.' },
   { id: 'markdown', titulo: 'Markdown a PDF', texto: 'Pegá texto en Markdown y descargalo como PDF, listo para compartir.' },
   { id: 'barcode', titulo: 'Code-128 a código de barras', texto: 'Escribí un texto y generá su código de barras Code-128. Todo se procesa en tu navegador.' },
+  { id: 'gs1', titulo: 'GS1-128 desde texto', texto: 'Escribí los datos con sus identificadores, por ejemplo (01)GTIN(10)lote, y se genera el código GS1-128. No usa Odoo: todo se procesa en tu navegador.' },
   { id: 'qr', titulo: 'Código QR', texto: 'Escribí un texto o enlace y generá su código QR. Todo se procesa en tu navegador.' },
   { id: 'qr-login', titulo: 'QR al inicio de sesión', texto: 'Escanealo con el celular para abrir la pantalla de inicio de sesión de esta página.' },
 ];
@@ -38,6 +40,7 @@ const secciones = [
       {s.id === 'copiado' && <CopiadoRapido client:only="react" />}
       {s.id === 'markdown' && <MarkdownAPdf client:only="react" />}
       {s.id === 'barcode' && <BarcodeCode128 client:only="react" />}
+      {s.id === 'gs1' && <Gs1Texto client:only="react" />}
       {s.id === 'qr' && <QrGenerador client:only="react" />}
       {s.id === 'qr-login' && <QrLogin client:only="react" />}
     </section>

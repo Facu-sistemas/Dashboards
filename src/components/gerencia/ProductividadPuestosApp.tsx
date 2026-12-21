@@ -13,8 +13,8 @@ type Vista = 'planta' | 'living' | 'colchones';
 
 const VISTAS: { key: Vista; label: string; nota: string }[] = [
   { key: 'planta', label: 'Planta', nota: 'Todo lo producido ÷ lo fichado en Producción (incluye apoyo y almacén).' },
-  { key: 'living', label: 'Living', nota: 'Sillones y sus semielaborados (categorías «Sillon» y «PI») ÷ fichado en Living.' },
-  { key: 'colchones', label: 'Colchones y Espumado', nota: 'Colchones, bases y sus semielaborados ÷ fichado en Colchones y Espumado.' },
+  { key: 'living', label: 'Living', nota: 'Sillones terminados (sin TAP ni piezas, que ya están dentro de su tiempo) ÷ fichado en Living.' },
+  { key: 'colchones', label: 'Colchones y Espumado', nota: 'Colchones y bases terminados (sin semielaborados) ÷ fichado en Colchones y Espumado.' },
 ];
 
 const ORIGEN_PROD =
@@ -26,15 +26,10 @@ const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1 });
 const pct = (prod: number, fich: number) => (fich > 0 ? `${n0.format((prod / fich) * 100)}%` : '—');
 const DIAS_SEMANA = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-const MES_FMT = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 function etiquetaDia(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
   return `${DIAS_SEMANA[new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay()]} ${d}/${m}`;
-}
-function moverMes(mes: string, delta: number): string {
-  const [y, m] = mes.split('-').map(Number);
-  return new Date(Date.UTC(y!, m! - 1 + delta, 1)).toISOString().slice(0, 7);
 }
 function Ayuda({ text, children }: { text: string; children: string }) {
   return (
@@ -106,17 +101,22 @@ function Inner() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center overflow-hidden rounded-md border border-slate-700 text-sm">
-            <button type="button" aria-label="Mes anterior" onClick={() => { setMes(moverMes(mes, -1)); setDiaSel(null); }} className="px-3 py-1.5 text-slate-300 hover:bg-slate-800">‹</button>
-            <span className="min-w-[9rem] px-2 text-center capitalize text-slate-100">{MES_FMT.format(new Date(`${mes}-01T00:00:00Z`))}</span>
-            <button type="button" aria-label="Mes siguiente" disabled={mes >= mesActual} onClick={() => { setMes(moverMes(mes, 1)); setDiaSel(null); }} className="px-3 py-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-30">›</button>
-          </div>
-          <label className="flex items-center gap-2 text-xs text-slate-300">
+        <div className="flex flex-wrap items-end gap-4">
+          <label className="flex flex-col gap-1 text-sm text-slate-300">
+            Mes
+            <input
+              type="month"
+              value={mes}
+              max={mesActual}
+              onChange={(e) => { if (e.target.value) { setMes(e.target.value); setDiaSel(null); } }}
+              className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none"
+            />
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-xs text-slate-300">
             <input type="checkbox" checked={conLideres} onChange={(e) => setConLideres(e.target.checked)} />
             Sumar horas de líderes
           </label>
-          <label className="flex items-center gap-2 text-xs text-slate-300">
+          <label className="flex items-center gap-2 pb-2 text-xs text-slate-300">
             <input type="checkbox" checked={conSospechosos} onChange={(e) => setConSospechosos(e.target.checked)} />
             Incluir tiempos sospechosos
           </label>

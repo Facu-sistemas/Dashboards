@@ -265,7 +265,6 @@ export const AREAS: AreaConfig[] = [
       { slug: 'cumpleanos', name: 'Cumpleaños' },
       { slug: 'uso-base-datos', name: 'Uso de la base de datos' },
       { slug: 'compras-mp-test', name: 'Presupuesto y cumplimiento MP', menu: 'Pruebas' },
-      { slug: 'productividad', name: 'Productividad', menu: 'Pruebas' },
       { slug: 'costos-productos-test', name: 'Costos productos', menu: 'Pruebas' },
       { slug: 'costos-test', name: 'Costos', menu: 'Pruebas' },
       { slug: 'facturacion-productos-test', name: 'Facturación productos', menu: 'Pruebas' },
