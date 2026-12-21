@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { BLOQUES_CATALOGO } from '@/lib/espumado-catalogo';
-import type { PlanFila } from '@/lib/espumado-plan';
+import { evaluarLimite, type EstadoLimite, type LimiteEspumado, type PlanFila } from '@/lib/espumado-plan';
 import type { PlanLinea, PlanOrigen } from '@/lib/supabase/espumado-plan';
 import type { CorteIgnorada, CorteLinea } from '@/lib/espumado-corte-sheet';
 
 interface PlanResult {
-  dia1: string;
-  dia2: string;
+  desde: string;
+  hasta: string;
+  dias: string[];
   stockAl: string;
   disponible: boolean;
   stockDisponible: boolean;
@@ -27,6 +28,7 @@ interface PlanResult {
 type Linea = Omit<PlanLinea, 'fecha'> & { fecha: string };
 
 const nf = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+const MAX_DIAS = 7;
 const TIPOS = [...new Set(BLOQUES_CATALOGO.map((b) => b.tipo))];
 const medidasDe = (tipo: string) => BLOQUES_CATALOGO.filter((b) => b.tipo === tipo).map((b) => b.medida);
 
@@ -207,7 +209,7 @@ function EditorLineas({
   );
 }
 
-function CorteHoja({ corte, dia1, dia2, actualizando, onActualizar }: { corte: PlanResult['corte']; dia1: string; dia2: string; actualizando: boolean; onActualizar: () => void }) {
+function CorteHoja({ corte, dias, actualizando, onActualizar }: { corte: PlanResult['corte']; dias: string[]; actualizando: boolean; onActualizar: () => void }) {
   const total = corte.lineas.reduce((a, l) => a + l.bloques, 0);
   return (
     <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
@@ -233,8 +235,8 @@ function CorteHoja({ corte, dia1, dia2, actualizando, onActualizar }: { corte: P
         medida» (ej. «8 CELESTE 276» = 8 bloques 24 CELESTE 188 x 276). Si cambiás algo en la planilla, tocá «Actualizar».
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {[dia1, dia2].map((d) => {
+      <div className={`grid gap-4 ${dias.length > 1 ? 'lg:grid-cols-2' : ''}`}>
+        {dias.map((d) => {
           const lineas = corte.lineas.filter((l) => l.fecha === d);
           const ign = corte.ignoradas.filter((l) => l.fecha === d);
           const enHoja = corte.diasEnHoja.includes(d);
@@ -298,45 +300,119 @@ function CorteHoja({ corte, dia1, dia2, actualizando, onActualizar }: { corte: P
   );
 }
 
-function imprimir(dia1: string, dia2: string, filas: PlanFila[], totalKg: number) {
+const COLOR_LIMITE: Record<EstadoLimite, string> = {
+  ok: 'text-status-green',
+  cerca: 'text-status-yellow',
+  pasado: 'text-status-red',
+};
+const TEXTO_LIMITE: Record<EstadoLimite, string> = {
+  ok: 'Dentro del límite',
+  cerca: 'Cerca del tope',
+  pasado: 'Se pasa del límite',
+};
+
+function LimitePanel({ limite }: { limite: LimiteEspumado }) {
+  const pct = Math.min(100, limite.tope ? (limite.total / limite.tope) * 100 : 0);
+  const barra = limite.estado === 'ok' ? 'bg-status-green' : limite.estado === 'cerca' ? 'bg-status-yellow' : 'bg-status-red';
+  return (
+    <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold text-slate-200">Límite de espumado</h3>
+        <span
+          className={`text-sm font-semibold ${COLOR_LIMITE[limite.estado]}`}
+          title="Verde hasta el 90 % del tope, amarillo hasta el tope y rojo si lo pasa. No recorta el plan: solo avisa."
+        >
+          {TEXTO_LIMITE[limite.estado]}
+        </span>
+      </div>
+      <p className="mb-3 text-xs text-slate-500">
+        Regla de la planilla «LIMITES - ALERTA DE CANTIDAD A PRODUCIR»: 70 bloques cada dos días de corte (35 por día), con alerta al 90 % (63). Para{' '}
+        {limite.dias} {limite.dias === 1 ? 'día' : 'días'} el tope es de {nf.format(limite.tope)} y la alerta de {nf.format(Math.round(limite.operativo))}.
+      </p>
+      <div className="mb-3 flex items-center gap-3">
+        <span className="w-40 shrink-0 text-sm text-slate-300" title="Total a producir de la tabla de abajo (corte + kanban + agrega + venta)">
+          Total a producir
+        </span>
+        <div className="relative h-3 flex-1 rounded bg-slate-800">
+          <div className={`h-3 rounded ${barra}`} style={{ width: `${pct}%` }} />
+          <div
+            className="absolute top-0 h-3 border-l border-slate-300"
+            style={{ left: `${limite.tope ? (limite.operativo / limite.tope) * 100 : 0}%` }}
+            title={`Alerta al 90 %: ${nf.format(Math.round(limite.operativo))} bloques`}
+          />
+        </div>
+        <span className="w-28 shrink-0 text-right text-sm tabular-nums text-slate-200">
+          {nf.format(limite.total)} / {nf.format(limite.tope)}
+        </span>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {limite.partes.map((p) => (
+          <div key={p.nombre} className="rounded border border-slate-800 bg-slate-950/40 p-2" title={p.ayuda}>
+            <p className="text-xs text-slate-400">{p.nombre}</p>
+            <p className={`text-sm font-semibold tabular-nums ${COLOR_LIMITE[p.estado]}`}>
+              {nf.format(p.valor)} <span className="font-normal text-slate-500">/ {nf.format(Math.round(p.limite * 10) / 10)}</span>
+            </p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function imprimir(dias: string[], filas: PlanFila[], limite: LimiteEspumado, totalKg: number) {
   const w = window.open('', '_blank');
   if (!w) return;
   const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+  const corto = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  const cabDias = dias.map((d) => `<th>Corte ${corto(d)}</th>`).join('');
   const body = filas
     .map(
       (f) =>
-        `<tr><td>${esc(f.tipo)}</td><td>${esc(f.medida)}</td><td class="n">${f.corte1 + f.corte2 || ''}</td><td class="n">${f.kanban || ''}</td><td class="n">${f.agrega || ''}</td><td class="n">${f.venta || ''}</td><td class="n t">${f.total}</td></tr>`
+        `<tr><td>${esc(f.tipo)}</td><td>${esc(f.medida)}</td>${f.corte.map((n) => `<td class="n">${n || ''}</td>`).join('')}<td class="n">${f.kanban || ''}</td><td class="n">${f.agrega || ''}</td><td class="n">${f.venta || ''}</td><td class="n t">${f.total}</td></tr>`
     )
     .join('');
   const total = filas.reduce((a, f) => a + f.total, 0);
+  const emitido = new Date().toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' });
+  const vigencia = dias.length === 1 ? etiquetaDia(dias[0]!) : `${etiquetaDia(dias[0]!)} al ${etiquetaDia(dias[dias.length - 1]!)}`;
+  const color = limite.estado === 'ok' ? '#1a7f37' : limite.estado === 'cerca' ? '#9a6700' : '#cf222e';
+  const partes = limite.partes.map((p) => `${esc(p.nombre)}: ${p.valor} / ${Math.round(p.limite * 10) / 10}`).join(' · ');
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Plan de espumado</title>
-<style>body{font-family:Arial,sans-serif;margin:24px}h1{font-size:18px;margin:0}p{margin:4px 0 12px;color:#444;font-size:13px}
-table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid #999;padding:6px 8px;text-align:left}th{background:#eee}
-.n{text-align:right}.t{font-weight:bold}tfoot td{font-weight:bold;background:#f3f3f3}</style></head><body>
-<h1>Plan de espumado</h1><p>Cortes de poliéster: ${esc(etiquetaDia(dia1))} y ${esc(etiquetaDia(dia2))} · ${total} bloques · ${nf.format(totalKg)} kg</p>
-<table><thead><tr><th>Tipo</th><th>Medida</th><th>Corte</th><th>Kanban</th><th>Agrega</th><th>Venta</th><th>Total a producir</th></tr></thead>
-<tbody>${body}</tbody><tfoot><tr><td colspan="6">Total</td><td class="n">${total}</td></tr></tfoot></table>
-<script>window.onload=()=>window.print()</script></body></html>`);
+<style>body{font-family:Arial,sans-serif;margin:24px;color:#111}.cab{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:12px}
+.cab img{height:44px}.cab h1{font-size:20px;margin:0 0 2px}.cab p{margin:0;font-size:12px;color:#444;text-align:right}p.s{margin:4px 0;color:#333;font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}th,td{border:1px solid #999;padding:6px 8px;text-align:left}th{background:#eee}
+.n{text-align:right}.t{font-weight:bold}tfoot td{font-weight:bold;background:#f3f3f3}.lim{font-weight:bold;color:${color}}</style></head><body>
+<div class="cab"><div><img src="${location.origin}/Logo FL.svg" alt="Frontera Living" onerror="this.style.display='none'"><h1>Plan de espumado</h1></div>
+<p><b>Fecha de vigencia:</b> ${esc(vigencia)}<br>Emitido: ${esc(emitido)}</p></div>
+<p class="s">${total} bloques · ${nf.format(totalKg)} kg · <span class="lim">${esc(TEXTO_LIMITE[limite.estado])}: ${total} de ${limite.tope} (alerta ${Math.round(limite.operativo)})</span></p>
+<p class="s">${partes}</p>
+<table><thead><tr><th>Tipo</th><th>Medida</th>${cabDias}<th>Kanban</th><th>Agrega</th><th>Venta</th><th>Total a producir</th></tr></thead>
+<tbody>${body}</tbody><tfoot><tr><td colspan="${dias.length + 5}">Total</td><td class="n">${total}</td></tr></tfoot></table>
+<script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`);
   w.document.close();
 }
 
 export default function EspumadoPlanPanel() {
-  const [dia1, setDia1] = useState(() => sumarDia(hoyLocal(), 1));
-  const dia2 = sumarDia(dia1, 1);
+  const [desde, setDesde] = useState(() => sumarDia(hoyLocal(), 1));
+  const [hasta, setHasta] = useState(() => sumarDia(hoyLocal(), 2));
+  const dias = useMemo(() => {
+    const out: string[] = [];
+    for (let d = desde; d <= hasta && out.length < MAX_DIAS; d = sumarDia(d, 1)) out.push(d);
+    return out;
+  }, [desde, hasta]);
   const [lineas, setLineas] = useState<Linea[]>([]);
   const [sucio, setSucio] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [soloConPlan, setSoloConPlan] = useState(true);
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null);
 
-  const query = useApiQuery<PlanResult>(['espumado-plan', dia1], `/api/espumado-plan?fecha=${dia1}`);
+  const query = useApiQuery<PlanResult>(['espumado-plan', desde, hasta], `/api/espumado-plan?desde=${desde}&hasta=${hasta}`);
   const data = query.data;
 
   useEffect(() => {
-    if (!data || data.dia1 !== dia1) return;
+    if (!data || data.desde !== desde || data.hasta !== hasta) return;
     setLineas(data.lineas);
     setSucio(false);
-  }, [data, dia1]);
+  }, [data, desde, hasta]);
 
   function cambiar(nuevas: Linea[]) {
     setLineas(nuevas);
@@ -352,18 +428,19 @@ export default function EspumadoPlanPanel() {
     const suma = (origen: PlanOrigen, f: PlanFila, fecha: string) =>
       todas.filter((l) => l.origen === origen && l.fecha === fecha && l.tipo === f.tipo && l.medida === f.medida).reduce((a, l) => a + l.bloques, 0);
     return data.plan.map((f) => {
-      const corte1 = suma('corte', f, dia1);
-      const corte2 = suma('corte', f, dia2);
-      const agrega = suma('agrega', f, dia1);
-      const venta = suma('venta', f, dia1);
-      const total = corte1 + corte2 + f.kanban + agrega + venta;
-      return { ...f, corte1, corte2, agrega, venta, total, totalKg: Math.round(total * f.kgUnidad) };
+      const corte = data.dias.map((d) => suma('corte', f, d));
+      const corteTotal = corte.reduce((a, n) => a + n, 0);
+      const agrega = suma('agrega', f, data.dias[0]!);
+      const venta = suma('venta', f, data.dias[0]!);
+      const total = corteTotal + f.kanban + agrega + venta;
+      return { ...f, corte, corteTotal, agrega, venta, total, totalKg: Math.round(total * f.kgUnidad) };
     });
-  }, [data, lineas, dia1, dia2]);
+  }, [data, lineas]);
 
+  const limite = useMemo(() => evaluarLimite(filas, data?.dias.length ?? dias.length), [filas, data, dias.length]);
   const visibles = soloConPlan ? filas.filter((f) => f.total > 0) : filas;
   const totales = filas.reduce(
-    (a, f) => ({ corte: a.corte + f.corte1 + f.corte2, kanban: a.kanban + f.kanban, agrega: a.agrega + f.agrega, venta: a.venta + f.venta, total: a.total + f.total, kg: a.kg + f.totalKg }),
+    (a, f) => ({ corte: a.corte + f.corteTotal, kanban: a.kanban + f.kanban, agrega: a.agrega + f.agrega, venta: a.venta + f.venta, total: a.total + f.total, kg: a.kg + f.totalKg }),
     { corte: 0, kanban: 0, agrega: 0, venta: 0, total: 0, kg: 0 }
   );
 
@@ -371,7 +448,7 @@ export default function EspumadoPlanPanel() {
     setGuardando(true);
     setAviso(null);
     try {
-      const dias = [dia1, dia2].map((fecha) => ({
+      const porDia = dias.map((fecha) => ({
         fecha,
         lineas: lineas
           .filter((l) => l.fecha === fecha)
@@ -380,7 +457,7 @@ export default function EspumadoPlanPanel() {
       const res = await fetch('/api/espumado-plan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dias }),
+        body: JSON.stringify({ dias: porDia }),
       });
       const json = (await res.json()) as { ok: boolean; error?: string };
       if (!res.ok || !json.ok) throw new Error(json.error ?? 'No se pudo guardar');
@@ -393,9 +470,13 @@ export default function EspumadoPlanPanel() {
     }
   }
 
-  function cambiarDia(nuevo: string) {
-    if (sucio && !window.confirm('Hay cambios sin guardar en este plan. ¿Descartarlos y cambiar de día?')) return;
-    setDia1(nuevo);
+  function cambiarRango(nuevoDesde: string, nuevoHasta: string) {
+    if (sucio && !window.confirm('Hay cambios sin guardar en este plan. ¿Descartarlos y cambiar de días?')) return;
+    let h = nuevoHasta < nuevoDesde ? nuevoDesde : nuevoHasta;
+    const tope = sumarDia(nuevoDesde, MAX_DIAS - 1);
+    if (h > tope) h = tope;
+    setDesde(nuevoDesde);
+    setHasta(h);
   }
 
   return (
@@ -406,19 +487,32 @@ export default function EspumadoPlanPanel() {
             Cortes de poliéster desde
             <input
               type="date"
-              value={dia1}
-              onChange={(e) => e.target.value && cambiarDia(e.target.value)}
+              value={desde}
+              onChange={(e) => e.target.value && cambiarRango(e.target.value, hasta < e.target.value ? sumarDia(e.target.value, 1) : hasta)}
               className={inputCls}
             />
           </label>
+          <label className="flex items-center gap-2">
+            hasta
+            <input
+              type="date"
+              value={hasta}
+              min={desde}
+              max={sumarDia(desde, MAX_DIAS - 1)}
+              onChange={(e) => e.target.value && cambiarRango(desde, e.target.value)}
+              className={inputCls}
+              title={`Hasta ${MAX_DIAS} días`}
+            />
+          </label>
           <span className="text-slate-400">
-            {etiquetaDia(dia1)} y {etiquetaDia(dia2)}
+            {dias.length} {dias.length === 1 ? 'día' : 'días'}: {etiquetaDia(desde)}
+            {dias.length > 1 ? ` al ${etiquetaDia(dias[dias.length - 1]!)}` : ''}
           </span>
         </div>
         <div className="flex items-center gap-3">
           <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
           <button
-            onClick={() => imprimir(dia1, dia2, filas.filter((f) => f.total > 0), totales.kg)}
+            onClick={() => imprimir(data?.dias ?? dias, filas.filter((f) => f.total > 0), limite, totales.kg)}
             disabled={totales.total === 0}
             className="rounded border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
             title="Abre el plan en una hoja lista para imprimir y dárselo al espumador"
@@ -457,7 +551,7 @@ export default function EspumadoPlanPanel() {
       ) : (
         <>
           {data.corte.origen === 'hoja' ? (
-            <CorteHoja corte={data.corte} dia1={dia1} dia2={dia2} actualizando={query.isFetching} onActualizar={() => void query.refetch()} />
+            <CorteHoja corte={data.corte} dias={data.dias} actualizando={query.isFetching} onActualizar={() => void query.refetch()} />
           ) : (
             <>
               <p className="rounded border border-amber-900 bg-amber-950/40 p-3 text-sm text-amber-300">
@@ -465,24 +559,18 @@ export default function EspumadoPlanPanel() {
                 <button onClick={() => void query.refetch()} className="underline">Reintentar</button>
               </p>
               <div className="grid gap-4 lg:grid-cols-2">
-                <EditorLineas
-              titulo={`Corte de poliéster · ${etiquetaDia(dia1)}`}
-              ayuda="Lo que se corta ese día y con qué bloque. Es lo que hoy se carga en «Plan. Corte Polieter» (ej. «8 CELESTE 276» = 8 bloques 24 CELESTE 188 x 276)."
-              origen="corte"
-              fecha={dia1}
-              lineas={lineas}
-              conProducto
-              onChange={cambiar}
-            />
-                <EditorLineas
-              titulo={`Corte de poliéster · ${etiquetaDia(dia2)}`}
-              ayuda="Lo mismo para el día siguiente: el espumador necesita los bloques de los dos días."
-              origen="corte"
-              fecha={dia2}
-              lineas={lineas}
-              conProducto
-              onChange={cambiar}
-            />
+                {data.dias.map((d) => (
+                  <EditorLineas
+                    key={d}
+                    titulo={`Corte de poliéster · ${etiquetaDia(d)}`}
+                    ayuda="Lo que se corta ese día y con qué bloque. Es lo que hoy se carga en «Plan. Corte Polieter» (ej. «8 CELESTE 276» = 8 bloques 24 CELESTE 188 x 276)."
+                    origen="corte"
+                    fecha={d}
+                    lineas={lineas}
+                    conProducto
+                    onChange={cambiar}
+                  />
+                ))}
               </div>
             </>
           )}
@@ -490,9 +578,9 @@ export default function EspumadoPlanPanel() {
           <div className="grid gap-4 lg:grid-cols-2">
             <EditorLineas
               titulo="Venta de bloques"
-              ayuda="Bloques que hay que dejar listos para vender (columna «venta» de la planilla de planificación)."
+              ayuda={`Bloques que hay que dejar listos para vender (columna «venta» de la planilla de planificación). Se guardan en el primer día del rango, ${etiquetaDia(data.dias[0]!)}.`}
               origen="venta"
-              fecha={dia1}
+              fecha={data.dias[0]!}
               lineas={lineas}
               conProducto={false}
               onChange={cambiar}
@@ -501,19 +589,21 @@ export default function EspumadoPlanPanel() {
               titulo="Agregar a mano"
               ayuda="Bloques extra que decida sumar el planificador (columna «agrega»), por ejemplo para completar la capacidad de espumado del día."
               origen="agrega"
-              fecha={dia1}
+              fecha={data.dias[0]!}
               lineas={lineas}
               conProducto={false}
               onChange={cambiar}
             />
           </div>
 
+          <LimitePanel limite={limite} />
+
           <section className="overflow-hidden rounded-lg border border-slate-800 bg-slate-900">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 p-4">
               <div>
                 <h3 className="text-sm font-semibold text-slate-200">Plan para el espumador</h3>
                 <p className="text-xs text-slate-500">
-                  Total a producir = corte de los dos días + kanban + agrega + venta. El kanban es lo que falta para llegar al stock ideal, con el stock
+                  Total a producir = corte de {data.dias.length === 1 ? 'el día' : `los ${data.dias.length} días`} + kanban + agrega + venta. El kanban es lo que falta para llegar al stock ideal, con el stock
                   al cierre de {etiquetaDia(data.stockAl)} (lo que se cargó en «Stock y carga»).
                 </p>
               </div>
@@ -538,21 +628,24 @@ export default function EspumadoPlanPanel() {
                   <tr>
                     <th className="px-3 py-2">Tipo</th>
                     <th className="px-3 py-2">Medida</th>
-                    <th className="px-3 py-2 text-right" title={`Bloques que piden los cortes de poliéster del ${etiquetaDia(dia1)}`}>Corte día 1</th>
-                    <th className="px-3 py-2 text-right" title={`Bloques que piden los cortes de poliéster del ${etiquetaDia(dia2)}`}>Corte día 2</th>
+                    {data.dias.map((d) => (
+                      <th key={d} className="px-3 py-2 text-right" title={`Bloques que piden los cortes de poliéster del ${etiquetaDia(d)}`}>
+                        Corte {d.slice(8, 10)}/{d.slice(5, 7)}
+                      </th>
+                    ))}
                     <th className="px-3 py-2 text-right" title="Stock final del último día cargado en «Stock y carga» (unidades)">Stock</th>
                     <th className="px-3 py-2 text-right" title="Stock ideal de la planilla «kamban»: lo que se quiere tener siempre en el depósito">Ideal</th>
                     <th className="px-3 py-2 text-right" title="Lo que falta para llegar al ideal: máximo entre 0 e ideal − stock">Kanban</th>
                     <th className="px-3 py-2 text-right" title="Lo que se agrega a mano en «Agregar a mano»">Agrega</th>
                     <th className="px-3 py-2 text-right" title="Bloques para vender cargados en «Venta de bloques»">Venta</th>
-                    <th className="px-3 py-2 text-right" title="Corte día 1 + corte día 2 + kanban + agrega + venta">Total a producir</th>
+                    <th className="px-3 py-2 text-right" title="Corte de todos los días del rango + kanban + agrega + venta">Total a producir</th>
                     <th className="px-3 py-2 text-right" title="Total a producir × kg por unidad de cada medida (tabla de medidas)">Kg</th>
                   </tr>
                 </thead>
                 <tbody className="text-slate-200">
                   {visibles.length === 0 && (
                     <tr>
-                      <td colSpan={11} className="px-3 py-6 text-center text-sm text-slate-500">
+                      <td colSpan={9 + data.dias.length} className="px-3 py-6 text-center text-sm text-slate-500">
                         Todavía no hay nada para producir: cargá los cortes de poliéster arriba.
                       </td>
                     </tr>
@@ -564,8 +657,9 @@ export default function EspumadoPlanPanel() {
                       <tr key={`${f.tipo}|${f.medida}`} className={`border-slate-800 ${primera ? 'border-t' : ''}`}>
                         <td className="px-3 py-1.5 font-medium">{primera ? f.tipo : ''}</td>
                         <td className="px-3 py-1.5 text-slate-400">{f.medida}</td>
-                        <td className="px-3 py-1.5 text-right tabular-nums">{celda(f.corte1)}</td>
-                        <td className="px-3 py-1.5 text-right tabular-nums">{celda(f.corte2)}</td>
+                        {f.corte.map((n, k) => (
+                          <td key={k} className="px-3 py-1.5 text-right tabular-nums">{celda(n)}</td>
+                        ))}
                         <td className="px-3 py-1.5 text-right tabular-nums text-slate-400">{nf.format(f.stock)}</td>
                         <td className="px-3 py-1.5 text-right tabular-nums text-slate-400">{nf.format(f.ideal)}</td>
                         <td className={`px-3 py-1.5 text-right tabular-nums ${f.kanban ? 'text-status-yellow' : ''}`}>{celda(f.kanban)}</td>
@@ -580,7 +674,7 @@ export default function EspumadoPlanPanel() {
                     <td className="px-3 py-2" colSpan={2}>
                       Total
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums" colSpan={2}>
+                    <td className="px-3 py-2 text-right tabular-nums" colSpan={data.dias.length}>
                       {nf.format(totales.corte)}
                     </td>
                     <td colSpan={2} />
