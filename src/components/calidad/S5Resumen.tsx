@@ -393,6 +393,7 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
                     <b className="text-slate-200">{a.tipo === 'exterior' ? `Sector ${a.area}` : a.area}</b>
                     <span className="text-slate-500">{fmtFecha(a.fecha)}{a.auditor && ` · ${a.auditor}`}</span>
                     <Chip sem={semaforo(r.pct)}>{fmtPct(r.pct)}</Chip>
+                    {r.reprobada && <Chip sem="rojo" title="Los dos criterios críticos de Selección (máquinas y equipos; objetos y basura en pisos y pasillos) puntuaron 1: puede provocar accidentes">Reprobada</Chip>}
                     {r.detalle && <span className="text-xs text-slate-500">{r.evaluados}/{r.total} ítems evaluados</span>}
                   </div>
                   {!r.detalle ? (

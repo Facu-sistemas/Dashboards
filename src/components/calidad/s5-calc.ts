@@ -39,13 +39,26 @@ export interface ItemS5 {
   texto: string;
   /** Qué significa cada puntaje (1 a 5) en este criterio, si la planilla lo define. */
   escala?: [string, string, string, string, string];
+  /** Ponderación del criterio (columna "Ponderación" de la hoja Criterios Seleccionar). Sin dato = 1. */
+  peso?: number;
 }
-const it = (id: string, s: NumS, grupo: string, texto: string): ItemS5 => ({ id, s, grupo, texto });
+const it = (id: string, s: NumS, grupo: string, texto: string, peso = 1): ItemS5 => ({ id, s, grupo, texto, peso });
+/** Ponderación de un ítem: 1 si la planilla no define otra. */
+export const pesoItem = (i: Pick<ItemS5, 'peso'>) => i.peso ?? 1;
+/**
+ * Criterios de Selección de la planilla interior que, si los dos puntúan 1, reprueban la auditoría: la 1ª pregunta (máquinas y equipos
+ * innecesarios o sin operar) y la 5ª (objetos, chatarra o basura en el piso y pasillos de tránsito), porque pueden provocar accidentes.
+ * Solo rige para la planilla interior (los galpones y el exterior tienen otros criterios).
+ */
+export const CRITICOS_SELECCION = ['i1', 'i5'] as const;
 
-/** Planilla de evaluación interior (22 ítems: 8 de Selección, 7 de Orden y 7 de Limpieza → 110 puntos máximo). */
+/**
+ * Planilla de evaluación interior (22 ítems: 8 de Selección, 7 de Orden y 7 de Limpieza).
+ * Los dos primeros criterios de Selección ponderan doble (hoja "Criterios Seleccionar", vigencia 18/11/2026): Selección pasa de 40 a 50 puntos.
+ */
 export const ITEMS_INTERIOR: ItemS5[] = [
-  it('i1', 1, 'Generales', '¿Todas las máquinas y equipos son necesarios? ¿Están operables?'),
-  it('i2', 1, 'Generales', '¿Hay materiales obsoletos o productos innecesarios? ¿Son descartables?'),
+  it('i1', 1, 'Generales', '¿Todas las máquinas y equipos son necesarios? ¿Están operables?', 2),
+  it('i2', 1, 'Generales', '¿Hay materiales obsoletos o productos innecesarios? ¿Son descartables?', 2),
   it('i3', 1, 'Generales', '¿Hay documentación compartida en el sector? ¿Se utiliza con frecuencia?'),
   it('i4', 1, 'Generales', '¿Se encuentran elementos que debieran pertenecer a otro sector?'),
   it('i5', 1, 'Puesto', '¿Hay objetos innecesarios, chatarra y/o basura (restos de comida, papeles) en el piso y pasillos de tránsito?'),
@@ -272,34 +285,57 @@ export const ESCALA = [
 // ---------- cálculo ----------
 
 export interface ResultadoAuditoria {
-  /** Ítems puntuados de cada S. */
+  /** Peso (suma de ponderaciones) de los ítems puntuados de cada S. Con todos los pesos en 1 es la cantidad de ítems. */
   nS: Record<NumS, number>;
+  /** Peso de los ítems puntuados y de toda la planilla: es cuánto pesa la auditoría en los promedios. */
+  peso: number;
+  pesoTotal: number;
   /** null = no se evaluó ningún ítem y tampoco hay % manual. */
   pct: number | null;
   porS: Record<NumS, number | null>;
+  /** Cantidad de ítems puntuados y de ítems de la planilla (para mostrar "x/y"). */
   evaluados: number;
   total: number;
   /** Hubo detalle por ítem (si no, el % salió de la carga manual). */
   detalle: boolean;
+  /** Los dos criterios críticos de Selección (CRITICOS_SELECCION) puntuaron 1: la auditoría se considera reprobada aunque el % sea alto. */
+  reprobada: boolean;
 }
 
-const pctDe = (vals: number[]) => (vals.length ? (vals.reduce((a, b) => a + b, 0) / (5 * vals.length)) * 100 : null);
+/** [puntaje, peso][] → % ponderado: Σ puntaje × peso / (5 × Σ peso). */
+const pctDe = (vals: [number, number][]) => {
+  const peso = vals.reduce((t, [, w]) => t + w, 0);
+  return peso ? (vals.reduce((t, [p, w]) => t + p * w, 0) / (5 * peso)) * 100 : null;
+};
 
-/** % = puntos obtenidos / (5 × ítems evaluados). Los "No aplica" y los ítems sin cargar no suman ni restan. */
+/** % = puntos ponderados obtenidos / (5 × peso de los ítems evaluados). Los "No aplica" y los ítems sin cargar no suman ni restan. */
 export function calcAuditoria(a: Pick<Auditoria, 'tipo' | 'area' | 'puntajes' | 'manual'>): ResultadoAuditoria {
   const items = itemsDe(a.tipo, a.area);
-  const vals: number[] = [];
-  const porS: Record<NumS, number[]> = { 1: [], 2: [], 3: [], 4: [] };
+  const vals: [number, number][] = [];
+  const porS: Record<NumS, [number, number][]> = { 1: [], 2: [], 3: [], 4: [] };
   for (const i of items) {
     const p = a.puntajes[i.id];
     if (typeof p === 'number' && p >= 1 && p <= 5) {
-      vals.push(p);
-      porS[i.s].push(p);
+      vals.push([p, pesoItem(i)]);
+      porS[i.s].push([p, pesoItem(i)]);
     }
   }
+  const pesoDeS = (s: NumS) => porS[s].reduce((t, [, w]) => t + w, 0);
+  const pesoTotal = items.reduce((t, i) => t + pesoItem(i), 0);
   if (!vals.length)
-    return { pct: a.manual, porS: { 1: null, 2: null, 3: null, 4: null }, nS: { 1: 0, 2: 0, 3: 0, 4: 0 }, evaluados: 0, total: items.length, detalle: false };
-  return { pct: pctDe(vals), porS: { 1: pctDe(porS[1]), 2: pctDe(porS[2]), 3: pctDe(porS[3]), 4: pctDe(porS[4]) }, nS: { 1: porS[1].length, 2: porS[2].length, 3: porS[3].length, 4: porS[4].length }, evaluados: vals.length, total: items.length, detalle: true };
+    return { pct: a.manual, porS: { 1: null, 2: null, 3: null, 4: null }, nS: { 1: 0, 2: 0, 3: 0, 4: 0 }, peso: 0, pesoTotal, evaluados: 0, total: items.length, detalle: false, reprobada: false };
+  const reprobada = a.tipo === 'interior' && !AREAS_GALPON.includes(a.area) && CRITICOS_SELECCION.every((id) => a.puntajes[id] === 1);
+  return {
+    pct: pctDe(vals),
+    porS: { 1: pctDe(porS[1]), 2: pctDe(porS[2]), 3: pctDe(porS[3]), 4: pctDe(porS[4]) },
+    nS: { 1: pesoDeS(1), 2: pesoDeS(2), 3: pesoDeS(3), 4: pesoDeS(4) },
+    peso: vals.reduce((t, [, w]) => t + w, 0),
+    pesoTotal,
+    evaluados: vals.length,
+    total: items.length,
+    detalle: true,
+    reprobada,
+  };
 }
 
 export const mesDe = (fecha: string) => fecha.slice(0, 7);
@@ -338,7 +374,7 @@ export const ponderado = (xs: [number | null, number][]) => {
   return total ? v.reduce((t, [p, w]) => t + p * w, 0) / total : null;
 };
 /** Peso de una auditoría: sus ítems puntuados; si se cargó solo el %, los de su planilla. */
-const pesoDe = (r: ResultadoAuditoria) => r.evaluados || (r.pct !== null ? r.total : 0);
+const pesoDe = (r: ResultadoAuditoria) => r.peso || (r.pct !== null ? r.pesoTotal : 0);
 const promedioDe = (filas: Seguimiento['filas'], mes: string) => ponderado(filas.map((f) => [f.meses[mes]?.pct ?? null, f.meses[mes]?.peso ?? 0]));
 
 /**

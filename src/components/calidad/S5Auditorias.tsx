@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { fmtFecha, hoyIso } from './sgc-calc';
 import {
-  AREAS_INTERIOR, calcAuditoria, ESCALA, es4S, fmtPct2 as fmtPct, itemsDe, NOMBRE_S, nuevoIdLocal, SECTORES_EXTERIOR, semaforo,
+  AREAS_INTERIOR, calcAuditoria, ESCALA, es4S, fmtPct2 as fmtPct, itemsDe, NOMBRE_S, nuevoIdLocal, pesoItem, SECTORES_EXTERIOR, semaforo,
   type Auditoria, type NumS, type TipoAuditoria,
 } from './s5-calc';
 import { btnCls, btnPrimCls, Campo, Chip, inputCls, Modal, Section, useSgcEditable } from './sgc-ui';
@@ -89,7 +89,7 @@ export default function S5Auditorias({
                   <td className="pr-3 text-xs text-slate-400">{a.tipo === 'interior' ? 'Interior' : 'Exterior'}</td>
                   <td className="pr-3 text-slate-200">{a.area}</td>
                   <td className="pr-3 text-slate-400">{a.auditor || '—'}</td>
-                  <td className="px-2 text-right"><PctSem pct={r.pct} /></td>
+                  <td className="px-2 text-right"><PctSem pct={r.pct} />{r.reprobada && <span className="ml-1 rounded bg-status-red/80 px-1 text-[10px] font-semibold text-white" title="Los dos criterios críticos de Selección (máquinas y equipos; objetos y basura en pisos y pasillos) puntuaron 1: puede provocar accidentes">Reprobada</span>}</td>
                   {([1, 2, 3, 4] as NumS[]).map((s) => <td key={s} className="px-2 text-right text-slate-400">{fmtPct(r.porS[s])}</td>)}
                   <td className="px-2 text-right text-xs text-slate-500">{r.detalle ? `${r.evaluados}/${r.total}` : 'solo %'}</td>
                 </tr>
@@ -144,6 +144,7 @@ function FormAuditoria({ inicial, conocidas, nueva, onClose, onGuardar, onBorrar
           <div className="flex items-center gap-3 text-sm">
             <span className="text-slate-400">Resultado:</span>
             <Chip sem={semaforo(r.pct)}>{fmtPct(r.pct)}</Chip>
+            {!soloPct && r.reprobada && <Chip sem="rojo" title="Los dos criterios críticos de Selección (máquinas y equipos; objetos y basura en pisos y pasillos) puntuaron 1: puede provocar accidentes">Reprobada</Chip>}
             {!soloPct && <span className="text-xs text-slate-500">{r.evaluados}/{r.total} ítems · 1S {fmtPct(r.porS[1])} · 2S {fmtPct(r.porS[2])} · 3S {fmtPct(r.porS[3])}{con4S && <> · 4S {fmtPct(r.porS[4])}</>}</span>}
           </div>
           {editable && (
@@ -199,7 +200,7 @@ function FormAuditoria({ inicial, conocidas, nueva, onClose, onGuardar, onBorrar
                 )}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/60 py-1.5">
                   <div className="min-w-0 flex-1 basis-60">
-                    <p className="text-sm text-slate-200">{i.texto}</p>
+                    <p className="text-sm text-slate-200">{i.texto}{pesoItem(i) > 1 && <span className="ml-1.5 rounded border border-brand-500/50 px-1 text-[10px] font-semibold text-brand-400" title="Este criterio pondera doble en el resultado">×{pesoItem(i)}</span>}</p>
                     {i.escala && typeof a.puntajes[i.id] === 'number' && (
                       <p className="mt-0.5 text-xs text-slate-500">{a.puntajes[i.id]} · {i.escala[(a.puntajes[i.id] as number) - 1]}</p>
                     )}
