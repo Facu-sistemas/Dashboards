@@ -3,6 +3,7 @@ import BaseLayout from './BaseLayout.astro';
 import Breadcrumb from '@/components/nav/Breadcrumb.astro';
 import TabsNav from '@/components/nav/TabsNav.astro';
 import { getArea } from '@/lib/areas.config';
+import PlanAccionDetalle from '@/components/tablero-central/PlanAccionDetalle';
 
 interface Props {
   areaSlug: string;
@@ -26,13 +27,17 @@ if (!tab) throw new Error(`Unknown tab "${tabSlug}" for area "${areaSlug}"`);
       <!-- Botón "Volver al Tablero central": solo aparece si se llegó a esta pestaña con click en una tarjeta del tablero
            (lo marca TableroCentralApp en sessionStorage). Si se navega a otra pestaña, la marca se borra. Va en la cabecera
            fija para que siga a mano al scrollear. -->
-      <a
-        id="volver-tablero"
-        href="/tablero-central/indicadores"
-        class="mb-2 hidden w-fit items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-4 py-1.5 text-sm font-semibold text-slate-100 shadow-lg transition hover:border-brand-500 print:hidden"
-      >
-        <span aria-hidden="true">←</span> Volver al Tablero central
-      </a>
+      <div class="flex flex-wrap items-center gap-2 print:hidden">
+        <a
+          id="volver-tablero"
+          href="/tablero-central/indicadores"
+          class="mb-2 hidden w-fit items-center gap-2 rounded-full border border-slate-700 bg-slate-900 px-4 py-1.5 text-sm font-semibold text-slate-100 shadow-lg transition hover:border-brand-500"
+        >
+          <span aria-hidden="true">←</span> Volver al Tablero central
+        </a>
+        <!-- Plan de acción y ficha técnica del indicador de la tarjeta de la que se viene (solo aparece si se llegó desde el Tablero central). -->
+        <PlanAccionDetalle client:load />
+      </div>
 
       <!-- Al scrollear, breadcrumb y título colapsan (grid 1fr→0fr) y el nombre del área reaparece chico a la derecha de las pestañas. -->
       <div class="grid grid-rows-[1fr] transition-[grid-template-rows,opacity] duration-500 ease-out group-data-[compact=true]:grid-rows-[0fr] group-data-[compact=true]:opacity-0">
