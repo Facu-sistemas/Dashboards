@@ -129,18 +129,21 @@ function Inner() {
 
       {data && (
         <>
-          <div className="grid gap-3 md:grid-cols-3">
+          {/* Planta es el número principal; los sectores son el detalle (cada uno usa el tiempo estándar de su lista de materiales, así que entre sí no se comparan tan directo). */}
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
             {VISTAS.map((v) => {
               const t = totales(v.key);
               const resp = v.key === 'planta' ? [] : data.responsables[v.key];
+              const principal = v.key === 'planta';
               return (
-                <button key={v.key} type="button" onClick={() => { setVista(v.key); setPuestoSel(null); }} className={`flex flex-col rounded-lg border bg-slate-900 p-4 text-left ${vista === v.key ? 'border-brand-500' : 'border-slate-800 hover:border-slate-600'}`}>
+                <button key={v.key} type="button" onClick={() => { setVista(v.key); setPuestoSel(null); }} className={`flex flex-col rounded-lg border bg-slate-900 p-4 text-left ${principal ? 'md:py-6' : ''} ${vista === v.key ? 'border-brand-500' : 'border-slate-800 hover:border-slate-600'}`}>
                   <span className="text-xs uppercase tracking-wide text-slate-500">
-                    <Ayuda text={`${v.nota}\n\nTiempo de producción ÷ tiempo fichado, sumando los días del mes ya terminados (hoy no entra).\n\n${ORIGEN_PROD}\n\n${ORIGEN_HORAS}`}>{v.label}</Ayuda>
+                    <Ayuda text={`${v.nota}\n\nTiempo de producción ÷ tiempo fichado, sumando los días del mes ya terminados (hoy no entra).${principal ? '\n\nEs el número principal: junta todos los sectores y todo el personal fichado en Producción, así los estándares de cada sector se compensan entre sí.' : '\n\nEs el detalle de Planta. Cada sector usa el tiempo estándar de su lista de materiales.'}\n\n${ORIGEN_PROD}\n\n${ORIGEN_HORAS}`}>{principal ? 'Productividad de Planta' : v.label}</Ayuda>
                   </span>
-                  <span className="mt-1 text-3xl font-semibold text-slate-100">{pct(t.prod, t.fich)}</span>
+                  <span className={`mt-1 font-semibold text-slate-100 ${principal ? 'text-6xl' : 'text-3xl text-slate-300'}`}>{pct(t.prod, t.fich)}</span>
                   <span className="mt-1 text-xs text-slate-400">{n0.format(t.prod)} hs de producción ÷ {n0.format(t.fich)} hs fichadas · {t.personas} personas</span>
                   {resp.length > 0 && <span className="mt-2 text-xs text-slate-500">Responsable: {resp.join(' · ')}</span>}
+                  {principal && <span className="mt-3 text-[11px] text-slate-500">Detalle por sector →</span>}
                 </button>
               );
             })}
