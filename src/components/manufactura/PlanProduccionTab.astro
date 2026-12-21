@@ -1,11 +1,10 @@
 ---
 import PlanProduccionApp from './PlanProduccionApp';
-import ProductividadPuestosApp from '../gerencia/ProductividadPuestosApp';
 import { buildPlanProduccionDehydratedState } from '@/lib/plan-produccion-ssr';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import type { PeriodKind } from '@/lib/odoo/plan-produccion';
 
-const PERIOD_VALUES: PeriodKind[] = ['day', 'week', 'month', 'year'];
+const PERIOD_VALUES: PeriodKind[] = ['day', 'week', 'month', 'year', 'quarter', 'ytd'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const params = Astro.url.searchParams;
@@ -45,15 +44,4 @@ try {
 
   <PlanProduccionApp client:load initialPeriodKind={initialPeriodKind} initialDate={initialDate} dehydratedState={dehydratedState} />
 
-  <section id="productividad" class="mt-10 scroll-mt-20">
-    <header class="mb-6">
-      <h2 class="text-lg font-semibold text-slate-100">Productividad</h2>
-      <p class="mt-1 text-sm text-slate-400">
-        Tiempo de producción de las órdenes terminadas ÷ tiempo fichado, por sector y puesto de trabajo. Cuenta solo el
-        producto terminado: los semielaborados (TAP, piezas) no suman, porque sus horas ya están dentro del producto.
-        Todo sale de Odoo. Solo lectura.
-      </p>
-    </header>
-    <ProductividadPuestosApp client:only="react" />
-  </section>
 </div>

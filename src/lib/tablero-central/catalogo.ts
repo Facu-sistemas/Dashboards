@@ -452,8 +452,8 @@ export const INDICADORES: Indicador[] = [
     formula: "Aproximación: unidades equivalentes por hora-hombre del mes (Odoo + fichador facial) / el promedio de los últimos 180 días × 100. No hay estándar de minutos teóricos cargado",
     frecuencia: "Semanal",
     responsable: "Jefe de Producción",
-    fuenteDato: "Producción > Plan de Producción > Productividad: órdenes terminadas de Odoo y horas del fichador facial",
-    destino: "/manufactura/plan-produccion#productividad",
+    fuenteDato: "Producción > Productividad: órdenes terminadas de Odoo y horas del fichador facial",
+    destino: "/manufactura/productividad",
     resolver: "productividadMo",
   },
   {

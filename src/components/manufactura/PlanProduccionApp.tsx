@@ -4,6 +4,7 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import { addDaysIso } from '@/lib/date';
 import LastUpdated from '@/components/shared/LastUpdated';
+import SelectorMesAnio from '@/components/shared/SelectorMesAnio';
 import PlanProduccionCard from './PlanProduccionCard';
 import PlanProduccionTrendChart from './PlanProduccionTrendChart';
 import PlanProduccionAcumuladoTable from './PlanProduccionAcumuladoTable';
@@ -16,11 +17,16 @@ interface Props {
   dehydratedState?: DehydratedState;
 }
 
-const PERIOD_OPTIONS: { value: PlanProduccionPeriodKind; label: string }[] = [
+// Q1–Q4 comparten el período «trimestre»; el trimestre sale del mes elegido. Acumulado = de enero al mes elegido.
+const PERIOD_OPTIONS: { value: PlanProduccionPeriodKind; label: string; q?: number }[] = [
   { value: 'day', label: 'Día' },
   { value: 'week', label: 'Semana' },
   { value: 'month', label: 'Mes' },
-  { value: 'year', label: 'Año' },
+  { value: 'quarter', label: 'Q1', q: 1 },
+  { value: 'quarter', label: 'Q2', q: 2 },
+  { value: 'quarter', label: 'Q3', q: 3 },
+  { value: 'quarter', label: 'Q4', q: 4 },
+  { value: 'ytd', label: 'Acumulado' },
 ];
 
 const EMPTY_GAUGE: PlanProduccionGauge = { planificado: 0, planificadoAHoy: 0, producido: 0, cerrado: 0, objetivo: 0, planificadoPct: 0, cumplimientoPct: 0, cerradoPct: 0 };
@@ -47,10 +53,11 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
   // pareciera "retroceder" al cambiar de día seleccionado — confirmado con
   // el usuario que es un comportamiento raro. Esta query es independiente
   // del período elegido arriba para evitar justamente eso.
-  const acumuladoPeriodKind: PlanProduccionPeriodKind = periodKind === 'year' ? 'year' : 'month';
+  const acumuladoPeriodKind: PlanProduccionPeriodKind = periodKind === 'year' || periodKind === 'quarter' || periodKind === 'ytd' ? periodKind : 'month';
+  const acumuladoMensual = acumuladoPeriodKind !== 'month';
   const acumuladoQuery = useApiQuery<PlanProduccionDailyRow[]>(
-    ['plan-produccion-diaria', acumuladoPeriodKind, date],
-    `/api/plan-produccion-diaria?${new URLSearchParams({ period: acumuladoPeriodKind, date })}`
+    ['plan-produccion-diaria', acumuladoPeriodKind, date, 'mes'],
+    `/api/plan-produccion-diaria?${new URLSearchParams(acumuladoMensual ? { period: acumuladoPeriodKind, date, agrupar: 'mes' } : { period: acumuladoPeriodKind, date })}`
   );
 
   // Hasta qué fecha se corta el acumulado. Para "Día"/"Semana" es la fecha
@@ -64,81 +71,83 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
   const candidate = periodKind === 'day' ? date : periodKind === 'week' ? addDaysIso(date, 6) : today;
   const cutoff = candidate < today ? candidate : today;
 
+  const trimestre = Math.ceil(Number(date.slice(5, 7)) / 3);
+  const tendenciaMensual = periodKind === 'year' || periodKind === 'ytd';
   const trendTitle =
     periodKind === 'year'
       ? `Tendencia mensual ${date.slice(0, 4)}`
-      : periodKind === 'month'
+      : periodKind === 'ytd'
+        ? `Tendencia mensual acumulada ${date.slice(0, 4)}`
+        : periodKind === 'quarter'
+          ? `Tendencia diaria Q${trimestre} ${date.slice(0, 4)}`
+          : periodKind === 'month'
         ? `Tendencia diaria ${date.slice(0, 7)}`
         : `Tendencia diaria — semana ${dateToWeekValue(date)}`;
 
-  const chartTitle = periodKind === 'year' ? trendTitle : `${trendTitle} · solo días laborables`;
+  const chartTitle = tendenciaMensual ? trendTitle : `${trendTitle} · solo días laborables`;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
-        <div className="flex flex-wrap items-end gap-4">
-          <label className="flex flex-col gap-1 text-sm text-slate-300">
-            Período
-            <select
-              value={periodKind}
-              onChange={(e) => setPeriodKind(e.target.value as PlanProduccionPeriodKind)}
-              className="min-w-[9rem] rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none"
-            >
-              {PERIOD_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <span role="group" aria-label="Tipo de período" className="inline-flex overflow-hidden rounded border border-slate-700">
+            {PERIOD_OPTIONS.map((o) => {
+              const activo = o.q ? periodKind === 'quarter' && trimestre === o.q : periodKind === o.value;
+              // Trimestre que todavía no empezó: no hay nada para mostrar.
+              const anioDate = Number(date.slice(0, 4));
+              const sinEmpezar = !!o.q && anioDate * 12 + o.q * 3 - 2 > new Date().getFullYear() * 12 + new Date().getMonth() + 1;
+              return (
+                <button
+                  key={o.label}
+                  type="button"
+                  aria-pressed={activo}
+                  disabled={sinEmpezar}
+                  title={o.q ? `Trimestre ${o.q} de ${anioDate}` : o.value === 'ytd' ? 'De enero hasta el mes elegido' : undefined}
+                  onClick={() => {
+                    setPeriodKind(o.value);
+                    if (o.q) setDate(`${anioDate}-${String(o.q * 3 - 2).padStart(2, '0')}-01`);
+                  }}
+                  className={`px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${activo ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`}
+                >
                   {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
+                </button>
+              );
+            })}
+          </span>
 
           {periodKind === 'day' && (
-            <label className="flex flex-col gap-1 text-sm text-slate-300">
+            <label className="flex items-center gap-2 text-sm text-slate-400">
               Fecha
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none"
+                className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100 focus:border-brand-500 focus:outline-none"
               />
             </label>
           )}
 
           {periodKind === 'week' && (
-            <label className="flex flex-col gap-1 text-sm text-slate-300">
+            <label className="flex items-center gap-2 text-sm text-slate-400">
               Semana
               <input
                 type="week"
                 value={dateToWeekValue(date)}
                 onChange={(e) => setDate(weekValueToDate(e.target.value))}
-                className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none"
+                className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100 focus:border-brand-500 focus:outline-none"
               />
             </label>
           )}
 
-          {periodKind === 'month' && (
-            <label className="flex flex-col gap-1 text-sm text-slate-300">
-              Mes
-              <input
-                type="month"
-                value={date.slice(0, 7)}
-                onChange={(e) => setDate(`${e.target.value}-01`)}
-                className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none"
-              />
-            </label>
+          {(periodKind === 'month' || periodKind === 'quarter' || periodKind === 'ytd') && (
+            <SelectorMesAnio
+              anio={Number(date.slice(0, 4))}
+              mes={Number(date.slice(5, 7))}
+              onChange={(y, m) => setDate(`${y}-${String(m).padStart(2, '0')}-01`)}
+            />
           )}
 
-          {periodKind === 'year' && (
-            <label className="flex flex-col gap-1 text-sm text-slate-300">
-              Año
-              <input
-                type="number"
-                value={date.slice(0, 4)}
-                onChange={(e) => setDate(`${e.target.value}-01-01`)}
-                className="w-24 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none"
-              />
-            </label>
-          )}
+          {periodKind === 'year' && <SelectorMesAnio anio={Number(date.slice(0, 4))} onChange={(y) => setDate(`${y}-01-01`)} />}
         </div>
 
         <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
@@ -175,8 +184,8 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <PlanProduccionTrendChart title={`Living — ${chartTitle}`} rows={diariaQuery.data ?? EMPTY_DIARIA} pick={(r) => r.living} monthly={periodKind === 'year'} soloLaborables />
-          <PlanProduccionTrendChart title={`Colchones — ${chartTitle}`} rows={diariaQuery.data ?? EMPTY_DIARIA} pick={(r) => r.colchones} monthly={periodKind === 'year'} soloLaborables />
+          <PlanProduccionTrendChart title={`Living — ${chartTitle}`} rows={diariaQuery.data ?? EMPTY_DIARIA} pick={(r) => r.living} monthly={tendenciaMensual} soloLaborables />
+          <PlanProduccionTrendChart title={`Colchones — ${chartTitle}`} rows={diariaQuery.data ?? EMPTY_DIARIA} pick={(r) => r.colchones} monthly={tendenciaMensual} soloLaborables />
         </div>
       )}
 
@@ -193,8 +202,8 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <PlanProduccionAcumuladoTable title={`Living — acumulado ${acumuladoPeriodKind === 'year' ? 'mensual' : 'del mes'}`} rows={acumuladoQuery.data ?? EMPTY_DIARIA} pick={(r) => r.living} monthly={acumuladoPeriodKind === 'year'} unit="UE" cutoff={cutoff} />
-          <PlanProduccionAcumuladoTable title={`Colchones — acumulado ${acumuladoPeriodKind === 'year' ? 'mensual' : 'del mes'}`} rows={acumuladoQuery.data ?? EMPTY_DIARIA} pick={(r) => r.colchones} monthly={acumuladoPeriodKind === 'year'} unit="u" cutoff={cutoff} />
+          <PlanProduccionAcumuladoTable title={`Living — acumulado ${acumuladoMensual ? 'mensual' : 'del mes'}`} rows={acumuladoQuery.data ?? EMPTY_DIARIA} pick={(r) => r.living} monthly={acumuladoMensual} unit="UE" cutoff={cutoff} />
+          <PlanProduccionAcumuladoTable title={`Colchones — acumulado ${acumuladoMensual ? 'mensual' : 'del mes'}`} rows={acumuladoQuery.data ?? EMPTY_DIARIA} pick={(r) => r.colchones} monthly={acumuladoMensual} unit="u" cutoff={cutoff} />
         </div>
       )}
     </div>

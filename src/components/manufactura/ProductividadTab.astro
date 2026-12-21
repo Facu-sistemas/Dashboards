@@ -1,0 +1,16 @@
+---
+import ProductividadPuestosApp from '../gerencia/ProductividadPuestosApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Productividad</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Tiempo de producción de las órdenes terminadas ÷ tiempo fichado, por sector y puesto de trabajo. Cuenta solo el
+      producto terminado: los semielaborados (TAP, piezas) no suman, porque sus horas ya están dentro del producto.
+      Todo sale de Odoo. Solo lectura.
+    </p>
+  </header>
+
+  <ProductividadPuestosApp client:only="react" />
+</div>

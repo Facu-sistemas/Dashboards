@@ -3,6 +3,7 @@ import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, T
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import { useChartTheme } from '@/components/shared/useChartTheme';
+import SelectorMesAnio from '@/components/shared/SelectorMesAnio';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { useMesDeUrl } from '@/lib/mes-desde-url';
@@ -101,22 +102,17 @@ function Inner() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
-        <div className="flex flex-wrap items-end gap-4">
-          <label className="flex flex-col gap-1 text-sm text-slate-300">
-            Mes
-            <input
-              type="month"
-              value={mes}
-              max={mesActual}
-              onChange={(e) => { if (e.target.value) { setMes(e.target.value); setDiaSel(null); } }}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 focus:border-brand-500 focus:outline-none"
-            />
-          </label>
-          <label className="flex items-center gap-2 pb-2 text-xs text-slate-300">
+        <div className="flex flex-wrap items-center gap-4">
+          <SelectorMesAnio
+            anio={Number(mes.slice(0, 4))}
+            mes={Number(mes.slice(5, 7))}
+            onChange={(y, m) => { setMes(`${y}-${String(m).padStart(2, '0')}`); setDiaSel(null); }}
+          />
+          <label className="flex items-center gap-2 text-xs text-slate-300">
             <input type="checkbox" checked={conLideres} onChange={(e) => setConLideres(e.target.checked)} />
             Sumar horas de líderes
           </label>
-          <label className="flex items-center gap-2 pb-2 text-xs text-slate-300">
+          <label className="flex items-center gap-2 text-xs text-slate-300">
             <input type="checkbox" checked={conSospechosos} onChange={(e) => setConSospechosos(e.target.checked)} />
             Incluir tiempos sospechosos
           </label>

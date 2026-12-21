@@ -11,6 +11,7 @@ import SeguimientoMoTab from '@/components/manufactura/SeguimientoMoTab.astro';
 import MasDetallesTab from '@/components/manufactura/MasDetallesTab.astro';
 import LineasDotacionTab from '@/components/manufactura/LineasDotacionTab.astro';
 import PlanProduccionTab from '@/components/manufactura/PlanProduccionTab.astro';
+import ProductividadTab from '@/components/manufactura/ProductividadTab.astro';
 import MapaDepositoTab from '@/components/almacen/MapaDepositoTab.astro';
 import HistorialTab from '@/components/almacen/HistorialTab.astro';
 import CarpinteriaTab from '@/components/produccion/CarpinteriaTab.astro';
@@ -101,9 +102,9 @@ const TABS_MOVIDAS: Record<string, string> = {
 if ((areaSlug === 'gerencia-general' || areaSlug === 'gestion-calidad') && tabSlug && TABS_MOVIDAS[tabSlug]) {
   return Astro.redirect(`/${TABS_MOVIDAS[tabSlug]}/${tabSlug}`, 301);
 }
-// Productividad pasó de Test a Producción > Plan de Producción: los enlaces y marcadores viejos bajan a esa sección.
+// Productividad pasó de Test a Producción: los enlaces y marcadores viejos van a la pestaña nueva.
 if (tabSlug === 'productividad' && ['planta', 'gerencia-general', 'gestion-calidad'].includes(areaSlug ?? '')) {
-  return Astro.redirect('/manufactura/plan-produccion#productividad', 301);
+  return Astro.redirect('/manufactura/productividad', 301);
 }
 // Pestañas de prueba que pasaron al área Test. 302 y no 301: cuando se validen vuelven a su módulo.
 const TABS_A_TEST = ['finanzas/facturacion-productos-test', 'finanzas/costos-test', 'finanzas/costos-productos-test'];
@@ -139,6 +140,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'manufactura' && tabSlug === 'seguimiento-mo' && <SeguimientoMoTab />}
   {area.slug === 'manufactura' && tabSlug === 'lineas-dotacion' && <LineasDotacionTab />}
   {area.slug === 'manufactura' && tabSlug === 'plan-produccion' && <PlanProduccionTab />}
+  {area.slug === 'manufactura' && tabSlug === 'productividad' && <ProductividadTab />}
   {area.slug === 'almacen' && tabSlug === 'mapa-deposito' && <MapaDepositoTab />}
   {area.slug === 'almacen' && tabSlug === 'historial' && <HistorialTab />}
   {area.slug === 'planta' && tabSlug === 'calculadora-carpinteria' && <CarpinteriaTab />}
