@@ -4,7 +4,6 @@
  * Los que no figuran muestran el dato arriba de todo (o la pestaña no lo muestra).
  */
 export const ANCLAS: Record<string, string> = {
-  'costo-no-calidad': 'Semáforo contra objetivo',
   'costo-no-calidad-comercial': 'Semáforo contra objetivo',
   'costo-no-calidad-produccion': 'Semáforo contra objetivo',
   'costo-no-calidad-logistica': 'Semáforo contra objetivo',
