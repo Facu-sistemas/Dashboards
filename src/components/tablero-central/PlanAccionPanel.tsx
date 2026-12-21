@@ -6,6 +6,8 @@ import type { Indicador } from '@/lib/tablero-central/catalogo';
 import { ETIQUETA, formatearValor, type Estado } from '@/lib/tablero-central/semaforo';
 import type { Accion, EstadoAccion } from '@/lib/supabase/tablero-central-acciones';
 import { CHIP, COL, SOFT } from './estilos';
+import { accionesACsv, descargar, nombreArchivo } from '@/lib/tablero-central/acciones-export';
+import { useApiQuery } from '@/components/dashboard/useApiQuery';
 
 export const CLAVE_ACCIONES = ['tablero-central-acciones'];
 
@@ -70,6 +72,22 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [borrando, setBorrando] = useState<string | null>(null);
+  // Las descargas llevan las acciones de TODOS los indicadores (como el V3), no solo las de este.
+  const { data: todas } = useApiQuery<{ disponible: boolean; acciones: Accion[] }>(CLAVE_ACCIONES, '/api/tablero-central-acciones');
+  const [generando, setGenerando] = useState(false);
+  const bajarCsv = () => descargar(new Blob([accionesACsv(todas?.acciones ?? acciones)], { type: 'text/csv;charset=utf-8' }), nombreArchivo('csv'));
+  async function bajarPdf() {
+    setGenerando(true);
+    try {
+      // jsPDF pesa bastante: se carga recién al pedir el PDF.
+      const { generarPdfAcciones } = await import('./acciones-pdf');
+      descargar(generarPdfAcciones(todas?.acciones ?? acciones).output('blob'), nombreArchivo('pdf'));
+    } catch {
+      setError('No se pudo generar el PDF');
+    } finally {
+      setGenerando(false);
+    }
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -194,11 +212,19 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
               <h3 className="text-base font-bold text-slate-100">Plan de acción</h3>
               <p className="text-xs text-slate-500">Lo que se va a hacer para corregir el desvío. Lo ven y lo editan todos los que tienen el Tablero central.</p>
             </div>
-            {disponible && editando !== 'nueva' && (
-              <Tip text="Agrega una acción a este indicador: qué se va a hacer, en qué estado está y para cuándo.">
-                <button type="button" onClick={() => abrirForm()} className="rounded-full bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">+ Nueva acción</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Tip text="Descarga las acciones de TODOS los indicadores del Tablero central (no solo las de este) en un archivo para Excel.">
+                <button type="button" onClick={bajarCsv} className="rounded-full border border-slate-700 px-3 py-1.5 text-sm font-semibold text-slate-200 hover:border-brand-500">Descargar CSV</button>
               </Tip>
-            )}
+              <Tip text="Descarga las acciones de TODOS los indicadores del Tablero central (no solo las de este) en un PDF para imprimir o compartir.">
+                <button type="button" onClick={bajarPdf} disabled={generando} className="rounded-full border border-slate-700 px-3 py-1.5 text-sm font-semibold text-slate-200 hover:border-brand-500 disabled:opacity-50">{generando ? 'Generando…' : 'Descargar PDF'}</button>
+              </Tip>
+              {disponible && editando !== 'nueva' && (
+                <Tip text="Agrega una acción a este indicador: qué se va a hacer, en qué estado está y para cuándo.">
+                  <button type="button" onClick={() => abrirForm()} className="rounded-full bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">+ Nueva acción</button>
+                </Tip>
+              )}
+            </div>
           </div>
           {!disponible && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">No se pudo leer la tabla de acciones en Supabase: puede faltar crearla o darle permiso al rol del servidor (las dos cosas están en docs/tablero-central-acciones.sql). Mientras tanto no se pueden cargar acciones.</p>}
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
