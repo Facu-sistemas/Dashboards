@@ -77,6 +77,8 @@ const cero = (): Tot => ({ p: 0, n: 0, qp: 0, qn: 0 });
 
 interface Props {
   data: AjustesInventarioResult;
+  /** Botón de sincronización y última actualización, a la derecha de la barra de sub rubro. */
+  acciones?: ReactNode;
   vista: VistaId;
   /** Meses (0-11) del período elegido que ya transcurrieron. */
   ms: number[];
@@ -84,7 +86,7 @@ interface Props {
   year: number;
 }
 
-export default function AjustesVistas({ data, vista, ms, periodo, year }: Props) {
+export default function AjustesVistas({ data, acciones, vista, ms, periodo, year }: Props) {
   const t = useChartTheme();
   const v: AjusteVista = data.vistas[vista];
   const esAlm = vista === 'almacen';
@@ -182,6 +184,7 @@ export default function AjustesVistas({ data, vista, ms, periodo, year }: Props)
           ))}
         </select>
         <span className="text-xs text-slate-500">{VISTAS[vista].alcance}</span>
+        {acciones && <div className="ml-auto flex flex-wrap items-center gap-3">{acciones}</div>}
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">

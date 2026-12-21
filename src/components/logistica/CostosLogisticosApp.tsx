@@ -8,11 +8,9 @@ import { useChartTheme } from '@/components/shared/useChartTheme';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
 import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
 import { resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicador';
-import SelectorPeriodo from '@/components/shared/SelectorPeriodo';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
 import { estadoDe } from '@/lib/tablero-central/semaforo';
-import { completarRango } from '@/lib/rango-fechas';
 import type { RangoFechas } from '@/lib/odoo/logistica-costos';
 
 interface PuntoGastos {
@@ -433,17 +431,13 @@ function Inner() {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const [per, setPer] = useState(periodoActual);
-  const [del, setDel] = useState('');
-  const [al, setAl] = useState('');
   usePeriodoGerenciaDeUrl(setYear, setPer);
-  // Desde / Hasta manda sobre año, mes y trimestre.
-  const rango = del || al ? completarRango(del, al) : undefined;
-  const anio = rango ? Number(rango.al.slice(0, 4)) : year;
+  const anio = year;
   const nMeses = anio === thisYear ? new Date().getMonth() + 1 : 12;
   const idxs = idxsForPeriodo(per, nMeses);
   const desde = idxs.length ? idxs[0]! : 0;
   const hasta = idxs.length ? idxs[idxs.length - 1]! : 0;
-  const qs = `year=${anio}&desde=${desde}&hasta=${hasta}${rango ? `&del=${rango.del}&al=${rango.al}` : ''}`;
+  const qs = `year=${anio}&desde=${desde}&hasta=${hasta}`;
   const costos = useApiQuery<CostosResp>(['logistica-costos', qs], `/api/logistica-costos?${qs}`);
   const costoM3 = useApiQuery<CostoM3Resp>(['logistica-costo-m3', qs], `/api/logistica-costo-m3?${qs}`);
 
@@ -465,38 +459,18 @@ function Inner() {
       <CabeceraPeriodo
         titulo="Costos logísticos"
         anio={anio}
-        onAnioChange={(a) => {
-          setYear(a);
-          setDel('');
-          setAl('');
-        }}
+        onAnioChange={setYear}
         nMeses={nMeses}
         periodo={per}
-        onChange={(p) => {
-          setPer(p);
-          setDel('');
-          setAl('');
-        }}
+        onChange={setPer}
         indicador={`costo logístico vs objetivo ${LOG02.objetivo}%`}
         {...cab}
       />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SelectorPeriodo
-          anio={year}
-          periodo={per}
-          del={del}
-          al={al}
-          onChange={(v) => {
-            setYear(v.anio);
-            setPer(v.periodo);
-            setDel(v.del);
-            setAl(v.al);
-          }}
-        />
+      <div className="flex justify-end">
         <LastUpdated dataUpdatedAt={Math.max(costos.dataUpdatedAt, costoM3.dataUpdatedAt)} />
       </div>
-      <SeccionCostos q={costos} per={per} year={anio} desde={desde} hasta={hasta} rango={rango} />
-      <SeccionCostoM3 q={costoM3} per={per} year={anio} desde={desde} hasta={hasta} rango={rango} />
+      <SeccionCostos q={costos} per={per} year={anio} desde={desde} hasta={hasta} />
+      <SeccionCostoM3 q={costoM3} per={per} year={anio} desde={desde} hasta={hasta} />
     </div>
   );
 }

@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bar, BarChart, Cell, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
+import { CATEGORIAS_PRODUCTO_FINAL_AJUSTES } from '@/lib/odoo/ajustes-inventario-defaults';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
-import { CATEGORIAS_PRODUCTO_FINAL_AJUSTES } from '@/lib/odoo/ajustes-inventario-defaults';
 import { idxsForPeriodo, periodoActual } from './PeriodPicker';
 import CabeceraPeriodo from './CabeceraPeriodo';
 import AjustesInventarioSyncButton from './AjustesInventarioSyncButton';
@@ -249,7 +249,7 @@ function AjustesInner() {
   const [per, setPer] = useState(periodoActual);
   const [vista, setVista] = useState<VistaId | 'completo'>('almacen');
   usePeriodoGerenciaDeUrl(setYear, setPer);
-  // Filtros de producto: vacíos = se muestra todo.
+  // Filtros de producto: vacíos = se muestra todo. Almacén y Logística arrancan con las categorías de producto final; Detalle completo, sin ninguna marcada.
   const [categorias, setCategorias] = useState<string[]>(CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
   const [productoTxt, setProductoTxt] = useState('');
   const [productId, setProductId] = useState<number | null>(null);
@@ -258,7 +258,7 @@ function AjustesInner() {
     const q = new URLSearchParams(location.search);
     const v = q.get('vista');
     if (v === 'completo' || v === 'almacen' || v === 'logistica') setVista(v);
-    if (q.get('categorias') === 'todas') setCategorias([]);
+    if (v === 'completo' || q.get('categorias') === 'todas') setCategorias([]);
   }, []);
   const qs = new URLSearchParams({ year: String(year) });
   for (const c of categorias) qs.append('categoria', c);
@@ -347,7 +347,10 @@ function AjustesInner() {
           <button
             key={o.id}
             type="button"
-            onClick={() => setVista(o.id)}
+            onClick={() => {
+              setVista(o.id);
+              setCategorias(o.id === 'completo' ? [] : CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
+            }}
             aria-pressed={vista === o.id}
             className={`flex flex-col items-start rounded-lg border px-4 py-2 text-left transition-colors ${vista === o.id ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-brand-500/50'}`}
           >
@@ -357,6 +360,7 @@ function AjustesInner() {
         ))}
       </nav>
 
+      {vista === 'completo' && (
       <div className="flex flex-wrap items-center gap-6 rounded-lg border border-slate-800 bg-slate-900 p-4">
         {vista === 'completo' && (
         <div className="flex flex-wrap items-center gap-2">
@@ -408,6 +412,7 @@ function AjustesInner() {
           <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
         </div>
       </div>
+      )}
 
       {query.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
@@ -418,7 +423,15 @@ function AjustesInner() {
       {query.isLoading || !data ? (
         <div className="h-64 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
       ) : vista !== 'completo' ? (
-        <AjustesVistas data={data} vista={vista} ms={idxs} periodo={periodo} year={year} />
+        <AjustesVistas
+          data={data}
+          acciones={
+            <>
+              <AjustesInventarioSyncButton />
+              <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+            </>
+          }
+          vista={vista} ms={idxs} periodo={periodo} year={year} />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
