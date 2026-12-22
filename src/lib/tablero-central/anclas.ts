@@ -16,7 +16,7 @@ export const ANCLAS: Record<string, string> = {
   'costo-logistico': 'Costo logístico ·',
   'costo-m3': 'Índice ·',
   'stock-rotacion': 'Stock con ',
-  'despachos-a-tiempo': 'Cumplimiento por mes',
+  'demora-produccion-remito': 'Demora de producción a remito',
   'desvio-entrega': 'Cumplimiento por mes',
   'carga-m3': 'Resultado del período',
   'auditoria-5s-3s': 'Línea 3S',

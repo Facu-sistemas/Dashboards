@@ -21,6 +21,8 @@ const PF_CATEG_IDS = [...COLCHONES_CATEG_IDS, ...LIVING_CATEG_IDS, REVENTA_CATEG
 const VENTANA_DIAS = 90;
 /** Desde cuántos días de cobertura un producto cuenta como de rotación lenta. */
 export const DIAS_ROTACION_LENTA = 90;
+/** Umbrales de cobertura que se pueden elegir en la pestaña (el indicador LOG-04 del Tablero central usa siempre 90). */
+export const UMBRALES_DIAS = [30, 60, 90, 120, 150, 180] as const;
 /** Tasa financiera anual de la planilla de rentabilidad (hoja "Costo financiero": "Tasa anual 29%"). */
 export const TASA_FINANCIERA_ANUAL = 0.29;
 /** Mismo corte que Ajustes de inventario: capas con valor absurdo (corruptas) que rompen cualquier suma. */
@@ -74,7 +76,7 @@ interface GrupoProducto extends Record<string, unknown> {
 }
 
 export function getRotacionMes(mes: string): Promise<RotacionMes> {
-  return withTtlCache(`logistica:rotacion5:${mes}`, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => compute(mes));
+  return withTtlCache(`logistica:rotacion6:${mes}`, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => compute(mes));
 }
 
 async function compute(mes: string): Promise<RotacionMes> {
@@ -161,7 +163,7 @@ export interface PuntoRotacion {
   pctLento: number | null;
   costoFinancieroMensual: number;
   /** Total y lento por categoría de producto, para filtrar el evolutivo sin volver a consultar. */
-  porCategoria: Record<string, { valorTotal: number; valorLento: number }>;
+  porCategoria: Record<string, { valorTotal: number; valorLento: number; /** Valor a costo con cobertura de N días o más (o sin ventas), por cada umbral elegible. */ lento: Record<number, number> }>;
 }
 
 /** Evolutivo de los meses del año hasta el mes en curso (de a 3 por vez para no castigar a Odoo) y el detalle del mes elegido. */
@@ -181,9 +183,10 @@ export async function getRotacionAnio(year: number, mesIdx: number): Promise<{ y
     serie: resultados.map((r) => {
       const porCategoria: PuntoRotacion['porCategoria'] = {};
       for (const p of r.productos) {
-        const c = (porCategoria[p.categoria] ??= { valorTotal: 0, valorLento: 0 });
+        const c = (porCategoria[p.categoria] ??= { valorTotal: 0, valorLento: 0, lento: Object.fromEntries(UMBRALES_DIAS.map((u) => [u, 0])) });
         c.valorTotal += p.valor;
         if (p.estado !== 'normal') c.valorLento += p.valor;
+        for (const u of UMBRALES_DIAS) if (p.coberturaDias === null || p.coberturaDias >= u) c.lento[u]! += p.valor;
       }
       return { mes: r.mes, valorTotal: r.valorTotal, valorLento: r.valorLento, pctLento: r.pctLento, costoFinancieroMensual: r.costoFinancieroMensual, porCategoria };
     }),

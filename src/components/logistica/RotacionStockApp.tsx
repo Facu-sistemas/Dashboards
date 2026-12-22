@@ -35,7 +35,7 @@ interface Punto {
   valorLento: number;
   pctLento: number | null;
   costoFinancieroMensual: number;
-  porCategoria: Record<string, { valorTotal: number; valorLento: number }>;
+  porCategoria: Record<string, { valorTotal: number; valorLento: number; lento?: Record<string, number> }>;
 }
 interface Resp {
   year: number;
@@ -57,6 +57,7 @@ interface Resp {
 
 const LOG04 = INDICADORES.find((i) => i.id === 'stock-rotacion')!;
 const DIAS_LENTA = 90;
+const UMBRALES_DIAS = [30, 60, 90, 120, 150, 180];
 const FAMILIAS: [Producto['familia'], string][] = [
   ['sillones', 'Sillones'],
   ['colchones', 'Colchones'],
@@ -107,6 +108,7 @@ function Inner() {
   const [cats, setCats] = useState<string[]>([]); // vacío = todas
   const [politica, setPolitica] = useState<Politica>('todos');
   const [familias, setFamilias] = useState<Producto['familia'][]>([]); // vacío = todas
+  const [dias, setDias] = useState(DIAS_LENTA); // desde cuántos días de cobertura un producto cuenta como de rotación lenta
   const [umbral, setUmbral] = useState(DIAS_LENTA); // alarma para productos Kanban con más días de rotación que esto
   const [orden, setOrden] = useState<{ k: Orden; desc: boolean }>({ k: 'rotacion', desc: false });
   usePeriodoGerenciaDeUrl(setYear, setPer);
@@ -119,7 +121,9 @@ function Inner() {
   const ok = (c: string) => cats.length === 0 || cats.some((x) => c === x || c.startsWith(`${x} / `));
   const grupos = Array.from(new Set(categorias.map((c) => c.split(' / ')[0]!))).sort();
   const subcats = categorias.filter((c) => c.includes(' / '));
-  const base = d0?.productos.filter((p) => ok(p.categoria) && (politica === 'todos' || (politica === 'kanban') === p.kanban) && (familias.length === 0 || familias.includes(p.familia))) ?? [];
+  // El estado se recalcula con los días elegidos: sin ventas en 90 días = sin movimiento; si no, lenta desde `dias` de cobertura.
+  const estadoCon = (p: Producto): Producto['estado'] => (p.coberturaDias === null ? 'sin-movimiento' : p.coberturaDias >= dias ? 'lenta' : 'normal');
+  const base = (d0?.productos.filter((p) => ok(p.categoria) && (politica === 'todos' || (politica === 'kanban') === p.kanban) && (familias.length === 0 || familias.includes(p.familia))) ?? []).map((p) => ({ ...p, estado: estadoCon(p) }));
   const lentosL = base.filter((p) => p.estado !== 'normal');
   const valorTotal = base.reduce((a, p) => a + p.valor, 0);
   const valorLento = lentosL.reduce((a, p) => a + p.valor, 0);
@@ -178,11 +182,11 @@ function Inner() {
   const serie = (q.data?.serie ?? []).map((p) => {
     const sel = Object.entries(p.porCategoria).filter(([c]) => ok(c));
     const total = sel.reduce((a, [, v]) => a + v.valorTotal, 0);
-    const lento = sel.reduce((a, [, v]) => a + v.valorLento, 0);
+    const lento = sel.reduce((a, [, v]) => a + (v.lento?.[dias] ?? v.valorLento), 0);
     return { ...p, valorTotal: total, valorLento: lento, pctLento: total > 0 ? (lento / total) * 100 : null, costoFinancieroMensual: (lento * TASA_ANUAL) / 100 / 12 };
   });
   const colorEstado = (e: Producto['estado']) => (e === 'normal' ? 'rgb(var(--status-green))' : e === 'lenta' ? 'rgb(var(--status-yellow))' : 'rgb(var(--status-red))');
-  const textoEstado = (e: Producto['estado']) => (e === 'normal' ? 'Rota bien' : e === 'lenta' ? `${DIAS_LENTA}+ días` : 'Sin ventas');
+  const textoEstado = (e: Producto['estado']) => (e === 'normal' ? 'Rota bien' : e === 'lenta' ? `${dias}+ días` : 'Sin ventas');
 
   return (
     <div className="flex flex-col gap-6">
@@ -202,6 +206,15 @@ function Inner() {
       <p className="text-xs text-slate-400">
         Foto del stock al cierre del último mes del período elegido (al día de hoy si es el mes en curso). En trimestre y acumulado se muestra el último mes.
       </p>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs" title={`Desde cuántos días de cobertura (stock ÷ consumo diario) un producto cuenta como de rotación lenta. Cambia los KPIs, el evolutivo y la tabla. Sin ventas en 90 días siempre cuenta como lento. El indicador LOG-04 del Tablero central y la cabecera de esta pestaña usan siempre ${DIAS_LENTA} días.`}>
+        <span className="font-semibold uppercase tracking-wide text-slate-400">Días de rotación</span>
+        {UMBRALES_DIAS.map((u) => (
+          <button key={u} type="button" onClick={() => setDias(u)} className={`rounded border px-2 py-1 ${dias === u ? 'border-slate-100 bg-slate-100 text-slate-900' : 'border-slate-700 text-slate-300'}`}>
+            {u}+
+          </button>
+        ))}
+      </div>
 
       <div className="flex flex-wrap items-center gap-2 text-xs" title="Kanban = productos del tablero Kanban (colchones activos y vendibles sin la ruta MTO en Odoo), que se reponen por stock ideal. No Kanban = todo lo demás, que se fabrica o compra contra pedido. Filtra KPIs y tabla.">
         <span className="font-semibold uppercase tracking-wide text-slate-400">Política</span>
@@ -252,11 +265,11 @@ function Inner() {
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi
-              label={`Stock con ${DIAS_LENTA}+ días`}
+              label={`Stock con ${dias}+ días`}
               color={d.valorLento > 0 ? 'rgb(var(--status-red))' : undefined}
               exacto={pesosExactos(d.valorLento)}
               sub={`${d.productosLentos} productos · corte ${d.corte.split('-').reverse().join('/')}`}
-              hint={`DE DÓNDE SALE: valor a costo del stock de producto final (colchones, bases, sillones y reventa) que rota a ${DIAS_LENTA} días o más, o no se vendió en 90 días.\n• Stock y valor: suma de las capas de valoración (Odoo > Inventario > Valoración, stock.valuation.layer) hasta el corte.\n• Consumo diario: unidades vendidas (pedidos de venta confirmados, sale.order.line, por fecha del pedido) en los 90 días previos al corte, ÷ 90.\n• Cobertura = stock ÷ consumo diario.\nEs el valor de LOG-04 en el Tablero central.`}
+              hint={`DE DÓNDE SALE: valor a costo del stock de producto final (colchones, bases, sillones y reventa) que rota a ${dias} días o más, o no se vendió en 90 días.\n• Stock y valor: suma de las capas de valoración (Odoo > Inventario > Valoración, stock.valuation.layer) hasta el corte.\n• Consumo diario: unidades vendidas (pedidos de venta confirmados, sale.order.line, por fecha del pedido) en los 90 días previos al corte, ÷ 90.\n• Cobertura = stock ÷ consumo diario.\nCon 90 días es el valor de LOG-04 en el Tablero central; la cantidad de días se cambia en el selector "Días de rotación".`}
             >
               {pesosM(d.valorLento)}
             </Kpi>
@@ -264,7 +277,7 @@ function Inner() {
               label="Costo de tenerlo parado"
               exacto={`${pesosExactos(d.costoFinancieroMensual)} / mes`}
               sub={`${pesosM(d.costoFinancieroMensual * 12)} por año`}
-              hint={`DE DÓNDE SALE: valor del stock con ${DIAS_LENTA}+ días (capas de valoración de Odoo) × ${TASA_ANUAL}% anual ÷ 12 por mes.\nLa tasa anual es la de la planilla de rentabilidad de Finanzas (sin el recargo de incobrabilidad, que aplica a cuentas a cobrar). Es solo costo financiero: no incluye depósito ni obsolescencia.`}
+              hint={`DE DÓNDE SALE: valor del stock con ${dias}+ días (capas de valoración de Odoo) × ${TASA_ANUAL}% anual ÷ 12 por mes.\nLa tasa anual es la de la planilla de rentabilidad de Finanzas (sin el recargo de incobrabilidad, que aplica a cuentas a cobrar). Es solo costo financiero: no incluye depósito ni obsolescencia.`}
             >
               {pesosM(d.costoFinancieroMensual)} <span className="text-base font-normal text-slate-400">/ mes</span>
             </Kpi>
@@ -272,7 +285,7 @@ function Inner() {
               label="% del stock"
               exacto={d.pctLento === null ? '—' : `${d.pctLento.toLocaleString('es-AR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} %`}
               sub={`de ${pesosM(d.valorTotal)} de stock total`}
-              hint={`DE DÓNDE SALE: stock con ${DIAS_LENTA}+ días ÷ stock total de producto final, ambos a costo con las capas de valoración de Odoo (stock.valuation.layer) al corte. Respeta el filtro de categoría.`}
+              hint={`DE DÓNDE SALE: stock con ${dias}+ días ÷ stock total de producto final, ambos a costo con las capas de valoración de Odoo (stock.valuation.layer) al corte. Respeta el filtro de categoría.`}
             >
               {pctTxt(d.pctLento)}
             </Kpi>
@@ -347,13 +360,13 @@ function Inner() {
                     labelStyle={{ color: t.tooltipText }}
                     formatter={(v, name, item) => {
                       const p = item.payload as Punto;
-                      return name === 'Con 90+ días'
+                      return name === `Con ${dias}+ días`
                         ? [`${pesosM(Number(v) * 1e6)} (${pctTxt(p.pctLento)}) · costo financiero ${pesosM(p.costoFinancieroMensual)}/mes`, String(name)]
                         : [pesosM(Number(v) * 1e6), String(name)];
                     }}
                   />
                   <Bar dataKey="resto" name="Rota bien" stackId="s" fill={t.primary} isAnimationActive={false} />
-                  <Bar dataKey="lento" name="Con 90+ días" stackId="s" fill="rgb(var(--status-red))" isAnimationActive={false}>
+                  <Bar dataKey="lento" name={`Con ${dias}+ días`} stackId="s" fill="rgb(var(--status-red))" isAnimationActive={false}>
                     {serie.map((p) => (
                       <Cell key={p.mes} />
                     ))}
@@ -372,7 +385,7 @@ function Inner() {
               </div>
               <label className="flex items-center gap-2 text-xs text-slate-300">
                 <input type="checkbox" checked={soloLentos} onChange={(e) => setSoloLentos(e.target.checked)} />
-                Solo con {DIAS_LENTA}+ días
+                Solo con {dias}+ días
               </label>
             </div>
             <div className="max-h-[560px] overflow-auto">
@@ -389,11 +402,11 @@ function Inner() {
                     <th className={thR} title="Unidades vendidas en pedidos de venta confirmados (por fecha del pedido) en los 90 días previos al corte. De acá sale el Estado.">Vendido 90 d</th>
                     <th className={thR} title="Vendido en 90 días ÷ 90.">Consumo / día</th>
                     <th className={thR} title="Días que alcanza el stock al ritmo de consumo actual = stock ÷ consumo diario. Click para ordenar." {...thOrd('rotacion', true)}>Rotación (días){flecha('rotacion')}</th>
-                    <th className={th} title={`Rota bien: menos de ${DIAS_LENTA} días. ${DIAS_LENTA}+ días: cobertura de ${DIAS_LENTA} días o más. Sin ventas: no se vendió en 90 días.`}>Estado</th>
+                    <th className={th} title={`Rota bien: menos de ${dias} días. ${dias}+ días: cobertura de ${dias} días o más. Sin ventas: no se vendió en 90 días.`}>Estado</th>
                     <th className={thR} title="Solo Kanban: nivel máximo del Kanban (el stock ideal), ya ajustado por capacidad. Sale de Logística > Kanban.">Ideal</th>
                     <th className={thR} title="Solo Kanban: unidades que faltan para llegar al ideal = ideal − stock (0 si ya lo alcanzó)." {...thOrd('faltante', true)}>Faltante{flecha('faltante')}</th>
                     <th className={thR} title="Solo Kanban: stock − ideal. Positivo = sobre-stock, negativo = falta. Ordena por la diferencia absoluta (±)." {...thOrd('diferencia', true)}>± Ideal{flecha('diferencia')}</th>
-                    <th className={thR} title={`Valor a costo × ${TASA_ANUAL}% ÷ 12, solo para lo que tiene ${DIAS_LENTA}+ días o está sin ventas.`}>Costo fin. / mes</th>
+                    <th className={thR} title={`Valor a costo × ${TASA_ANUAL}% ÷ 12, solo para lo que tiene ${dias}+ días o está sin ventas.`}>Costo fin. / mes</th>
                   </tr>
                 </thead>
                 <tbody className="text-slate-200">

@@ -47,7 +47,7 @@ interface CategRow extends Record<string, unknown> {
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-async function familiasDeCategorias(ids: number[]): Promise<Map<number, FamiliaRotacion>> {
+export async function familiasDeCategorias(ids: number[]): Promise<Map<number, FamiliaRotacion>> {
   const out = new Map<number, FamiliaRotacion>();
   if (!ids.length) return out;
   const cats = await searchReadAll<CategRow>({ model: 'product.category', domain: [['id', 'in', ids]], fields: ['parent_path'] });

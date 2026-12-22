@@ -156,7 +156,7 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
               color={colorEstado(estado)}
               exacto={pctExacto(d.periodo.pct)}
               sub={`Objetivo ${LOG02.objetivo}%`}
-              hint={'Gastos del plan analítico Logística del período ÷ facturación total del período.\nEs el valor de LOG-02 en el Tablero central (en trimestre y acumulado, el tablero promedia los meses; acá se calcula sobre el total).'}
+              hint={'Gastos del plan analítico Logística del período ÷ facturación total del período.\nMes en curso: a lo cargado en Odoo se le suma el costo real de las cargas de la planilla REGISTRO DE CARGAS.\nEs el valor de LOG-02 en el Tablero central (en trimestre y acumulado, el tablero promedia los meses; acá se calcula sobre el total).'}
             >
               {pctTxt(d.periodo.pct)}
             </Kpi>
@@ -171,7 +171,7 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
             </Kpi>
           </div>
           {enCurso && (
-            <p className="text-xs text-status-yellow">El período incluye el mes en curso: los gastos se cargan al contabilizar las facturas de los proveedores, así que el valor puede estar incompleto.</p>
+            <p className="text-xs text-status-yellow">El período incluye el mes en curso: a lo que ya está en Odoo se le suma el costo real de las cargas de la planilla (aparece como "Planilla de cargas" en el despliegue), porque los camioneros se facturan en Odoo recién cerca del día 10 del mes siguiente. Al cerrar el mes la planilla deja de sumarse.</p>
           )}
 
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">

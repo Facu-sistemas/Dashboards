@@ -21,6 +21,6 @@ export const costoLogistico: Resolver = async ({ mes }) => {
     valor: pct,
     detalle:
       `Gastos del plan analítico Logística ${fmtPesos(gastos.total)} (${desglose}) ÷ facturación total ${fmtPesos(facturacion)}.` +
-      (enCurso ? ' Mes en curso: los gastos se cargan al contabilizar las facturas de los proveedores, el valor puede estar incompleto.' : ''),
+      (enCurso ? ' Mes en curso: a lo que ya está en Odoo se le suma el costo real de las cargas de la planilla REGISTRO DE CARGAS (los camioneros se facturan en Odoo recién cerca del día 10 del mes siguiente); al cerrar el mes deja de sumarse la planilla.' : ''),
   };
 };

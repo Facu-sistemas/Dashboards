@@ -1,6 +1,7 @@
 ---
 import { getCumplimientoData } from '@/lib/odoo/cumplimiento-despachos';
 import type { CumplimientoData } from '@/lib/odoo/cumplimiento-despachos';
+import CumplimientoApp from './CumplimientoApp';
 
 let data: CumplimientoData | null = null;
 let ssrError: string | null = null;
@@ -29,10 +30,20 @@ const totalVentana = data ? data.demora.reduce((s, b) => s + b.count, 0) : 0;
   <header class="mb-6">
     <h2 class="text-lg font-semibold text-slate-100">Cumplimiento de entrega</h2>
     <p class="mt-1 text-sm text-slate-400">
-      Un remito de salida cuenta como "a tiempo" si se despachó el mismo día de su fecha programada o antes.
+      Cuánto tarda cada producto en salir en un remito desde que se cierra su orden de producción (indicador LOG-05 del Tablero central).
       Se excluyen las devoluciones. Solo lectura.
     </p>
   </header>
+
+  <CumplimientoApp client:load />
+
+  <details class="mb-6 rounded-lg border border-slate-800 bg-slate-900/40 p-4">
+    <summary class="cursor-pointer text-sm font-medium text-slate-300">
+      Medición anterior: remito despachado contra su fecha programada
+    </summary>
+    <p class="mb-4 mt-2 text-sm text-slate-400">
+      Un remito de salida cuenta como "a tiempo" si se despachó el mismo día de su fecha programada o antes. Es la base del indicador "Desvío en el plazo de entrega" de Producción.
+    </p>
 
   {
     ssrError && (
@@ -172,6 +183,7 @@ const totalVentana = data ? data.demora.reduce((s, b) => s + b.count, 0) : 0;
       </>
     )
   }
+  </details>
 </div>
 
 <script>
