@@ -252,7 +252,7 @@ function Contenido() {
         return { c, rs, v: sum(rs, (r) => r.vp), id: sum(rs, (r) => r.id), im: sum(rs, (r) => r.im), fa, sm: sum(rs, (r) => r.smv), cr: sum(rs, (r) => r.cr), sp: sum(rs, (r) => r.sp) };
       })
       .sort((p, q2) => q2.v - p.v);
-    return { tot, inm, idl, pol, dentro, rot, absV, dec, ssr, falt, work, goal, x, xd, imRows, ccAll, top, sinI, exs, cats };
+    return { nSku: R.length, tot, inm, idl, pol, dentro, rot, absV, dec, ssr, falt, work, goal, x, xd, imRows, ccAll, top, sinI, exs, cats };
   }, [R]);
 
   if (q.isError) return <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudo cargar: {(q.error as Error).message}</p>;
@@ -291,11 +291,11 @@ function Contenido() {
   const trCls = 'cursor-pointer border-t border-slate-800 hover:bg-slate-800/40 focus-visible:outline focus-visible:outline-1 focus-visible:outline-slate-400';
 
   const kp: [string, string, string, string][] = [
-    ['Valor del inventario', `$${M(tot)}M`, 'Libro v26 al 30/11: $1.869,8M', 'Stock disponible para uso de Odoo (free_qty) × costo, de todos los insumos de Materia Prima de Odoo (activos y archivados con stock).'],
+    ['Valor del inventario', `$${M(tot)}M`, `${a.nSku} insumos de Odoo · hoy`, 'Stock disponible para uso de Odoo (free_qty) × costo, de todos los insumos de Materia Prima de Odoo (activos y archivados con stock).'],
     ['Ideal según política', `$${M(idl)}M`, 'Seguridad + medio mes de consumo', 'Suma de (seguridad + medio mes de consumo proyectado) × costo de cada insumo.'],
-    ['Capital inmovilizado', `$${M(inm)}M`, `${P(inm / tot)} del inventario · libro v26: $911,9M (49%)`, 'Sin movimiento 3+ meses, discontinuado, y el exceso sobre el punto de pedido + 1 mes de consumo.'],
-    ['Dentro de la política', P(dentro.length / (pol.length || 1)), `${dentro.length} de ${pol.length} con política · libro v26: 24%`, 'Insumos con política cuyo stock + OC en camino está entre el punto de pedido y el punto de pedido + 1 mes (o bajo el punto de pedido pero sobre la seguridad).'],
-    ['Rotación real', `${rot.toLocaleString('es-AR', { maximumFractionDigits: 1 })} veces/año`, 'Consumo 12 meses ÷ stock promedio jul–nov', 'Consumo de 12 meses ($) ÷ stock promedio de jul–nov ($). Es dato del libro, no se recalcula con Odoo.'],
+    ['Capital inmovilizado', `$${M(inm)}M`, `${P(inm / tot)} del inventario`, 'Sin movimiento 3+ meses, discontinuado, y el exceso sobre el punto de pedido + 1 mes de consumo.'],
+    ['Dentro de la política', P(dentro.length / (pol.length || 1)), `${dentro.length} de ${pol.length} con política`, 'Insumos con política cuyo stock + OC en camino está entre el punto de pedido y el punto de pedido + 1 mes (o bajo el punto de pedido pero sobre la seguridad).'],
+    ['Rotación real', `${rot.toLocaleString('es-AR', { maximumFractionDigits: 1 })} veces/año`, 'Consumo 12 meses ÷ stock promedio jul–nov', 'Consumo de 12 meses ($) ÷ stock promedio de jul–nov ($). Consumo y stock promedio salen de la política cargada (escenarios v8); no se recalculan día a día con Odoo.'],
   ];
 
   const detalle = det && (() => {
