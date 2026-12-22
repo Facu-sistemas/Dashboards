@@ -16,7 +16,7 @@ import { presupuestoComercial, presupuestoProduccion } from './presupuestoAreas'
 import { presupuestoCompras } from './presupuestoCompras';
 import { rotacionPersonal } from './rotacionPersonal';
 import { desvioEntrega } from './desvioEntrega';
-import { despachosATiempo } from './despachosATiempo';
+import { demoraProduccionRemito } from './demoraProduccionRemito';
 import { facturacionObjetivo } from './facturacionObjetivo';
 import { avanceSgc } from './avanceSgc';
 import { presupuestoRrhh } from './presupuestoRrhh';
@@ -29,6 +29,8 @@ import { costoM3 } from './costoM3';
 import { stockRotacion } from './stockRotacion';
 import { auditoria5s3s, auditoria5s4s, auditoria5sAlmacen, auditoria5sDeposito } from './auditoria5s';
 import { productividadMo } from './productividadMo';
+import { scrap } from './scrap';
+import { ncAbiertasDe } from './ncAbiertas';
 
 /**
  * Registro de resolvers por clave (la del campo `resolver` del catálogo). Los indicadores cuya clave no está acá se
@@ -58,7 +60,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   presupuestoRrhh,
   avanceSgc,
   facturacionObjetivo,
-  despachosATiempo,
+  demoraProduccionRemito,
   cargaM3,
   costoLogistico,
   costoM3,
@@ -72,6 +74,10 @@ export const RESOLVERS: Record<string, Resolver> = {
   auditoria5sDeposito,
   auditoria5sAlmacen,
   productividadMo,
+  scrap,
+  ncAbiertasProduccion: ncAbiertasDe('produccion'),
+  ncAbiertasComercial: ncAbiertasDe('comercial'),
+  ncAbiertasLogistica: ncAbiertasDe('logistica'),
+  ncAbiertasAdministracion: ncAbiertasDe('administracion'),
   // Resultado de auditoría de calidad = avance del SGC ISO 9001 (mismo cálculo que el indicador de avance SGC)
-  auditoriaCalidad: avanceSgc,
 };

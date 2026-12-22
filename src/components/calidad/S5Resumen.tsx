@@ -4,8 +4,8 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, Res
 import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
 import { fmtFecha, SGC_UMBRAL_AMARILLO as UMBRAL_AMARILLO, SGC_UMBRAL_VERDE as UMBRAL_VERDE } from './sgc-calc';
 import {
-  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, itemsDe, nombreMes, NOMBRE_S, objetivo5sDelMes, ponderado, porLinea, semaforo,
-  type ItemS5, type NumS, type Seguimiento,
+  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, itemsDe, nombreMes, NOMBRE_S, CLAVES_LINEA, objetivo5s, ponderado, porLinea, semaforo,
+  type ItemS5, type NumS, type Objetivos5s, type Seguimiento,
 } from './s5-calc';
 import { Chip, Kpi, Section, SEM_TEXT } from './sgc-ui';
 import { PctSem } from './s5-ui';
@@ -50,7 +50,7 @@ const tooltipStyle = (theme: ChartTheme) => ({ background: theme.tooltipBg, bord
 
 /** Gráfico de barras por área + "Por S" + evolución de UNA línea. */
 function GraficosLinea({
-  titulo, seg, mes, sList, areaSel, setAreaSel, apilado = false,
+  titulo, seg, mes, sList, areaSel, setAreaSel, apilado = false, objetivos,
 }: {
   titulo: string;
   seg: Seguimiento;
@@ -60,11 +60,12 @@ function GraficosLinea({
   setAreaSel: (a: string) => void;
   /** true = el gráfico de barras a todo el ancho y "Por S" + "Evolución" lado a lado debajo (ahorra espacio cuando hay pocas áreas). */
   apilado?: boolean;
+  objetivos?: Objetivos5s;
 }) {
   const theme = useChartTheme();
   const { delMes, promS } = datosLinea(seg, mes);
   const colorSem = (pct: number | null) => (semaforo(pct) === 'verde' ? theme.secondary : semaforo(pct) === 'amarillo' ? theme.warn : theme.danger);
-  const evolucion = seg.meses.map((m) => ({ mes: nombreMes(m), pct: seg.promedios[m] == null ? null : Math.round(seg.promedios[m]! * 100) / 100, obj: objetivo5sDelMes(m) }));
+  const evolucion = seg.meses.map((m) => ({ mes: nombreMes(m), pct: seg.promedios[m] == null ? null : Math.round(seg.promedios[m]! * 100) / 100, obj: objetivo5s(m, CLAVES_LINEA[titulo === 'Línea 4S' ? '4s' : '3s'], objetivos) }));
   const tt = tooltipStyle(theme);
 
   const barras = (
@@ -283,7 +284,7 @@ function TablaLinea({
   );
 }
 
-export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Seguimiento; onCargar: () => void }) {
+export default function S5Resumen({ seguimiento, onCargar, objetivos }: { seguimiento: Seguimiento; onCargar: () => void; objetivos?: Objetivos5s }) {
   const { meses, filas } = seguimiento;
   const [mesSel, setMesSel] = useState<string | null>(null);
   useMesDeUrl(setMesSel);
@@ -364,12 +365,12 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
       </p>
 
       <h3 className="-mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Línea 3S</h3>
-      <GraficosLinea titulo="Línea 3S" seg={seg3} mes={mes} sList={S_3S} areaSel={areaSel} setAreaSel={setAreaSel} />
+      <GraficosLinea titulo="Línea 3S" seg={seg3} mes={mes} sList={S_3S} areaSel={areaSel} setAreaSel={setAreaSel} objetivos={objetivos} />
       <TablaLinea titulo="Línea 3S" seg={seg3} mes={mes} previo={previo} sList={S_3S} areaSel={areaSel} setAreaSel={setAreaSel} />
 
       <h3 className="-mb-2 mt-2 text-sm font-semibold uppercase tracking-wide text-slate-400">Línea 4S</h3>
       <p className="-mb-2 text-xs text-slate-500">{AREAS_4S.join(' · ')} — se evalúan también en 4S (Estandarización) y no entran en el promedio de la Línea 3S.</p>
-      <GraficosLinea titulo="Línea 4S" seg={seg4} mes={mes} sList={S_4S} areaSel={areaSel} setAreaSel={setAreaSel} apilado />
+      <GraficosLinea titulo="Línea 4S" seg={seg4} mes={mes} sList={S_4S} areaSel={areaSel} setAreaSel={setAreaSel} apilado objetivos={objetivos} />
       <TablaLinea titulo="Línea 4S" seg={seg4} mes={mes} previo={previo} sList={S_4S} areaSel={areaSel} setAreaSel={setAreaSel} />
 
       {areaSel && (
@@ -393,6 +394,7 @@ export default function S5Resumen({ seguimiento, onCargar }: { seguimiento: Segu
                     <b className="text-slate-200">{a.tipo === 'exterior' ? `Sector ${a.area}` : a.area}</b>
                     <span className="text-slate-500">{fmtFecha(a.fecha)}{a.auditor && ` · ${a.auditor}`}</span>
                     <Chip sem={semaforo(r.pct)}>{fmtPct(r.pct)}</Chip>
+                    {r.reprobada && <Chip sem="rojo" title="Los dos criterios críticos de Selección (máquinas y equipos; objetos y basura en pisos y pasillos) puntuaron 1: puede provocar accidentes">Reprobada</Chip>}
                     {r.detalle && <span className="text-xs text-slate-500">{r.evaluados}/{r.total} ítems evaluados</span>}
                   </div>
                   {!r.detalle ? (

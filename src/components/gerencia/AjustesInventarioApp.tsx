@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bar, BarChart, Cell, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
+import { CATEGORIAS_PRODUCTO_FINAL_AJUSTES } from '@/lib/odoo/ajustes-inventario-defaults';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
-import { CATEGORIAS_PRODUCTO_FINAL_AJUSTES } from '@/lib/odoo/ajustes-inventario-defaults';
-import PeriodPicker, { idxsForPeriodo, periodoActual } from './PeriodPicker';
+import { idxsForPeriodo, periodoActual } from './PeriodPicker';
+import CabeceraPeriodo from './CabeceraPeriodo';
 import AjustesInventarioSyncButton from './AjustesInventarioSyncButton';
 import AjusteMovimientosModal from './AjusteMovimientosModal';
 import AjustesVistas, { VISTA_TITULOS, type VistaId } from './AjustesVistas';
@@ -248,15 +249,16 @@ function AjustesInner() {
   const [per, setPer] = useState(periodoActual);
   const [vista, setVista] = useState<VistaId | 'completo'>('almacen');
   usePeriodoGerenciaDeUrl(setYear, setPer);
-  // Filtros de producto: vacíos = se muestra todo.
+  // Filtros de producto: vacíos = se muestra todo. Almacén y Logística arrancan con las categorías de producto final; Detalle completo, sin ninguna marcada.
   const [categorias, setCategorias] = useState<string[]>(CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
   const [productoTxt, setProductoTxt] = useState('');
   const [productId, setProductId] = useState<number | null>(null);
   // Desde el Tablero central se abre la vista completa (donde están los desvíos); para materia prima, sin el filtro de producto final.
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    if (q.get('vista') === 'completo') setVista('completo');
-    if (q.get('categorias') === 'todas') setCategorias([]);
+    const v = q.get('vista');
+    if (v === 'completo' || v === 'almacen' || v === 'logistica') setVista(v);
+    if (v === 'completo' || q.get('categorias') === 'todas') setCategorias([]);
   }, []);
   const qs = new URLSearchParams({ year: String(year) });
   for (const c of categorias) qs.append('categoria', c);
@@ -306,14 +308,49 @@ function AjustesInner() {
     .filter((c) => c.ingresoValor !== 0 || c.egresoValor !== 0 || c.ingresoCantidad !== 0 || c.egresoCantidad !== 0)
     .sort((a, b) => Math.abs(b.netoValor) - Math.abs(a.netoValor));
 
+  // Cabecera estándar del Tablero central: cumplimiento del objetivo de cada mes (objetivo ÷ diferencia real, tope 100%) según la vista elegida.
+  const hoyMes = new Date().toISOString().slice(0, 7);
+  const cumpl = (val: number, tgt: number | null) => (tgt === null || tgt === undefined ? null : Math.abs(val) <= tgt ? 100 : (tgt / Math.abs(val)) * 100);
+  const medidaMes = (i: number): { val: number; tgt: number | null } => {
+    const fila = (v: 'almacen' | 'logistica') => (data?.vistas[v].filas ?? []).filter((f) => f.mes === i).reduce((a, f) => a + f.p + f.n, 0);
+    if (vista === 'logistica') return { val: fila('logistica'), tgt: data?.base.objetivoProductoTerminado[i] ?? null };
+    const base = data?.base.materiaPrima[i] ?? 0;
+    const neto = vista === 'almacen' ? fila('almacen') : (data?.netoValorSinFiltro[i] ?? 0);
+    return { val: base > 0 ? (neto / base) * 100 : 0, tgt: (vista === 'almacen' ? data?.base.objetivoMateriaPrima[i] : data?.base.objetivo[i]) ?? null };
+  };
+  const hastaCab = idxs.length ? idxs[idxs.length - 1]! : Math.max(0, nMeses - 1);
+  const pctPeriodo = (a: number, b: number) => {
+    const ms = Array.from({ length: Math.max(0, b - a + 1) }, (_, k) => medidaMes(a + k));
+    const tg = ms.filter((m) => m.tgt !== null);
+    if (!tg.length) return null;
+    // $ de producto terminado: se suman los meses; % de materia prima: se promedia el desvío.
+    return vista === 'logistica' ? cumpl(ms.reduce((x, m) => x + m.val, 0), tg.reduce((x, m) => x + (m.tgt ?? 0), 0)) : cumpl(ms.reduce((x, m) => x + m.val, 0) / ms.length, tg.reduce((x, m) => x + (m.tgt ?? 0), 0) / tg.length);
+  };
   return (
     <div className="flex flex-col gap-6">
+      <CabeceraPeriodo
+        titulo="Ajustes de inventario"
+        anio={year}
+        onAnioChange={(y) => {
+          setYear(y);
+          setAbierto(null);
+        }}
+        nMeses={nMeses}
+        periodo={per}
+        onChange={setPer}
+        indicador={vista === 'logistica' ? 'diferencia neta de producto terminado' : vista === 'almacen' ? 'desvío s/ materia prima' : 'desvío total'}
+        meses={Array.from({ length: 12 }, (_, i) => ({ pct: i < nMeses && data ? cumpl(medidaMes(i).val, medidaMes(i).tgt) : null, enCurso: `${year}-${String(i + 1).padStart(2, '0')}` === hoyMes }))}
+        acumulado={{ hasta: hastaCab, pct: data ? pctPeriodo(0, hastaCab) : null, detalle: [1, 2, 3, 4].map((q) => ({ label: `Q${q}`, pct: data && (q - 1) * 3 <= hastaCab ? pctPeriodo((q - 1) * 3, Math.min(q * 3 - 1, hastaCab)) : null })) }}
+      />
       <nav className="flex flex-wrap gap-2" aria-label="Vista de ajustes de inventario">
         {([...(['almacen', 'logistica'] as const).map((id) => ({ id, titulo: VISTA_TITULOS[id].titulo, resp: VISTA_TITULOS[id].resp })), { id: 'completo' as const, titulo: 'Detalle completo', resp: 'Todas las categorías, con filtros' }]).map((o) => (
           <button
             key={o.id}
             type="button"
-            onClick={() => setVista(o.id)}
+            onClick={() => {
+              setVista(o.id);
+              setCategorias(o.id === 'completo' ? [] : CATEGORIAS_PRODUCTO_FINAL_AJUSTES);
+            }}
             aria-pressed={vista === o.id}
             className={`flex flex-col items-start rounded-lg border px-4 py-2 text-left transition-colors ${vista === o.id ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-brand-500/50'}`}
           >
@@ -323,26 +360,8 @@ function AjustesInner() {
         ))}
       </nav>
 
+      {vista === 'completo' && (
       <div className="flex flex-wrap items-center gap-6 rounded-lg border border-slate-800 bg-slate-900 p-4">
-        <div className="flex items-center gap-2">
-          <label className="text-xs text-slate-400" htmlFor="aj-year">Año</label>
-          <select
-            id="aj-year"
-            value={year}
-            onChange={(e) => {
-              const y = Number(e.target.value);
-              setYear(y);
-              setAbierto(null);
-
-            }}
-            className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-sm text-slate-200"
-          >
-            {[thisYear + 1, thisYear, thisYear - 1].map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
-        </div>
-        <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} />
         {vista === 'completo' && (
         <div className="flex flex-wrap items-center gap-2">
           <CategoriasMulti
@@ -393,6 +412,7 @@ function AjustesInner() {
           <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
         </div>
       </div>
+      )}
 
       {query.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
@@ -403,7 +423,15 @@ function AjustesInner() {
       {query.isLoading || !data ? (
         <div className="h-64 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
       ) : vista !== 'completo' ? (
-        <AjustesVistas data={data} vista={vista} ms={idxs} periodo={periodo} year={year} />
+        <AjustesVistas
+          data={data}
+          acciones={
+            <>
+              <AjustesInventarioSyncButton />
+              <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+            </>
+          }
+          vista={vista} ms={idxs} periodo={periodo} year={year} />
       ) : (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

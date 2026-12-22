@@ -4,13 +4,14 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import ArbolGastos, { type ApunteLogistica } from '@/components/logistica/ArbolGastos';
 import LastUpdated from '@/components/shared/LastUpdated';
+import LogisticaSyncButton from '@/components/logistica/LogisticaSyncButton';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
-import SelectorPeriodo from '@/components/shared/SelectorPeriodo';
+import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
+import { resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicador';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
 import { estadoDe } from '@/lib/tablero-central/semaforo';
-import { completarRango } from '@/lib/rango-fechas';
 import type { RangoFechas } from '@/lib/odoo/logistica-costos';
 
 interface PuntoGastos {
@@ -156,7 +157,7 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
               color={colorEstado(estado)}
               exacto={pctExacto(d.periodo.pct)}
               sub={`Objetivo ${LOG02.objetivo}%`}
-              hint={'Gastos del plan analítico Logística del período ÷ facturación total del período.\nEs el valor de LOG-02 en el Tablero central (en trimestre y acumulado, el tablero promedia los meses; acá se calcula sobre el total).'}
+              hint={'Gastos del plan analítico Logística del período ÷ facturación total del período.\nMes en curso: a lo cargado en Odoo se le suma el costo real de las cargas de la planilla REGISTRO DE CARGAS.\nEs el valor de LOG-02 en el Tablero central (en trimestre y acumulado, el tablero promedia los meses; acá se calcula sobre el total).'}
             >
               {pctTxt(d.periodo.pct)}
             </Kpi>
@@ -171,7 +172,7 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
             </Kpi>
           </div>
           {enCurso && (
-            <p className="text-xs text-status-yellow">El período incluye el mes en curso: los gastos se cargan al contabilizar las facturas de los proveedores, así que el valor puede estar incompleto.</p>
+            <p className="text-xs text-status-yellow">El período incluye el mes en curso: a lo que ya está en Odoo se le suma el costo real de las cargas de la planilla (aparece como "Planilla de cargas" en el despliegue), porque los camioneros se facturan en Odoo recién cerca del día 10 del mes siguiente. Al cerrar el mes la planilla deja de sumarse.</p>
           )}
 
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
@@ -431,39 +432,47 @@ function Inner() {
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
   const [per, setPer] = useState(periodoActual);
-  const [del, setDel] = useState('');
-  const [al, setAl] = useState('');
   usePeriodoGerenciaDeUrl(setYear, setPer);
-  // Desde / Hasta manda sobre año, mes y trimestre.
-  const rango = del || al ? completarRango(del, al) : undefined;
-  const anio = rango ? Number(rango.al.slice(0, 4)) : year;
+  const anio = year;
   const nMeses = anio === thisYear ? new Date().getMonth() + 1 : 12;
   const idxs = idxsForPeriodo(per, nMeses);
   const desde = idxs.length ? idxs[0]! : 0;
   const hasta = idxs.length ? idxs[idxs.length - 1]! : 0;
-  const qs = `year=${anio}&desde=${desde}&hasta=${hasta}${rango ? `&del=${rango.del}&al=${rango.al}` : ''}`;
+  const qs = `year=${anio}&desde=${desde}&hasta=${hasta}`;
   const costos = useApiQuery<CostosResp>(['logistica-costos', qs], `/api/logistica-costos?${qs}`);
   const costoM3 = useApiQuery<CostoM3Resp>(['logistica-costo-m3', qs], `/api/logistica-costo-m3?${qs}`);
 
+  // Cabecera estándar del Tablero central: costo logístico (LOG-02) de cada mes del año contra su objetivo.
+  const hoyMes = new Date().toISOString().slice(0, 7);
+  const cab = resumenCabeceraIndicador(
+    LOG02,
+    LOG02.objetivo,
+    Array.from({ length: 12 }, (_, i) => {
+      const p = costos.data?.serie.find((x) => x.mes === `${anio}-${String(i + 1).padStart(2, '0')}`);
+      return { valor: p?.pct ?? null, enCurso: p?.mes === hoyMes };
+    }),
+    nMeses,
+    idxs,
+  );
+
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SelectorPeriodo
-          anio={year}
-          periodo={per}
-          del={del}
-          al={al}
-          onChange={(v) => {
-            setYear(v.anio);
-            setPer(v.periodo);
-            setDel(v.del);
-            setAl(v.al);
-          }}
-        />
+      <CabeceraPeriodo
+        titulo="Costos logísticos"
+        anio={anio}
+        onAnioChange={setYear}
+        nMeses={nMeses}
+        periodo={per}
+        onChange={setPer}
+        indicador={`costo logístico vs objetivo ${LOG02.objetivo}%`}
+        {...cab}
+      />
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <LastUpdated dataUpdatedAt={Math.max(costos.dataUpdatedAt, costoM3.dataUpdatedAt)} />
+        <LogisticaSyncButton />
       </div>
-      <SeccionCostos q={costos} per={per} year={anio} desde={desde} hasta={hasta} rango={rango} />
-      <SeccionCostoM3 q={costoM3} per={per} year={anio} desde={desde} hasta={hasta} rango={rango} />
+      <SeccionCostos q={costos} per={per} year={anio} desde={desde} hasta={hasta} />
+      <SeccionCostoM3 q={costoM3} per={per} year={anio} desde={desde} hasta={hasta} />
     </div>
   );
 }

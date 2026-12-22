@@ -7,10 +7,12 @@ import TendenciaPreciosTab from '@/components/comercial/TendenciaPreciosTab.astr
 import CostosTab from '@/components/comercial/CostosTab.astro';
 import CarteraClientesTab from '@/components/comercial/CarteraClientesTab.astro';
 import ClientesActivosTab from '@/components/comercial/ClientesActivosTab.astro';
-import PlanProduccionDetalleTab from '@/components/manufactura/PlanProduccionDetalleTab.astro';
 import SeguimientoMoTab from '@/components/manufactura/SeguimientoMoTab.astro';
-import PiezasSinOrdenTab from '@/components/manufactura/PiezasSinOrdenTab.astro';
+import MasDetallesTab from '@/components/manufactura/MasDetallesTab.astro';
+import LineasDotacionTab from '@/components/manufactura/LineasDotacionTab.astro';
 import PlanProduccionTab from '@/components/manufactura/PlanProduccionTab.astro';
+import ProductividadTab from '@/components/manufactura/ProductividadTab.astro';
+import ScrapTab from '@/components/manufactura/ScrapTab.astro';
 import MapaDepositoTab from '@/components/almacen/MapaDepositoTab.astro';
 import HistorialTab from '@/components/almacen/HistorialTab.astro';
 import CarpinteriaTab from '@/components/produccion/CarpinteriaTab.astro';
@@ -36,7 +38,6 @@ import AdministracionRrhhTab from '@/components/rrhh/AdministracionTab.astro';
 import SolicitudesRrhhTab from '@/components/rrhh/SolicitudesTab.astro';
 import { tabVisible } from '@/lib/tab-acceso';
 import CumpleanosTab from '@/components/test/CumpleanosTab.astro';
-import ProductividadTab from '@/components/gerencia/ProductividadTab.astro';
 import FlujoTab from '@/components/test/FlujoTab.astro';
 import PermisosOdooTab from '@/components/test/PermisosOdooTab.astro';
 import UsoBaseDatosTab from '@/components/test/UsoBaseDatosTab.astro';
@@ -74,9 +75,11 @@ import PresupuestoMpTab from '@/components/compras/presupuesto-mp/PresupuestoMpT
 import AvisoQuiebreTab from '@/components/compras/aviso-quiebre/AvisoQuiebreTab.astro';
 import InventarioInmovilizadoTab from '@/components/compras/inventario-inmovilizado/InventarioInmovilizadoTab.astro';
 import CumplimientoProveedoresTab from '@/components/compras/cumplimiento-proveedores/CumplimientoProveedoresTab.astro';
+import PlanComprasMpTab from '@/components/comercial/PlanComprasMpTab.astro';
 import ComprasUrgentesTab from '@/components/compras/compras-urgentes/ComprasUrgentesTab.astro';
 import FacturacionTestTab from '@/components/finanzas-test/FacturacionTestTab.astro';
 import TiemposNuevosTab from '@/components/tiempos-nuevos/TiemposNuevosTab.astro';
+import CruceTiemposTab from '@/components/test/CruceTiemposTab.astro';
 import CostosTestTab from '@/components/finanzas-test/CostosTestTab.astro';
 import CostosProductosTestTab from '@/components/finanzas-test/CostosProductosTestTab.astro';
 import NumerosFinanzasTab from '@/components/finanzas/NumerosTab.astro';
@@ -97,19 +100,24 @@ if (areaSlug === 'test' && (tabSlug === 'conversor' || tabSlug === 'barcode')) {
 const TABS_MOVIDAS: Record<string, string> = {
   'calidad-cnc': 'planta',
   'ajustes-inventario': 'planta',
-  productividad: 'test',
 };
 if ((areaSlug === 'gerencia-general' || areaSlug === 'gestion-calidad') && tabSlug && TABS_MOVIDAS[tabSlug]) {
   return Astro.redirect(`/${TABS_MOVIDAS[tabSlug]}/${tabSlug}`, 301);
 }
+// Productividad pasó de Test a Producción: los enlaces y marcadores viejos van a la pestaña nueva.
+if (tabSlug === 'productividad' && ['planta', 'gerencia-general', 'gestion-calidad'].includes(areaSlug ?? '')) {
+  return Astro.redirect('/manufactura/productividad', 301);
+}
 // Pestañas de prueba que pasaron al área Test. 302 y no 301: cuando se validen vuelven a su módulo.
-const TABS_A_TEST = ['finanzas/facturacion-productos-test', 'finanzas/costos-test', 'finanzas/costos-productos-test', 'planta/productividad'];
+const TABS_A_TEST = ['finanzas/facturacion-productos-test', 'finanzas/costos-test', 'finanzas/costos-productos-test'];
 if (TABS_A_TEST.includes(`${areaSlug}/${tabSlug}`)) {
   return Astro.redirect(`/test/${tabSlug}`, 302);
 }
 // Presupuesto y cumplimiento MP pasó al área Test (el tab principal de Compras es Inventario inmovilizado).
 // Costos financieros se llamaba Números: la URL vieja (y los links del Tablero central guardados) redirigen.
 if (areaSlug === 'finanzas' && tabSlug === 'numeros') return Astro.redirect(`/finanzas/costos-financieros${Astro.url.search}`, 301);
+// Piezas sin orden pasó a Más Detalles (una sola pestaña): la URL vieja baja directo a esa sección.
+if (areaSlug === 'manufactura' && tabSlug === 'piezas-sin-orden') return Astro.redirect('/manufactura/mas-detalles#piezas', 301);
 if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect('/test/compras-mp-test', 302);
 const area = getArea(areaSlug!);
 const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
@@ -129,11 +137,14 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'compras' && tabSlug === 'compras-urgentes' && <ComprasUrgentesTab />}
   {area.slug === 'comercial' && tabSlug === 'tendencia-precios' && <TendenciaPreciosTab />}
   {area.slug === 'comercial' && tabSlug === 'costos' && <CostosTab />}
+  {area.slug === 'comercial' && tabSlug === 'plan-compras-mp' && <PlanComprasMpTab />}
   {area.slug === 'comercial' && tabSlug === 'salud-cartera' && <CarteraClientesTab />}
-  {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <PlanProduccionDetalleTab />}
+  {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <MasDetallesTab />}
   {area.slug === 'manufactura' && tabSlug === 'seguimiento-mo' && <SeguimientoMoTab />}
-  {area.slug === 'manufactura' && tabSlug === 'piezas-sin-orden' && <PiezasSinOrdenTab />}
+  {area.slug === 'manufactura' && tabSlug === 'lineas-dotacion' && <LineasDotacionTab />}
   {area.slug === 'manufactura' && tabSlug === 'plan-produccion' && <PlanProduccionTab />}
+  {area.slug === 'manufactura' && tabSlug === 'productividad' && <ProductividadTab />}
+  {area.slug === 'manufactura' && tabSlug === 'scrap' && <ScrapTab />}
   {area.slug === 'almacen' && tabSlug === 'mapa-deposito' && <MapaDepositoTab />}
   {area.slug === 'almacen' && tabSlug === 'historial' && <HistorialTab />}
   {area.slug === 'planta' && tabSlug === 'calculadora-carpinteria' && <CarpinteriaTab />}
@@ -157,7 +168,6 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'test' && tabSlug === 'colchon' && <ColchonTab />}
   {area.slug === 'test' && tabSlug === 'utiles' && <UtilesTab />}
   {area.slug === 'test' && tabSlug === 'cumpleanos' && <CumpleanosTab />}
-  {area.slug === 'test' && tabSlug === 'productividad' && <ProductividadTab />}
   {area.slug === 'test' && tabSlug === 'flujo' && <FlujoTab />}
   {area.slug === 'test' && tabSlug === 'permisos-odoo' && <PermisosOdooTab />}
   {area.slug === 'test' && tabSlug === 'uso-base-datos' && <UsoBaseDatosTab />}
@@ -200,6 +210,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'test' && tabSlug === 'facturacion-productos-test' && <FacturacionTestTab />}
   {area.slug === 'test' && tabSlug === 'costos-test' && <CostosTestTab />}
   {area.slug === 'test' && tabSlug === 'tiempos-nuevos' && <TiemposNuevosTab />}
+  {area.slug === 'test' && tabSlug === 'cruce-tiempos' && <CruceTiemposTab />}
   {area.slug === 'test' && tabSlug === 'costos-productos-test' && <CostosProductosTestTab />}
   {!['compras', 'comercial', 'manufactura', 'almacen', 'planta', 'produccion', 'gestion-calidad', 'test', 'gerencia-general', 'rrhh', 'finanzas', 'logistica', 'fichaje', 'tablero-central'].includes(
     area.slug

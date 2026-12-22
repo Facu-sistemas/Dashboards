@@ -1,7 +1,7 @@
 import { readGroup, searchReadAll } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { getArgentinaTodayIso } from './oee';
-import { EMPRESAS_GRUPO, TRAMOS, partnersExcluidosMedicion, type ClaveTramo } from './finanzas-credito';
+import { EMPRESAS_GRUPO, TRAMOS, partnersExcluidosMedicion, tipoDeCompania, type ClaveTramo } from './finanzas-credito';
 
 /**
  * Histórico de Finanzas > Riesgo de crédito reconstruido hacia atrás desde Odoo, una vez por semana desde el 1° de enero.
@@ -13,12 +13,18 @@ import { EMPRESAS_GRUPO, TRAMOS, partnersExcluidosMedicion, type ClaveTramo } fr
  *  - Pedidos sin entregar: no se reconstruyen (Odoo no guarda cuándo se entregó cada pedido), solo salen de las fotos.
  */
 
-export interface PuntoHistorico {
-  fecha: string; // YYYY-MM-DD
+/** Cartera de una empresa en un corte. */
+export interface CarteraCorte {
   carteraAbierta: number;
   vencida: number;
   pctVencida: number | null;
   tramos: Record<ClaveTramo, number>;
+}
+
+export interface PuntoHistorico extends CarteraCorte {
+  fecha: string; // YYYY-MM-DD
+  /** La misma cartera abierta por empresa (factura = Frontera Living, presupuesto = compañía Presupuesto). */
+  porEmpresa: { factura: CarteraCorte; presupuesto: CarteraCorte };
   porCobrar: number;
   cheques: number;
 }
@@ -43,7 +49,7 @@ async function calcular(): Promise<PuntoHistorico[]> {
   // Las facturas con plazo largo (hasta 180 días) emitidas antes de enero pueden seguir abiertas en enero.
   const desdeFacturas = sumarDias(desde, -240);
 
-  type Factura = { id: number; invoice_date: string | false; invoice_date_due: string | false; amount_residual_signed: number };
+  type Factura = { id: number; company_id: [number, string] | false; invoice_date: string | false; invoice_date_due: string | false; amount_residual_signed: number };
   type Conciliacion = { debit_move_id: [number, string]; amount: number; max_date: string };
   type Linea = { id: number; move_id: [number, string] };
   type Cheque = { amount: number; date_abstract_payment: string | false; payment_date: string; state: string; reject_date: string | false };
@@ -59,7 +65,7 @@ async function calcular(): Promise<PuntoHistorico[]> {
         ['invoice_date', '>=', desdeFacturas],
         ['payment_state', 'in', ['not_paid', 'partial']],
       ],
-      fields: ['invoice_date', 'invoice_date_due', 'amount_residual_signed'],
+      fields: ['company_id', 'invoice_date', 'invoice_date_due', 'amount_residual_signed'],
     }),
     searchReadAll<Conciliacion>({
       model: 'account.partial.reconcile',
@@ -119,20 +125,27 @@ async function calcular(): Promise<PuntoHistorico[]> {
     return s;
   };
 
+  const vacio = (): CarteraCorte => ({ carteraAbierta: 0, vencida: 0, pctVencida: null, tramos: { d30: 0, d60: 0, d90: 0, d90mas: 0 } });
+  const cerrar = (c: CarteraCorte): CarteraCorte => ({ ...c, pctVencida: c.carteraAbierta > 0 ? (c.vencida / c.carteraAbierta) * 100 : null });
+
   return cortes.map((corte) => {
-    const tramos: Record<ClaveTramo, number> = { d30: 0, d60: 0, d90: 0, d90mas: 0 };
-    let abierta = 0;
-    let vencida = 0;
+    const total = vacio();
+    const parte = { factura: vacio(), presupuesto: vacio() };
     for (const f of facturas) {
       if (!f.invoice_date || f.invoice_date > corte) continue;
       let saldo = f.amount_residual_signed;
       for (const p of pagosPosteriores.get(f.id) ?? []) if (p.fecha > corte) saldo += p.monto;
       if (saldo < 0.5) continue;
-      abierta += saldo;
+      const emp = parte[tipoDeCompania(f.company_id ? f.company_id[0] : 1) === 'Presupuesto' ? 'presupuesto' : 'factura'];
+      total.carteraAbierta += saldo;
+      emp.carteraAbierta += saldo;
       if (f.invoice_date_due && f.invoice_date_due < corte) {
-        vencida += saldo;
         const atraso = dias(f.invoice_date_due, corte);
-        tramos[TRAMOS.find((t) => atraso >= t.desde && atraso <= t.hasta)!.clave] += saldo;
+        const clave = TRAMOS.find((t) => atraso >= t.desde && atraso <= t.hasta)!.clave;
+        total.vencida += saldo;
+        total.tramos[clave] += saldo;
+        emp.vencida += saldo;
+        emp.tramos[clave] += saldo;
       }
     }
     const cheq = cheques
@@ -140,10 +153,10 @@ async function calcular(): Promise<PuntoHistorico[]> {
       // Hoy, un cheque rechazado sin fecha de rechazo cargada tampoco cuenta (igual que en el resumen).
       .filter((c) => !(c.state === 'rejected' && !c.reject_date))
       .reduce((s, c) => s + c.amount, 0);
-    return { fecha: corte, carteraAbierta: abierta, vencida, pctVencida: abierta > 0 ? (vencida / abierta) * 100 : null, tramos, porCobrar: saldoAl(corte), cheques: cheq };
+    return { fecha: corte, ...cerrar(total), porEmpresa: { factura: cerrar(parte.factura), presupuesto: cerrar(parte.presupuesto) }, porCobrar: saldoAl(corte), cheques: cheq };
   });
 }
 
 export function getHistoricoCredito(): Promise<PuntoHistorico[]> {
-  return withTtlCache('finanzas-credito:historico', 30 * 60 * 1000, calcular);
+  return withTtlCache('finanzas-credito:historico:v2', 30 * 60 * 1000, calcular);
 }

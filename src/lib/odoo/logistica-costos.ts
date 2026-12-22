@@ -1,5 +1,5 @@
 import { readGroup, searchReadAll } from './client';
-import { withTtlCache } from '@/lib/cache';
+import { conCachePersistente } from '@/lib/cache-persistente';
 import { monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
 import { numeroAR } from './rentabilidad/planilla-google';
@@ -53,8 +53,37 @@ export interface GastosLogisticaMes {
   porEmpresa: Record<string, Record<string, number>>;
 }
 
+/**
+ * Mes en curso: las facturas de los camioneros se cargan en Odoo recién cerca del día 10 del mes siguiente, así que ese mes se completa con
+ * el costo real de las cargas de la planilla REGISTRO DE CARGAS (km × tarifa por km de cada camión). Cuando el mes cierra, Odoo ya tiene
+ * esas facturas y la planilla deja de sumarse (si no, se contaría dos veces).
+ */
+const sumaPlanilla = (mes: string) => mes === mesActual();
+
+async function apuntesDePlanilla(mes: string, filtro?: (c: CargaCosto) => boolean): Promise<ApunteLogistica[]> {
+  if (!sumaPlanilla(mes)) return [];
+  const d = await getCostoM3Mes(mes);
+  const cargas = d.porCarga.filter((c) => (filtro ? filtro(c) : true));
+  const total = cargas.reduce((a, c) => a + c.costoReal, 0);
+  if (!(total > 0)) return [];
+  const km = cargas.reduce((a, c) => a + c.km, 0);
+  return [
+    {
+      id: -1,
+      fecha: getArgentinaTodayIso(),
+      empresa: 'Planilla de cargas (mes en curso)',
+      categoria: 'TRANSPORTE DE TERCEROS',
+      cuenta: 'Costo real de las cargas',
+      contacto: 'Camioneros de la planilla',
+      descripcion: `REGISTRO DE CARGAS: ${cargas.length} camiones, ${n0(km)} km × tarifa por km de cada proveedor. Se suma solo en el mes en curso`,
+      importe: total,
+    },
+  ];
+}
+const n0 = (v: number) => v.toLocaleString('es-AR', { maximumFractionDigits: 0 });
+
 export function getGastosLogisticaMes(mes: string): Promise<GastosLogisticaMes> {
-  return withTtlCache(`logistica:gastos:${mes}`, ttl(mes), async () => {
+  return conCachePersistente('gastos2', mes, ttl(mes), async () => {
     const { start, endExclusive } = monthBounds(mes);
     const grupos = await readGroup({
       model: 'account.analytic.line',
@@ -74,13 +103,23 @@ export function getGastosLogisticaMes(mes: string): Promise<GastosLogisticaMes> 
       out.porEmpresa[empresa] ??= {};
       sumar(out.porEmpresa[empresa]!, cuenta, importe);
     }
+    for (const a of await apuntesDePlanilla(mes)) {
+      out.total += a.importe;
+      sumar(out.porCuenta, a.categoria, a.importe);
+      out.porEmpresa[a.empresa] ??= {};
+      sumar(out.porEmpresa[a.empresa]!, a.categoria, a.importe);
+    }
     return out;
   });
 }
 
 /** Los apuntes del plan Logística del mes, uno por uno, para el despliegue de la pestaña. */
-export function getApuntesLogisticaMes(mes: string): Promise<ApunteLogistica[]> {
-  return withTtlCache(`logistica:apuntes2:${mes}`, ttl(mes), async () => {
+export async function getApuntesLogisticaMes(mes: string): Promise<ApunteLogistica[]> {
+  return [...(await apuntesOdoo(mes)), ...(await apuntesDePlanilla(mes))];
+}
+
+function apuntesOdoo(mes: string): Promise<ApunteLogistica[]> {
+  return conCachePersistente('apuntes2', mes, ttl(mes), async () => {
     const { start, endExclusive } = monthBounds(mes);
     const filas = await searchReadAll<Record<string, unknown> & { id: number }>({
       model: 'account.analytic.line',
@@ -134,7 +173,7 @@ interface LineaVenta extends Record<string, unknown> {
 }
 
 export function getDespachoValorizadoMes(mes: string): Promise<DespachoValorizadoMes> {
-  return withTtlCache(`logistica:despacho-valorizado:${mes}`, ttl(mes), async () => {
+  return conCachePersistente('despacho1', mes, ttl(mes), async () => {
     const { start, endExclusive } = monthBounds(mes);
     return { mes, ...(await despachoValorizado(start, endExclusive)) };
   });
@@ -244,7 +283,7 @@ interface MoveCosto extends Record<string, unknown> {
 }
 
 export function getCostoM3Mes(mes: string): Promise<CostoM3Mes> {
-  return withTtlCache(`logistica:costo-m3b:${mes}`, ttl(mes), () => computeCostoM3(mes));
+  return conCachePersistente('costo-m3b', mes, ttl(mes), () => computeCostoM3(mes));
 }
 
 async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
@@ -400,12 +439,15 @@ const diaSiguiente = (iso: string) => new Date(Date.parse(`${iso}T00:00:00Z`) + 
 async function periodoPorRango(rango: RangoFechas): Promise<CostosLogisticosPeriodo['periodo']> {
   const meses = mesesDelRango(rango);
   const hastaExcl = diaSiguiente(rango.al);
-  const [porMes, facturacion, despacho] = await Promise.all([
-    enLotes(meses, getApuntesLogisticaMes),
+  const [facturacion, despacho] = await Promise.all([
     getFacturacionTotalPesosRango(rango.del, hastaExcl),
     despachoValorizado(rango.del, hastaExcl),
   ]);
-  const apuntes = porMes.flat().filter((a) => a.fecha >= rango.del && a.fecha <= rango.al);
+  const enRango = (f: string) => f >= rango.del && f <= rango.al;
+  // El renglón de la planilla (mes en curso) se rearma con las cargas del rango, no con todo el mes.
+  const odoo = (await enLotes(meses, apuntesOdoo)).flat().filter((a) => enRango(a.fecha));
+  const planilla = (await Promise.all(meses.map((m) => apuntesDePlanilla(m, (c) => enRango(c.fecha))))).flat();
+  const apuntes = [...odoo, ...planilla];
   const porCuenta: Record<string, number> = {};
   const porEmpresa: Record<string, Record<string, number>> = {};
   let gastos = 0;

@@ -1,0 +1,321 @@
+// Motor de la planilla Presupuesto_MP_Escenarios_v8 (hojas Datos y ABC), como función pura: mismas reglas, mismas columnas.
+//   consumo[mes]  = coeficiente × driver[mes]  (o, con método «Agotar stock», lo que alcanza con stock + OC en camino)
+//   clase ABC     = por consumo valorizado del horizonte (A hasta 80 %, B hasta 95 %)
+//   seguridad     = semanas según abastecimiento (origen) y clase; punto de pedido = (lead time + seguridad) × consumo semanal
+//   compra[mes]   = lo que llega en el mes para que la posición no quede bajo la seguridad del mes siguiente (múltiplo y mínimo por compra)
+//   OC a emitir   = la compra corrida un lead time hacia atrás (lo que llega en el mes m + lead se pide en m; lo que no llega a tiempo, hoy)
+// No toca Odoo: recibe los datos ya leídos (ver plan-compras-mp.ts) y la política cargada por Compras (src/data/plan-compras-politica.json).
+
+export type Abastecimiento = 'Local' | 'Brasil' | 'China' | 'China c/ respaldo local';
+export type ClaseAbc = 'A' | 'B' | 'C' | 'Sin consumo';
+
+/** Una fila de la hoja Datos (columnas que carga Compras a mano) + múltiplo, mínimo y % por respaldo de la hoja ABC. */
+export interface PoliticaInsumo {
+  n: string; // SKU = nombre en pantalla
+  c?: string; // categoría
+  un?: string;
+  o?: string; // origen: Local | China | Brasil
+  r?: string; // respaldo (solo China): Local | Brasil
+  h?: string; // «Se compra»: Sí | No
+  lt?: number; // lead time propio (días)
+  m?: string; // método: Coeficiente, Promedio, Agotar stock, Continuidad, Discontinuado, Consignado, Nuevo…
+  d?: string; // driver: Prod Colchones, Prod Sillones, Prod Total, Mes, Sommier, Pocket x18, EPS, Tela Living, Sin proyección
+  cm?: number; // coeficiente manual
+  ca?: number; // costo manual
+  ant?: string; // código anterior (suma su historial)
+  mu?: number; // múltiplo de compra
+  mi?: number; // mínimo por compra
+  pr?: number; // % por respaldo
+  p?: string; // proveedor (para el plazo de pago y si la compra es en +, − o importación)
+}
+
+/** Fila de la hoja Proveedores: tipo de compra, plazo de pago y % que se paga al emitir (los dos últimos vacíos = el del origen). */
+export interface ProveedorPago {
+  t?: string;
+  dias?: number | null;
+  pe?: number | null;
+}
+
+/** Cómo se paga lo que ya está en camino de un insumo (Datos AC, AD, AE): parte ya pagada, días de pago promedio y parte con IVA. */
+export interface PagoOcEnCamino {
+  pagada: number;
+  dias: number;
+  iva: number;
+}
+
+export interface EntradaInsumo {
+  pol: PoliticaInsumo;
+  costo: number;
+  stock: number;
+  /** OC por llegar en los 4 primeros meses del horizonte (Datos L, M, N, O). */
+  ocLlegan: [number, number, number, number];
+  /** Consumo de los últimos meses cerrados (Datos AL), en unidades. */
+  consumoHistorico: number;
+  proveedor?: ProveedorPago;
+  ocPago?: PagoOcEnCamino;
+}
+
+export interface ParametrosMotor {
+  /** Valor de cada driver por mes (14 columnas: mes en curso … ene del año siguiente al horizonte). */
+  drivers: Record<string, number[]>;
+  /** Producción real de los meses cerrados de la historia: divisor del coeficiente de los drivers de producción. */
+  produccionHistorica: { colchones: number; sillones: number };
+  mesesHistoria: number;
+  /** Días que quedan del mes en curso (Datos D3). */
+  diasQuedan: number;
+  semanasPorMes: number;
+  leadTimeDias: Record<Abastecimiento, number>;
+  seguridadSemanas: Record<Abastecimiento, Record<'A' | 'B' | 'C', number>>;
+  claseAHasta: number;
+  claseBHasta: number;
+  pago: { iva: number; ocPagadasAntes: boolean; defecto: Record<string, { dias: number; pctEmitir: number }> };
+}
+
+export interface SalidaInsumo {
+  abastecimiento: Abastecimiento;
+  leadDias: number;
+  clase: ClaseAbc;
+  seguridadSem: number;
+  coeficiente: number;
+  /** 17 meses (14 de plan + 3 repetidos): consumo proyectado. */
+  consumo: number[];
+  /** 16 meses: lo que tiene que llegar. */
+  compra: number[];
+  /** Parte de la compra que se cubre con el respaldo. */
+  respaldo: number[];
+  /** 16 meses: stock al cierre. */
+  stockCierre: number[];
+  /** 13 meses: OC a emitir en cada mes (origen principal + respaldo). */
+  ocEmitir: number[];
+  consumoHorizontePesos: number;
+  /** «+», «−» o «Importación». */
+  compraTipo: string;
+  diasPago: number;
+  pctEmitir: number;
+  /** 14 meses: pago ($) de cada mes (con IVA en las compras +, lo ya pagado de las OC en camino descontado). */
+  pago: number[];
+  consumoSemanal: number;
+  seguridadU: number;
+  puntoPedidoU: number;
+  stockMaximoU: number;
+  estado: string;
+  /** Meses (de 13) que el stock más lo ya pedido cubre sin compras nuevas. */
+  mesesCubiertos: number;
+  /** Alerta de quiebre proyectado ('' si no hay). El mes de quiebre es el índice `mesesCubiertos` del horizonte. */
+  alertaQuiebre: string;
+}
+
+const N_COMPRA = 16;
+const N_CONSUMO = 14;
+const N_OC_EMITIR = 13;
+const N_OC_LLEGAN = 4;
+const N_PAGO = 14;
+
+/** ROUND de Excel: half away from zero. */
+const redondear = (x: number) => Math.sign(x) * Math.round(Math.abs(x));
+const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : 0);
+
+export function abastecimientoDe(p: PoliticaInsumo): Abastecimiento {
+  const o = (p.o ?? 'Local') as string;
+  if (o === 'China') return p.r === 'Local' ? 'China c/ respaldo local' : 'China';
+  return o === 'Brasil' ? 'Brasil' : 'Local';
+}
+
+/** Coeficiente de cada insumo: consumo histórico ÷ divisor de su driver (o el manual). */
+function coeficientes(entradas: EntradaInsumo[], prm: ParametrosMotor): number[] {
+  // Los drivers sommier / pocket / EPS / tela living se reparten entre los insumos de su grupo: el divisor es lo que consumieron todos juntos.
+  const sumaGrupo = new Map<string, number>();
+  for (const e of entradas) {
+    const d = e.pol.d;
+    if (!d || !['Sommier', 'Pocket x18', 'EPS', 'Tela Living'].includes(d)) continue;
+    if (e.pol.c !== (d === 'Tela Living' ? 'Tela Living' : 'Bases')) continue;
+    sumaGrupo.set(d, (sumaGrupo.get(d) ?? 0) + e.consumoHistorico);
+  }
+  return entradas.map((e) => {
+    const d = e.pol.d ?? '';
+    const divisor =
+      d === 'Prod Colchones' ? prm.produccionHistorica.colchones
+      : d === 'Prod Sillones' ? prm.produccionHistorica.sillones
+      : d === 'Prod Total' ? prm.produccionHistorica.colchones + prm.produccionHistorica.sillones
+      : d === 'Mes' ? prm.mesesHistoria
+      : sumaGrupo.get(d) ?? 0;
+    const calculado = divisor > 0 ? e.consumoHistorico / divisor : 0;
+    if (e.pol.m === 'Continuidad') return 0;
+    return num(e.pol.cm) > 0 ? e.pol.cm! : calculado;
+  });
+}
+
+export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): SalidaInsumo[] {
+  const coefs = coeficientes(entradas, prm);
+
+  // 1) Consumo por mes (con «Agotar stock»: nunca más de lo que hay y viene en camino).
+  const consumos = entradas.map((e, i) => {
+    const driver = prm.drivers[e.pol.d ?? ''];
+    const base = (m: number) => coefs[i]! * (driver?.[m] ?? 0);
+    const c: number[] = [];
+    if (e.pol.m === 'Agotar stock') {
+      const oc = e.ocLlegan;
+      let acum = 0;
+      for (let m = 0; m < N_CONSUMO; m++) {
+        const disponible = e.stock + oc.slice(0, Math.min(m + 1, N_OC_LLEGAN)).reduce((s, v) => s + v, 0) - acum;
+        const v = Math.max(0, Math.min(base(m), disponible));
+        c.push(v);
+        acum += v;
+      }
+    } else {
+      for (let m = 0; m < N_CONSUMO; m++) c.push(base(m));
+    }
+    // Feb–Abr del año siguiente repiten enero.
+    c.push(c[N_CONSUMO - 1]!, c[N_CONSUMO - 1]!, c[N_CONSUMO - 1]!);
+    return c;
+  });
+
+  // 2) Clase ABC por consumo valorizado del horizonte (13 meses).
+  const horizontePesos = entradas.map((e, i) => consumos[i]!.slice(0, N_OC_EMITIR).reduce((s, v) => s + v, 0) * e.costo);
+  const total = horizontePesos.reduce((s, v) => s + v, 0);
+  const clases: ClaseAbc[] = horizontePesos.map((v) => {
+    if (v <= 0) return 'Sin consumo';
+    const acum = horizontePesos.reduce((s, w) => (w >= v ? s + w : s), 0) / total;
+    return acum <= prm.claseAHasta ? 'A' : acum <= prm.claseBHasta ? 'B' : 'C';
+  });
+
+  return entradas.map((e, i): SalidaInsumo => {
+    const pol = e.pol;
+    const abast = abastecimientoDe(pol);
+    const leadDias = num(pol.lt) > 0 ? pol.lt! : prm.leadTimeDias[abast];
+    const clase = clases[i]!;
+    const seguridadSem = pol.h === 'No' || clase === 'Sin consumo' ? 0 : prm.seguridadSemanas[abast][clase];
+    const cons = consumos[i]!;
+    const D4 = prm.semanasPorMes;
+    const dias = prm.diasQuedan;
+    const mesesOrigen = 1 + Math.ceil(Math.max(0, leadDias - dias) / (365 / 12));
+    const respaldo = pol.o === 'China' ? pol.r : undefined;
+    const leadResp = respaldo ? prm.leadTimeDias[respaldo as Abastecimiento] : undefined;
+    const mesesResp = leadResp == null ? mesesOrigen : Math.min(mesesOrigen, 1 + Math.ceil(Math.max(0, leadResp - dias) / (365 / 12)));
+    const compra: number[] = [];
+    const resp: number[] = [];
+    const cierre: number[] = [];
+    const mu = num(pol.mu);
+    const mi = num(pol.mi);
+    const pr = num(pol.pr);
+    let prev = e.stock;
+    for (let k = 0; k < N_COMPRA; k++) {
+      const oc = k < N_OC_LLEGAN ? e.ocLlegan[k]! : 0;
+      const necesidadSeg = (seguridadSem * cons[k + 1]!) / D4;
+      let c = 0;
+      if (seguridadSem !== 0 && k + 1 >= mesesResp && prev + oc - cons[k]! < necesidadSeg) {
+        const falta = Math.max(0, cons[k]! + necesidadSeg - (prev + oc));
+        c = Math.max(k + 1 >= mesesOrigen ? mi : 0, mu > 0 ? Math.ceil(falta / mu) * mu : falta);
+      }
+      compra.push(c);
+      let r = 0;
+      if (respaldo) {
+        r = k + 1 >= mesesOrigen ? (mu > 0 ? Math.min(c, redondear((c * pr) / mu) * mu) : c * pr) : c;
+      }
+      resp.push(r);
+      prev = prev + oc - cons[k]! + c;
+      cierre.push(prev);
+    }
+
+    // 3) OC a emitir: la compra de cada mes corrida un lead time hacia atrás (lo que no llega a tiempo se pide hoy).
+    const leadMeses = redondear(leadDias / 30);
+    const leadMesesResp = leadResp == null ? 0 : redondear(leadResp / 30);
+    const ocEmitir: number[] = [];
+    for (let j = 0; j < N_OC_EMITIR; j++) {
+      let s = 0;
+      for (let k = 0; k < N_COMPRA; k++) {
+        const origenQ = compra[k]! - resp[k]!;
+        if (j === 0 ? k - leadMeses <= 0 : k - leadMeses === j) s += origenQ;
+        if (j === 0 ? k - leadMesesResp <= 0 : k - leadMesesResp === j) s += resp[k]!;
+      }
+      ocEmitir.push(s);
+    }
+
+    // 4) Política y estado del stock (columnas L–U de la hoja ABC).
+    const consumoSemanal = cons[1]! / D4;
+    const seguridadU = seguridadSem * consumoSemanal;
+    const puntoPedidoU = seguridadSem === 0 ? 0 : (leadDias / 7 + seguridadSem) * consumoSemanal;
+    const stockMaximoU = puntoPedidoU + cons[1]!;
+    const ocTotal = e.ocLlegan.reduce((s, v) => s + v, 0);
+    const posicion = e.stock + ocTotal;
+    const metodo = pol.m ?? '';
+    let estado: string;
+    if (metodo === 'Nuevo') estado = 'Nuevo · sin historia';
+    else if (metodo === 'Discontinuado' || metodo === 'Consignado' || clase === 'Sin consumo') estado = e.stock > 0 ? 'Sin consumo' : 'Sin consumo ni stock';
+    else if (pol.h === 'No') estado = 'Agotándose';
+    else if (e.stock < seguridadU) estado = posicion >= seguridadU ? 'Bajo seguridad · cubierto con OC' : 'Bajo seguridad · hay que pedir';
+    else if (posicion < puntoPedidoU) estado = 'Bajo punto de pedido';
+    else if (posicion > stockMaximoU && e.stock > seguridadU) estado = 'Exceso';
+    else estado = 'En rango';
+
+    // Quiebre proyectado (hoja ABC, GZ y HA): meses que cubre el stock con lo ya pedido, sin compras nuevas.
+    let mesesCubiertos = 0;
+    let acum = e.stock;
+    for (let m = 0; m < 13; m++) {
+      if (m < N_OC_LLEGAN) acum += e.ocLlegan[m]!;
+      acum -= cons[m]!;
+      if (acum >= 0) mesesCubiertos++;
+    }
+    const mesesLead = redondear(leadDias / 30);
+    const mesesLeadResp = respaldo && leadResp !== undefined ? redondear(leadResp / 30) : undefined;
+    let alertaQuiebre = '';
+    if (!(pol.h === 'No' || estado.startsWith('Sin') || estado.startsWith('Nuevo') || mesesCubiertos >= 13)) {
+      if (mesesCubiertos < (mesesLeadResp !== undefined ? Math.min(mesesLead, mesesLeadResp) : mesesLead)) alertaQuiebre = 'No llega a tiempo ni con compra urgente';
+      else if (mesesCubiertos < mesesLead) alertaQuiebre = 'Requiere compra urgente al respaldo';
+    }
+
+    // 5) Pago ($): lo que se paga al emitir la OC, lo que se paga después de la llegada (plazo del proveedor), lo que ya viene en camino y el respaldo.
+    const prov = e.proveedor;
+    const def = prm.pago.defecto[abast]!;
+    const diasPago = typeof prov?.dias === 'number' ? prov.dias : def.dias;
+    const pctEmitir = typeof prov?.pe === 'number' ? prov.pe : def.pctEmitir;
+    const tipoProv = (prov?.t ?? '+').replace('-', '−');
+    const compraTipo = pol.o === 'China' || pol.o === 'Brasil' ? 'Importación' : tipoProv === 'Importación' ? 'Importación' : tipoProv === '−' ? '−' : '+';
+    const iva = prm.pago.iva;
+    const mesesPago = redondear(diasPago / 30);
+    const mesesPagoResp = respaldo ? redondear(prm.pago.defecto[respaldo]!.dias / 30) : 0;
+    const oc = e.ocPago ?? { pagada: 0, dias: 0, iva: 0 };
+    const faltaPagar = prm.pago.ocPagadasAntes ? 1 - oc.pagada : 1;
+    const mesesPagoOc = redondear(oc.dias / 30);
+    const factorIvaOc = 1 + iva * oc.iva;
+    const cae = (x: number, j: number) => (j === 0 ? x <= 0 : x === j); // la primera columna junta todo lo que no llega a tiempo
+    const pago: number[] = [];
+    for (let j = 0; j < N_PAGO - 1; j++) {
+      let t12 = 0;
+      for (let k = 0; k < N_COMPRA; k++) {
+        const base = e.costo * (compra[k]! - resp[k]!);
+        if (cae(k + mesesPago, j)) t12 += (1 - pctEmitir) * base;
+        if (cae(k - leadMeses, j)) t12 += pctEmitir * base;
+      }
+      let t3 = 0;
+      for (let i = 0; i < N_OC_LLEGAN; i++) if (i + mesesPagoOc === j) t3 += e.ocLlegan[i]!;
+      let t4 = 0;
+      for (let k = 0; k < N_COMPRA; k++) if (k + mesesPagoResp === j) t4 += resp[k]!;
+      const factorIva = compraTipo === '+' ? 1 + iva : 1;
+      pago.push(factorIva * t12 + faltaPagar * factorIvaOc * e.costo * t3 + (respaldo === 'Local' ? 1 + iva : 1) * e.costo * t4);
+    }
+    // Última columna, «Posterior»: lo que se paga después de los 13 meses (total de las compras del horizonte, las OC en camino y el respaldo, menos lo ya contado).
+    {
+      const factorIva = compraTipo === '+' ? 1 + iva : 1;
+      const compraHorizontePesos = compra.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0) * e.costo;
+      const respHorizonte = resp.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0);
+      const ocTotal = e.ocLlegan.reduce((a, v) => a + v, 0);
+      let tardias = 0;
+      for (let k = N_OC_EMITIR; k < N_COMPRA; k++) {
+        const base = e.costo * (compra[k]! - resp[k]!);
+        if (k - leadMeses <= N_OC_EMITIR - 1) tardias += pctEmitir * base;
+        if (k + mesesPago <= N_OC_EMITIR - 1) tardias += (1 - pctEmitir) * base;
+      }
+      pago.push(
+        factorIva * (compraHorizontePesos - e.costo * respHorizonte) + faltaPagar * factorIvaOc * e.costo * ocTotal + (respaldo === 'Local' ? 1 + iva : 1) * e.costo * respHorizonte
+          - pago.reduce((a, v) => a + v, 0) + factorIva * tardias,
+      );
+    }
+
+    return {
+      compraTipo, diasPago, pctEmitir, pago,
+      abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir,
+      consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,
+    };
+  });
+}

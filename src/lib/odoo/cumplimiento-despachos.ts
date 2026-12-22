@@ -10,6 +10,10 @@ export interface CumplimientoMes {
   pctATiempo: number | null;
   /** Demora promedio (días) solo de los despachos tardíos; null si no hubo ninguno. */
   demoraPromedioTardios: number | null;
+  /** Demora promedio de TODOS los despachos del mes (los que salieron a tiempo cuentan 0 días). */
+  demoraPromedio: number | null;
+  /** Desvío estándar de esa demora (poblacional), en días; null si no hubo despachos. */
+  desvioDemora: number | null;
 }
 
 export interface DespachoTardio {
@@ -95,8 +99,8 @@ export async function getCumplimientoData(): Promise<CumplimientoData> {
   const tardiosDesde = addDaysIso(hoy, -TARDIOS_DIAS);
   const desde30 = addDaysIso(hoy, -30);
 
-  const porMes = new Map<string, { total: number; aTiempo: number; demoraTardios: number }>(
-    meses.map((m) => [m, { total: 0, aTiempo: 0, demoraTardios: 0 }])
+  const porMes = new Map<string, { total: number; aTiempo: number; demoraTardios: number; demoras: number[] }>(
+    meses.map((m) => [m, { total: 0, aTiempo: 0, demoraTardios: 0, demoras: [] }])
   );
   const ult30 = { total: 0, aTiempo: 0 };
   const demora = BUCKETS.map((b) => ({ label: b.label, count: 0 }));
@@ -111,6 +115,7 @@ export async function getCumplimientoData(): Promise<CumplimientoData> {
     const bucket = porMes.get(fechaDespacho.slice(0, 7));
     if (bucket) {
       bucket.total++;
+      bucket.demoras.push(Math.max(0, diasDemora));
       if (aTiempo) bucket.aTiempo++;
       else bucket.demoraTardios += diasDemora;
     }
@@ -149,6 +154,8 @@ export async function getCumplimientoData(): Promise<CumplimientoData> {
         aTiempo: b.aTiempo,
         pctATiempo: pct(b.aTiempo, b.total),
         demoraPromedioTardios: tardiosCount > 0 ? b.demoraTardios / tardiosCount : null,
+        demoraPromedio: b.demoras.length ? b.demoras.reduce((x, y) => x + y, 0) / b.demoras.length : null,
+        desvioDemora: b.demoras.length ? Math.sqrt(b.demoras.reduce((x, y) => x + (y - b.demoras.reduce((a, c) => a + c, 0) / b.demoras.length) ** 2, 0) / b.demoras.length) : null,
       };
     }),
     ultimos30d: { ...ult30, pctATiempo: pct(ult30.aTiempo, ult30.total) },

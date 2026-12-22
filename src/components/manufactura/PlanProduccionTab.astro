@@ -4,7 +4,7 @@ import { buildPlanProduccionDehydratedState } from '@/lib/plan-produccion-ssr';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import type { PeriodKind } from '@/lib/odoo/plan-produccion';
 
-const PERIOD_VALUES: PeriodKind[] = ['day', 'week', 'month', 'year'];
+const PERIOD_VALUES: PeriodKind[] = ['day', 'week', 'month', 'year', 'quarter', 'ytd'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const params = Astro.url.searchParams;
@@ -43,4 +43,5 @@ try {
   }
 
   <PlanProduccionApp client:load initialPeriodKind={initialPeriodKind} initialDate={initialDate} dehydratedState={dehydratedState} />
+
 </div>

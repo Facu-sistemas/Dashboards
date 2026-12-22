@@ -7,7 +7,7 @@ import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 export const prerender = false;
 
 const querySchema = z.object({
-  period: z.enum(['day', 'week', 'month', 'year']).default('month'),
+  period: z.enum(['day', 'week', 'month', 'year', 'quarter', 'ytd']).default('month'),
   date: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')

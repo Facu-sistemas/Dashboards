@@ -12,7 +12,7 @@ export interface TabConfig {
   slug: string;
   name: string;
   /** Pestaña restringida: solo la ven y abren quienes cumplan la regla (ver tab-acceso.ts). Sin esto, la ve todo el que tenga el área. */
-  acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras';
+  acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras' | 'planta-general';
   /** Subdivisión dentro del área: la barra de pestañas muestra una fila por grupo, con su nombre a la izquierda. */
   grupo?: string;
   /** Desplegable: las pestañas con el mismo `menu` se juntan en un solo botón de la barra que abre la lista. */
@@ -149,8 +149,10 @@ export const AREAS: AreaConfig[] = [
     icon: ICONS.gear,
     tabs: [
       { slug: 'plan-produccion', name: 'Plan de Producción' },
+      { slug: 'productividad', name: 'Productividad' },
+      { slug: 'scrap', name: 'Scrap' },
       { slug: 'seguimiento-mo', name: 'Seguimiento MO' },
-      { slug: 'piezas-sin-orden', name: 'Piezas sin orden' },
+      { slug: 'lineas-dotacion', name: 'Líneas y dotación' },
       { slug: 'mas-detalles', name: 'Más Detalles' },
     ],
   },
@@ -210,6 +212,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'costos', name: 'Costos' },
       { slug: 'tendencia-precios', name: 'Tendencia de Precios' },
       { slug: 'detalle-produccion', name: 'Detalle de Producción' },
+      { slug: 'plan-compras-mp', name: 'Plan de ventas y compras MP' },
     ],
   },
   {
@@ -249,9 +252,9 @@ export const AREAS: AreaConfig[] = [
     tabs: [
       { slug: 'calculadora-carpinteria', name: 'Calculadora Carpintería' },
       { slug: 'embalaje', name: 'Embalaje' },
-      { slug: 'calidad-cnc', name: 'Calidad (CNC)' },
-      { slug: 'ajustes-inventario', name: 'Ajustes de inventario' },
-      { slug: 'mantenimiento', name: 'Mantenimiento' },
+      { slug: 'calidad-cnc', name: 'Calidad (CNC)', acceso: 'planta-general' },
+      { slug: 'ajustes-inventario', name: 'Ajustes de inventario', acceso: 'planta-general' },
+      { slug: 'mantenimiento', name: 'Mantenimiento', acceso: 'planta-general' },
     ],
   },
   {
@@ -265,7 +268,6 @@ export const AREAS: AreaConfig[] = [
       { slug: 'cumpleanos', name: 'Cumpleaños' },
       { slug: 'uso-base-datos', name: 'Uso de la base de datos' },
       { slug: 'compras-mp-test', name: 'Presupuesto y cumplimiento MP', menu: 'Pruebas' },
-      { slug: 'productividad', name: 'Productividad', menu: 'Pruebas' },
       { slug: 'costos-productos-test', name: 'Costos productos', menu: 'Pruebas' },
       { slug: 'costos-test', name: 'Costos', menu: 'Pruebas' },
       { slug: 'facturacion-productos-test', name: 'Facturación productos', menu: 'Pruebas' },
@@ -276,6 +278,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'flujo', name: 'Flujo', menu: 'Pruebas' },
       { slug: 'colchon', name: 'Colchón', menu: 'Pruebas' },
       { slug: 'tiempos-nuevos', name: 'Tiempos nuevos', menu: 'Pruebas' },
+      { slug: 'cruce-tiempos', name: 'Cruce tiempos', menu: 'Pruebas' },
     ],
   },
 ];

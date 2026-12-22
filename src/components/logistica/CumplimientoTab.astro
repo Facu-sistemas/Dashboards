@@ -1,6 +1,7 @@
 ---
 import { getCumplimientoData } from '@/lib/odoo/cumplimiento-despachos';
 import type { CumplimientoData } from '@/lib/odoo/cumplimiento-despachos';
+import CumplimientoApp from './CumplimientoApp';
 
 let data: CumplimientoData | null = null;
 let ssrError: string | null = null;
@@ -29,10 +30,20 @@ const totalVentana = data ? data.demora.reduce((s, b) => s + b.count, 0) : 0;
   <header class="mb-6">
     <h2 class="text-lg font-semibold text-slate-100">Cumplimiento de entrega</h2>
     <p class="mt-1 text-sm text-slate-400">
-      Un remito de salida cuenta como "a tiempo" si se despachó el mismo día de su fecha programada o antes.
+      Cuánto tarda cada producto en salir en un remito desde que se cierra su orden de producción (indicador LOG-05 del Tablero central).
       Se excluyen las devoluciones. Solo lectura.
     </p>
   </header>
+
+  <CumplimientoApp client:load />
+
+  <details class="mb-6 rounded-lg border border-slate-800 bg-slate-900/40 p-4">
+    <summary class="cursor-pointer text-sm font-medium text-slate-300">
+      Medición anterior: remito despachado contra su fecha programada
+    </summary>
+    <p class="mb-4 mt-2 text-sm text-slate-400">
+      Un remito de salida cuenta como "a tiempo" si se despachó el mismo día de su fecha programada o antes. Es la base del indicador "Desvío en el plazo de entrega" de Producción.
+    </p>
 
   {
     ssrError && (
@@ -78,7 +89,9 @@ const totalVentana = data ? data.demora.reduce((s, b) => s + b.count, 0) : 0;
                   <th class="py-2 pr-4 text-right font-medium">Despachos</th>
                   <th class="py-2 pr-4 text-right font-medium">A tiempo</th>
                   <th class="py-2 pr-4 text-right font-medium">% a tiempo</th>
-                  <th class="py-2 text-right font-medium">Demora prom. (tardíos)</th>
+                  <th class="py-2 pr-4 text-right font-medium" title="Demora promedio de todos los despachos del mes contra su fecha programada; los que salieron a tiempo cuentan 0 días.">Demora prom. (todos)</th>
+                  <th class="py-2 pr-4 text-right font-medium" title="Desvío estándar de esa demora, en días: cuánto se dispersan los despachos alrededor del promedio. Cuanto más alto, más impredecible la entrega.">Desvío (días)</th>
+                  <th class="py-2 text-right font-medium" title="Demora promedio solo de los despachos que salieron tarde.">Demora prom. (tardíos)</th>
                 </tr>
               </thead>
               <tbody>
@@ -88,6 +101,8 @@ const totalVentana = data ? data.demora.reduce((s, b) => s + b.count, 0) : 0;
                     <td class="py-2 pr-4 text-right tabular-nums">{fmt(m.total)}</td>
                     <td class="py-2 pr-4 text-right tabular-nums">{fmt(m.aTiempo)}</td>
                     <td class={`py-2 pr-4 text-right tabular-nums ${pctClass(m.pctATiempo)}`}>{fmtPct(m.pctATiempo)}</td>
+                    <td class="py-2 pr-4 text-right tabular-nums">{m.demoraPromedio === null ? '—' : `${fmtDias(m.demoraPromedio)} días`}</td>
+                    <td class="py-2 pr-4 text-right tabular-nums">{m.desvioDemora === null ? '—' : `${fmtDias(m.desvioDemora)} días`}</td>
                     <td class="py-2 text-right tabular-nums">{m.demoraPromedioTardios === null ? '—' : `${fmtDias(m.demoraPromedioTardios)} días`}</td>
                   </tr>
                 ))}
@@ -168,6 +183,7 @@ const totalVentana = data ? data.demora.reduce((s, b) => s + b.count, 0) : 0;
       </>
     )
   }
+  </details>
 </div>
 
 <script>

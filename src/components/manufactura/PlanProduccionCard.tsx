@@ -14,6 +14,8 @@ const OBJETIVO_LABEL: Record<PlanProduccionPeriodKind, string> = {
   week: 'objetivo de la semana',
   month: 'objetivo del mes',
   year: 'objetivo acumulado',
+  quarter: 'objetivo del trimestre',
+  ytd: 'objetivo acumulado',
 };
 
 const units = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });

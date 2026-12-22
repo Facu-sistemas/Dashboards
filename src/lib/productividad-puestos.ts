@@ -2,6 +2,12 @@ import { searchReadAll } from './odoo/client';
 import { getFronteraCompany } from './odoo/reference';
 import { getArgentinaTodayIso } from './odoo/oee';
 import { withTtlCache, cacheKey } from './cache';
+import { HS_UNIDAD_SOSPECHOSA } from './productividad-constantes';
+import { horasEnVentana } from './ventana-horaria';
+import { aHoraArgentina } from './rrhh-horas-extras-reglas';
+import { getFeriadosConNombre } from './odoo/business-calendar';
+import { aplicarPrestamos, resumenVacio, type ResumenPrestamos } from './productividad-prestamos';
+import { leerPrestamos, registrarFotoPrestamos } from './supabase/productividad-prestamos';
 
 /**
  * Productividad = tiempo de producción ÷ tiempo fichado. SOLO LECTURA, todo sale de Odoo.
@@ -15,8 +21,7 @@ import { withTtlCache, cacheKey } from './cache';
 
 export type Sector = 'living' | 'colchones' | 'apoyo';
 
-/** Más de estas horas por unidad es casi seguro un tiempo mal cargado en la lista de materiales. */
-export const HS_UNIDAD_SOSPECHOSA = 24;
+export { HS_UNIDAD_SOSPECHOSA };
 
 export interface ProduccionDia {
   dia: string;
@@ -41,6 +46,8 @@ export interface PersonaProductividad {
   horas: Record<string, number>;
   /** Días con entrada sin salida: no suman horas. */
   sinSalida: string[];
+  /** Fila con las horas de los días en que la persona estuvo PRESTADA a este sector: sector de su departamento de Odoo. */
+  prestadoDe?: Sector;
 }
 
 export interface ProductividadPuestos {
@@ -52,6 +59,8 @@ export interface ProductividadPuestos {
   responsables: Record<Sector, string[]>;
   /** Órdenes terminadas cuya categoría no es de Living ni de Colchones. */
   ordenesSinSector: number;
+  /** Horas de personas prestadas entre sectores, según la foto diaria de «Líneas y dotación». */
+  prestamos: ResumenPrestamos;
 }
 
 const TTL_MS = 60_000;
@@ -70,10 +79,18 @@ function sectorDeDepartamento(nombre: string): Sector | null {
   return 'apoyo';
 }
 
-/** «PI» a secas son los semielaborados de sillón; «PI / …» los de colchones y bases. */
-function sectorDeCategoria(categ: string): Sector | null {
-  if (/^sill[oó]n/i.test(categ) || categ === 'PI') return 'living';
-  if (/^(colchones|PI \/ (colchones|bases|block))/i.test(categ)) return 'colchones';
+/** «PI» a secas son los semielaborados de sillón (TAP, PIP, PIC); «PI / …» los de colchones y bases. */
+export function esSemielaborado(categ: string): boolean {
+  return categ === 'PI' || /^PI \//i.test(categ);
+}
+
+/**
+ * Solo el producto terminado entra en la productividad. Los semielaborados (TAP, PIP, PIC…) no: sus horas ya están
+ * dentro del tiempo del producto final, y sumarlos duplicaba horas y inflaba el %.
+ */
+export function sectorDeCategoria(categ: string): Sector | null {
+  if (/^sill[oó]n/i.test(categ)) return 'living';
+  if (/^colchones/i.test(categ)) return 'colchones';
   return null;
 }
 
@@ -88,15 +105,22 @@ type EmpleadoRow = { id: number; name: string; job_id: [number, string] | false;
 type DeptoRow = { id: number; complete_name: string; manager_id: [number, string] | false };
 type AsistenciaRow = { employee_id: [number, string]; check_in: string; check_out: string | false; worked_hours: number };
 
-export async function getProductividadPuestos(mes: string): Promise<ProductividadPuestos> {
+/** `periodo` = «YYYY-MM» (un mes) o «YYYY» (el año entero: lo usan el evolutivo y los períodos Q1–Q4 y Acumulado). */
+export async function getProductividadPuestos(periodo: string): Promise<ProductividadPuestos> {
+  const mes = periodo;
   const hoy = getArgentinaTodayIso();
-  return withTtlCache(cacheKey('productividad-puestos', { mes, hoy }), TTL_MS, async () => {
+  // El año entero es pesado (~26 mil órdenes): se guarda más tiempo que un mes suelto.
+  return withTtlCache(cacheKey('productividad-puestos', { mes, hoy }), mes.includes('-') ? TTL_MS : 5 * 60_000, async () => {
     const [y, m] = mes.split('-').map(Number);
-    const inicio = `${mes}-01 0${OFFSET_AR_H}:00:00`;
-    const fin = `${new Date(Date.UTC(y!, m!, 1)).toISOString().slice(0, 10)} 0${OFFSET_AR_H}:00:00`;
+    const inicio = m ? `${mes}-01 0${OFFSET_AR_H}:00:00` : `${y}-01-01 0${OFFSET_AR_H}:00:00`;
+    const fin = `${m ? new Date(Date.UTC(y!, m, 1)).toISOString().slice(0, 10) : `${y! + 1}-01-01`} 0${OFFSET_AR_H}:00:00`;
     const { companyId } = await getFronteraCompany();
+    // Foto del préstamo de hoy (no frena nada si falla) y lectura de las fotos del período.
+    const fotoHoy = registrarFotoPrestamos();
+    const diaDesde = inicio.slice(0, 10);
+    const diaHasta = fin.slice(0, 10);
 
-    const [ordenes, empleados, deptos, asistencias] = await Promise.all([
+    const [ordenes, empleados, deptos, asistencias, foto] = await Promise.all([
       searchReadAll<MoRow>({
         model: 'mrp.production',
         domain: [
@@ -104,6 +128,10 @@ export async function getProductividadPuestos(mes: string): Promise<Productivida
           ['company_id', '=', companyId],
           ['date_finished', '>=', inicio],
           ['date_finished', '<', fin],
+          // Solo producto terminado de Living y Colchones: los semielaborados (PI…) no cuentan y son ~80% de las órdenes del año.
+          '|',
+          ['x_studio_categoria_producto_r.complete_name', '=ilike', 'sill%'],
+          ['x_studio_categoria_producto_r.complete_name', '=ilike', 'colchones%'],
         ],
         fields: ['date_finished', 'estimated_time', 'product_qty', 'product_id', 'x_studio_categoria_producto_r'],
       }),
@@ -122,12 +150,16 @@ export async function getProductividadPuestos(mes: string): Promise<Productivida
         ],
         fields: ['employee_id', 'check_in', 'check_out', 'worked_hours'],
       }),
+      leerPrestamos(diaDesde, diaHasta),
     ]);
+    const feriados = new Set(Object.keys(await getFeriadosConNombre().catch(() => ({}) as Record<string, string>)));
 
     const produccion = new Map<string, ProduccionDia>();
     let ordenesSinSector = 0;
     for (const o of ordenes) {
-      const sector = sectorDeCategoria(o.x_studio_categoria_producto_r ? o.x_studio_categoria_producto_r[1] : '');
+      const categoria = o.x_studio_categoria_producto_r ? o.x_studio_categoria_producto_r[1] : '';
+      if (esSemielaborado(categoria)) continue;
+      const sector = sectorDeCategoria(categoria);
       if (!sector) {
         ordenesSinSector += 1;
         continue;
@@ -159,7 +191,13 @@ export async function getProductividadPuestos(mes: string): Promise<Productivida
       if (!p) continue;
       const dia = diaArgentina(a.check_in);
       if (!a.check_out) p.sinSalida.push(dia);
-      else p.horas[dia] = (p.horas[dia] ?? 0) + a.worked_hours;
+      else {
+        // Solo cuenta lo fichado entre las 6:00 y las 18:00 (salvo sábados, domingos y feriados: todo es extra).
+        const ent = aHoraArgentina(a.check_in);
+        const sal = aHoraArgentina(a.check_out);
+        const salidaSeg = sal.fecha === ent.fecha ? sal.seg : 86_400;
+        p.horas[dia] = (p.horas[dia] ?? 0) + horasEnVentana(ent.fecha, ent.seg, salidaSeg, feriados);
+      }
     }
 
     const responsables: Record<Sector, string[]> = { living: [], colchones: [], apoyo: [] };
@@ -170,14 +208,19 @@ export async function getProductividadPuestos(mes: string): Promise<Productivida
       responsables[sector].push(texto);
     }
 
+    await fotoHoy;
+    const { personas: conPrestamos, resumen } = aplicarPrestamos([...personas.values()], foto.filas, foto.fotos);
+    const prestamos: ResumenPrestamos = { ...resumenVacio(foto.disponible), ...resumen, primeraFoto: foto.primeraFoto, diasConFoto: foto.fotos.size };
+
     return {
       mes,
       hoy,
       produccion: [...produccion.values()],
       // Solo quienes fichan en el mes: las bajas viejas no aportan.
-      personas: [...personas.values()].filter((p) => Object.keys(p.horas).length > 0 || p.sinSalida.length > 0),
+      personas: conPrestamos.filter((p) => Object.keys(p.horas).length > 0 || p.sinSalida.length > 0),
       responsables,
       ordenesSinSector,
+      prestamos,
     };
   });
 }

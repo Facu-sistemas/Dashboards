@@ -9,6 +9,7 @@ import { cargarBaseFichaje, CONVENIOS_QUE_FICHAN } from './rrhh-fichaje-base';
 import { leerNominaOdoo } from './rrhh-nomina';
 import {
   evaluarEmpleadoAusentismo,
+  FUERA_DEL_AUSENTISMO,
   INICIO_DATOS_CONFIABLES,
   type AusentismoEvento,
   type BaseDia,
@@ -65,6 +66,8 @@ export interface RrhhAusentismoResult {
   hasta: string;
   hoy: string;
   empleadosEvaluados: number;
+  /** Personas que RRHH pidió no medir (ver `FUERA_DEL_AUSENTISMO`). */
+  excluidos: string[];
   sectores: string[];
   /** Horas disponibles por día y sector. */
   base: BaseDia[];
@@ -103,6 +106,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
     hasta: cierre,
     hoy,
     empleadosEvaluados: 0,
+    excluidos: [...FUERA_DEL_AUSENTISMO.values()],
     sectores: [],
     base: [],
     eventos: [],
@@ -196,7 +200,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
   let evaluados = 0;
 
   for (const e of empleados) {
-    if (estados.get(e.id) === 'ignorar') continue;
+    if (estados.get(e.id) === 'ignorar' || FUERA_DEL_AUSENTISMO.has(e.id)) continue;
     const inicio = base.inicioEvaluacion({ id: e.id, name: e.name, barcode: e.barcode, x_studio_fecha_ingreso: e.x_studio_fecha_ingreso }, desde);
     if (!inicio || inicio > cierre) continue;
     const sector = nombreSector((e.x_studio_centro_de_costo ? e.x_studio_centro_de_costo[1] : e.department_id ? e.department_id[1] : '') || 'Sin centro de costo');

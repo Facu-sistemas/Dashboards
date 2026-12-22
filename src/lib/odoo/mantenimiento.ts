@@ -1,5 +1,6 @@
 import { searchReadAll } from './client';
-import { alertasDe, fechaArgentina, horasEntre, type ParadaMant } from '../mantenimiento';
+import { alertasDe, contarDiasHabiles, fechaArgentina, horasEntre, type ParadaMant } from '../mantenimiento';
+import { getBusinessDayChecker } from './business-calendar';
 
 /**
  * Planta > Mantenimiento: solicitudes de `maintenance.request` cuya detección cae en el período (solo lectura).
@@ -10,6 +11,16 @@ export interface MantenimientoResult {
   desde: string;
   hasta: string;
   paradas: ParadaMant[];
+  /** Días hábiles del período según el calendario laboral de Odoo (feriados incluidos). */
+  diasHabiles: number;
+}
+
+export interface EquipoMant {
+  id: number;
+  nombre: string;
+  codigo: string;
+  /** Categoría del equipo en Odoo (la usamos como sector); vacío si no tiene. */
+  categoria: string;
 }
 
 interface Row extends Record<string, unknown> {
@@ -32,6 +43,7 @@ interface EquipoRow extends Record<string, unknown> {
   id: number;
   name: string;
   x_studio_cdigo: string | false;
+  category_id?: [number, string] | false;
 }
 
 /** Medianoche argentina (UTC−3) de un día ISO, en el formato UTC de Odoo. */
@@ -82,6 +94,7 @@ export async function getMantenimiento(desde: string, hasta: string): Promise<Ma
     return {
       id: r.id,
       nombre: r.name,
+      equipoId: r.equipment_id ? r.equipment_id[0] : 0,
       tipo: r.maintenance_type === 'preventive' ? 'preventivo' : 'correctivo',
       tipoProblema: r.x_studio_tipo_problema || '',
       equipo: r.equipment_id ? r.equipment_id[1] : '',
@@ -100,5 +113,12 @@ export async function getMantenimiento(desde: string, hasta: string): Promise<Ma
     };
   });
 
-  return { desde, hasta, paradas };
+  const esHabil = await getBusinessDayChecker();
+  return { desde, hasta, paradas, diasHabiles: contarDiasHabiles(desde, hasta, esHabil) };
+}
+
+/** Máquinas activas de `maintenance.equipment`, para elegir cuáles son críticas (solo lectura). */
+export async function getEquiposMantenimiento(): Promise<EquipoMant[]> {
+  const rows = await searchReadAll<EquipoRow>({ model: 'maintenance.equipment', domain: [], fields: ['name', 'x_studio_cdigo', 'category_id'], order: 'name asc' });
+  return rows.map((e) => ({ id: e.id, nombre: e.name, codigo: e.x_studio_cdigo || '', categoria: e.category_id ? e.category_id[1] : '' }));
 }

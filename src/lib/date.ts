@@ -54,7 +54,8 @@ export function addDaysIso(iso: string, days: number): string {
   return toIsoDate(new Date(Date.UTC(y!, m! - 1, d! + days)));
 }
 
-export type PeriodKind = 'day' | 'week' | 'month' | 'year';
+/** `quarter` = trimestre del mes del ancla; `ytd` = acumulado: del 1 de enero hasta el fin del mes del ancla. */
+export type PeriodKind = 'day' | 'week' | 'month' | 'year' | 'quarter' | 'ytd';
 
 /** Start (inclusive) / end (exclusive) ISO dates for a day, ISO week (Mon-Sun), month, or year around an anchor date (plain "YYYY-MM-DD", no timezone math needed). */
 export function periodBounds(kind: PeriodKind, anchorIso: string): { start: string; endExclusive: string } {
@@ -72,6 +73,14 @@ export function periodBounds(kind: PeriodKind, anchorIso: string): { start: stri
   if (kind === 'year') {
     const year = Number(anchorIso.slice(0, 4));
     return { start: `${year}-01-01`, endExclusive: `${year + 1}-01-01` };
+  }
+  if (kind === 'quarter') {
+    const year = anchorIso.slice(0, 4);
+    const m1 = Math.floor((Number(anchorIso.slice(5, 7)) - 1) / 3) * 3 + 1;
+    return { start: `${year}-${String(m1).padStart(2, '0')}-01`, endExclusive: monthBounds(`${year}-${String(m1 + 2).padStart(2, '0')}`).endExclusive };
+  }
+  if (kind === 'ytd') {
+    return { start: `${anchorIso.slice(0, 4)}-01-01`, endExclusive: monthBounds(anchorIso.slice(0, 7)).endExclusive };
   }
   return monthBounds(anchorIso.slice(0, 7));
 }

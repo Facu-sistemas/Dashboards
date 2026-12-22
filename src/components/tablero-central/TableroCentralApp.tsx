@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { exigirJson } from '@/lib/respuesta-no-json';
@@ -8,6 +8,9 @@ import { AREAS } from '@/lib/areas.config';
 import { ANCLAS } from '@/lib/tablero-central/anclas';
 import { AREAS_TABLERO, INDICADORES, type AreaTablero, type Indicador } from '@/lib/tablero-central/catalogo';
 import { etiquetaPeriodo, mesesDelPeriodo, valorDelPeriodo, type Periodo } from '@/lib/tablero-central/periodo';
+import { COL, SOFT, CHIP } from './estilos';
+import { CLAVE_ACCIONES, abierta } from './PlanAccionPanel';
+import type { Accion } from '@/lib/supabase/tablero-central-acciones';
 import { ETIQUETA, desvio, estadoDe, formatearValor, type Estado } from '@/lib/tablero-central/semaforo';
 
 /** Títulos que se muestran en las tarjetas en lugar del nombre del catálogo (solo texto: no cambia el cálculo). */
@@ -97,25 +100,6 @@ const MES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep'
 const nombreMes = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 const textoFecha = (iso: string) => `${Number(iso.slice(8, 10))} de ${MESES[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}`;
 const CODIGO_AREA: Record<AreaTablero, string> = { com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' };
-
-// Los colores del semáforo son los mismos en los dos temas (cada tema define sus tonos en global.css).
-const COL: Record<Estado, string> = {
-  verde: 'rgb(var(--status-green))',
-  amarillo: 'rgb(var(--status-yellow))',
-  rojo: 'rgb(var(--status-red))',
-  'sin-dato': 'rgb(var(--slate-500))',
-};
-const SOFT: Record<Estado, string> = {
-  verde: 'rgb(var(--status-green) / 0.16)',
-  amarillo: 'rgb(var(--status-yellow) / 0.18)',
-  rojo: 'rgb(var(--status-red) / 0.16)',
-  'sin-dato': 'rgb(var(--slate-500) / 0.14)',
-};
-const CHIP: Record<Indicador['tipo'], { letra: string; nombre: string; style: CSSProperties }> = {
-  q: { letra: 'Q', nombre: 'Calidad', style: { background: '#b131fa', color: '#fff' } },
-  c: { letra: 'C', nombre: 'Costo', style: { background: '#ff1cc0', color: '#fff' } },
-  d: { letra: 'D', nombre: 'Entrega', style: { background: '#fff', color: '#1b0828', border: '1px solid rgb(0 0 0 / .25)' } },
-};
 
 interface Cuenta {
   verde: number;
@@ -213,7 +197,8 @@ interface Fila {
 /** Clave de sessionStorage que lee AreaLayout para mostrar "Volver al Tablero central" en la pestaña de detalle. */
 const CLAVE_VOLVER = 'fl-volver-tablero';
 
-function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; serie: (number | null)[] | undefined; volverA: string; areasPermitidas: string[]; mes: string; periodo: Periodo }) {
+function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { f: Fila; serie: (number | null)[] | undefined; volverA: string; areasPermitidas: string[]; mes: string; periodo: Periodo; acciones: Accion[] }) {
+  const abiertas = acciones.filter(abierta).length;
   const { ind, estado, valor } = f;
   const chip = CHIP[ind.tipo];
   const color = COL[estado];
@@ -250,6 +235,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
         <div className="mt-auto flex flex-col">
           <div className="flex min-h-8 items-center justify-between gap-3">
             <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: valor == null ? 'rgb(var(--slate-600))' : color }}>
+              {destacado && ind.etiquetaDestacado && <span className="mb-1 block text-[10px] font-bold leading-none tracking-normal text-slate-400">{ind.etiquetaDestacado}</span>}
               {destacado ? destacado.texto : valor == null ? '—' : formatearValor(ind, valor)}
             </div>
             <Linea puntos={serie} color={color} />
@@ -264,7 +250,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
             <div className="mt-1 h-4 whitespace-nowrap text-xs font-semibold text-slate-400" title={f.secundario?.ayuda}>
               {destacado ? (
                 <>
-                  <span className="font-bold tabular-nums text-slate-200">{formatearValor(ind, valor!)}</span> de la facturación
+                  <span className="font-bold tabular-nums text-slate-200">{formatearValor(ind, valor!)}</span> {ind.sufijoDestacado ?? 'de la facturación'}
                 </>
               ) : f.secundario && valor != null && (f.secundario.semaforos ? (
                 // Cantidad por color, con su rango en chico.
@@ -289,6 +275,11 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
             >
               {f.refrescando && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />}
               {f.refrescando ? 'actualizando…' : f.calculadoEn ? `actualizado ${haceCuanto(f.calculadoEn)}` : ''}
+              {abiertas > 0 && (
+                <span className="ml-auto font-bold text-amber-500" title="Acciones del plan de acción sin terminar. Se editan en el detalle del indicador.">
+                  {abiertas} {abiertas === 1 ? 'acción abierta' : 'acciones abiertas'}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -304,7 +295,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo }: { f: Fila; s
           aria-label={`Ver detalle de ${ind.nombre}`}
           onClick={() => {
             try {
-              sessionStorage.setItem(CLAVE_VOLVER, JSON.stringify({ destino: ind.destino === '/compras/compras-mp' ? '/test/compras-mp-test' : new URL(ind.destino!, location.origin).pathname, volver: volverA, ancla: ANCLAS[ind.id] }));
+              sessionStorage.setItem(CLAVE_VOLVER, JSON.stringify({ destino: ind.destino === '/compras/compras-mp' ? '/test/compras-mp-test' : new URL(ind.destino!, location.origin).pathname, volver: volverA, ancla: ANCLAS[ind.id], plan: { id: ind.id, codigo: f.codigo, estado, valor, objetivo: f.objetivo, mesTexto: periodo === 'mes' ? nombreMes(mes) : (etiquetaPeriodo(periodo, mes) ?? nombreMes(mes)) } }));
             } catch {
               /* sin sessionStorage no hay botón de volver; el link anda igual */
             }
@@ -405,6 +396,8 @@ function Contenido() {
   const [guardando, setGuardando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const qc = useQueryClient();
+  const { data: accionesData } = useApiQuery<{ disponible: boolean; acciones: Accion[] }>(CLAVE_ACCIONES, '/api/tablero-central-acciones');
+  const accionesDe = (id: string) => (accionesData?.acciones ?? []).filter((a) => a.indicadorId === id);
   const { data, isLoading, error } = useApiQuery<Meta>(['tablero-central', mesPedido], `/api/tablero-central${mesPedido ? `?mes=${mesPedido}` : ''}`);
   const mes = data?.mes;
   const [anioActual, mesActualNum] = (data?.mesActual ?? '2026-12').split('-').map(Number) as [number, number];
@@ -798,7 +791,7 @@ function Contenido() {
               </div>
               <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
                 {filasSector.map((f) => (
-                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} volverA={`/tablero-central/indicadores?mes=${data.mes}&area=${areaSel}${periodo === 'mes' ? '' : `&periodo=${periodo}`}`} mes={data.mes} periodo={periodo} areasPermitidas={data.areasPermitidas} />
+                  <Tile key={f.ind.id} f={f} serie={series[f.ind.id]} volverA={`/tablero-central/indicadores?mes=${data.mes}&area=${areaSel}${periodo === 'mes' ? '' : `&periodo=${periodo}`}`} mes={data.mes} periodo={periodo} areasPermitidas={data.areasPermitidas} acciones={accionesDe(f.ind.id)} />
                 ))}
               </div>
             </section>

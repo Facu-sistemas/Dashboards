@@ -185,7 +185,7 @@ export async function getPlanProduccion(periodKind: PeriodKind, anchorIso: strin
   // Vista anual: el objetivo es la suma de los consensuados mensuales hasta el
   // mes en curso inclusive (no el total del año) — así % = cerrado / acumulado.
   let objetivoEnd = endExclusive;
-  if (periodKind === 'year') {
+  if (periodKind === 'year' || periodKind === 'quarter' || periodKind === 'ytd') {
     const currentMonthEnd = monthBounds(getArgentinaTodayIso().slice(0, 7)).endExclusive;
     if (currentMonthEnd > start && currentMonthEnd < endExclusive) objetivoEnd = currentMonthEnd;
   }
@@ -220,7 +220,7 @@ function sumGauges(gauges: PlanProduccionGauge[], objetivo: number): PlanProducc
  * useful), month shows its own days, year aggregates by month.
  */
 function trendBounds(periodKind: PeriodKind, anchorIso: string): { start: string; endExclusive: string } {
-  if (periodKind === 'year') return periodBounds('year', anchorIso);
+  if (periodKind === 'year' || periodKind === 'quarter' || periodKind === 'ytd') return periodBounds(periodKind, anchorIso);
   if (periodKind === 'month') return monthBounds(anchorIso.slice(0, 7));
   return periodBounds('week', anchorIso);
 }
@@ -230,7 +230,7 @@ function trendBounds(periodKind: PeriodKind, anchorIso: string): { start: string
  * rows for day/week/month, one row per month (aggregated) for year — see
  * `trendBounds`.
  */
-export async function getPlanProduccionDiaria(periodKind: PeriodKind, anchorIso: string): Promise<PlanProduccionDailyRow[]> {
+export async function getPlanProduccionDiaria(periodKind: PeriodKind, anchorIso: string, agruparPorMes = false): Promise<PlanProduccionDailyRow[]> {
   const { companyId } = await getFronteraCompany();
   const { start, endExclusive } = trendBounds(periodKind, anchorIso);
 
@@ -270,10 +270,15 @@ export async function getPlanProduccionDiaria(periodKind: PeriodKind, anchorIso:
     living: sameDayGauge(livingPlannedByDay.get(date) ?? [], livingClosedByDay.get(date) ?? [], livingObjetivoByDay.get(date) ?? 0, unidadesEqOf),
   }));
 
-  if (periodKind !== 'year') return dailyRows;
+  // Año y acumulado siempre van por mes; el trimestre solo si se pide (la tabla de acumulado).
+  if (periodKind !== 'year' && periodKind !== 'ytd' && !(agruparPorMes && periodKind === 'quarter')) return dailyRows;
 
-  const year = Number(start.slice(0, 4));
-  return Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`).map((monthKey) => {
+  const meses: string[] = [];
+  for (let m = start.slice(0, 7); `${m}-01` < endExclusive; ) {
+    meses.push(m);
+    m = monthBounds(m).endExclusive.slice(0, 7);
+  }
+  return meses.map((monthKey) => {
     const { start: mStart, endExclusive: mEnd } = monthBounds(monthKey);
     const rowsInMonth = dailyRows.filter((r) => r.date >= mStart && r.date < mEnd);
     return {

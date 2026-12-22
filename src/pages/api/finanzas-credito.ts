@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { z } from 'zod';
-import { datosParaFoto, getRiesgoCredito } from '@/lib/odoo/finanzas-credito';
+import { datosParaFoto, esEmpresa, getRiesgoCredito } from '@/lib/odoo/finanzas-credito';
 import { borrarFotoCredito, guardarFotoCredito, leerFotosCredito } from '@/lib/supabase/finanzas-credito-fotos';
 import { getHistoricoCredito } from '@/lib/odoo/finanzas-credito-historico';
 import { forzarSincronizacion } from '@/lib/odoo/forzar-sync';
@@ -25,7 +25,9 @@ export const GET: APIRoute = async ({ url, locals }) => {
   // ?historico=1: la cartera y el crédito de cada semana desde enero, reconstruidos hacia atrás (tarda unos segundos más).
   if (url.searchParams.get('historico') === '1') return handleApiRoute(() => getHistoricoCredito());
   return handleApiRoute(async () => {
-    const [datos, fotos] = await Promise.all([getRiesgoCredito(), leerFotosCredito()]);
+    const empresa = url.searchParams.get('empresa') ?? 'todas';
+    if (!esEmpresa(empresa)) throw new ApiValidationError('Empresa inválida');
+    const [datos, fotos] = await Promise.all([getRiesgoCredito(empresa), leerFotosCredito()]);
     return { ...datos, fotosDisponible: fotos.disponible, fotos: fotos.fotos };
   });
 };
@@ -35,7 +37,8 @@ export const POST: APIRoute = async ({ locals }) => {
   if (!puedeCongelar(locals)) return jsonResponse({ ok: false, error: 'Solo Finanzas puede congelar datos' }, { status: 403 });
   return handleApiRoute(async () => {
     forzarSincronizacion(['finanzas-credito:', 'search_read::', 'read_group::']);
-    const r = await getRiesgoCredito();
+    // La foto es siempre del total (todas las empresas), aunque la pantalla esté filtrada.
+    const r = await getRiesgoCredito('todas');
     return guardarFotoCredito(r.asOf, datosParaFoto(r), locals.usuario!.username);
   });
 };

@@ -22,6 +22,15 @@ export const HORAS_DIA_AUSENTISMO = 8.8;
  */
 export const INICIO_DATOS_CONFIABLES = '2026-11-16';
 
+/**
+ * Personas que no se miden en el ausentismo (pedido de RRHH, 22/12/2026), por id de `hr.employee`. Es solo de esta pestaña: siguen apareciendo
+ * en Horas, Novedades y demás (por eso no se usa "ignorar" de Administración, que los saca de todo RRHH). Para sumar a alguien, agregar su id.
+ */
+export const FUERA_DEL_AUSENTISMO: ReadonlyMap<number, string> = new Map([
+  [1253, 'Chiappero Nicolas Oscar'],
+  [3, 'Coronel Maximiliano Ezequiel'],
+]);
+
 export const TIPO_VACACIONES = 'Vacaciones';
 export const TIPO_HORAS_EXTRA_AUS = 'Horas extra';
 

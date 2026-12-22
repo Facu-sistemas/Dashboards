@@ -1,41 +1,25 @@
-import { getProductividadHoras, GRUPOS } from '@/lib/productividad-horas';
+import { getProductividadPuestos } from '@/lib/productividad-puestos';
+import { calcularPorMes } from '@/lib/productividad-calculo';
+import { leerHorasHistoricas } from '@/lib/supabase/productividad-horas-historicas';
+import { getObjetivoProductividadSeguro } from '@/lib/odoo/objetivos-productividad';
 import { fmtNum } from './calculos-comercial';
 import type { Resolver } from './tipos';
 
-const DIAS_REFERENCIA = 180;
-
 /**
- * Productividad de mano de obra (%): unidades equivalentes por hora-hombre del mes (Planta > Productividad: Odoo +
- * fichador facial, vista Planta, solo días completos) contra el rendimiento promedio de los últimos 180 días (= 100%).
- * Aproximación: no hay un estándar de minutos teóricos por unidad cargado en la web.
+ * Productividad de mano de obra (%): horas de producción (tiempo estándar de las órdenes terminadas) ÷ horas fichadas en
+ * Producción, vista Planta, días terminados del mes. Es exactamente el número principal de Producción > Productividad.
+ * Las fichadas por puesto en Odoo existen desde noviembre 2026; enero a octubre salen de las horas del reloj anterior
+ * cargadas a mano (aproximadas), igual que en esa pestaña.
  */
 export const productividadMo: Resolver = async ({ mes }) => {
-  const r = await getProductividadHoras(DIAS_REFERENCIA);
-  const tot = (dias: typeof r.dias) => {
-    let ueq = 0;
-    let horas = 0;
-    let n = 0;
-    for (const d of dias) {
-      if (d.enCurso) continue;
-      const g = d.grupos;
-      const h = GRUPOS.reduce((s, k) => s + g[k].horas, 0);
-      const inc = GRUPOS.reduce((s, k) => s + g[k].incompletas, 0);
-      const pers = GRUPOS.reduce((s, k) => s + g[k].personas, 0);
-      const u = g.living.ueq + g.colchones.ueq;
-      if (inc > 0.25 * (pers + inc) || h <= 0 || u <= 0) continue;
-      ueq += u;
-      horas += h;
-      n++;
-    }
-    return { ueq, horas, n };
-  };
-  const base = tot(r.dias);
-  const m = tot(r.dias.filter((d) => d.dia.startsWith(mes)));
-  if (!m.n || !base.horas) return { valor: null, detalle: 'Sin días completos de producción y fichadas en ese mes (se consulta hasta 180 días atrás)' };
-  const pm = m.ueq / m.horas;
-  const pb = base.ueq / base.horas;
+  const [data, historicas, objetivoOdoo] = await Promise.all([getProductividadPuestos(mes), leerHorasHistoricas(), getObjetivoProductividadSeguro(mes)]);
+  // El objetivo sale del tablero de Odoo (hoja del año, "OBJETIVO DE PRODUCTIVIDAD"); sin dato usa el fijo del catálogo.
+  const objetivo = objetivoOdoo ?? undefined;
+  const [fila] = calcularPorMes([data], 'planta', mes, mes, {}, historicas.filas);
+  if (!fila || fila.fich <= 0 || fila.pct === null) return { valor: null, objetivo, detalle: 'Sin horas fichadas de Producción en ese mes (las fichadas por puesto en Odoo existen desde noviembre 2026; antes se cargan a mano en Producción > Productividad)' };
   return {
-    valor: Math.round((pm / pb) * 1000) / 10,
-    detalle: `${fmtNum(pm, 2)} UE por hora-hombre del mes (${fmtNum(m.ueq)} UE / ${fmtNum(m.horas)} hs, ${m.n} días) vs ${fmtNum(pb, 2)} promedio de los últimos 180 días`,
+    valor: Math.round(fila.pct * 10) / 10,
+    objetivo,
+    detalle: `${fmtNum(fila.prod)} hs de producción ÷ ${fmtNum(fila.fich)} hs fichadas${fila.historico ? ' (horas aproximadas del reloj anterior, cargadas a mano: pueden estar 2-4% arriba)' : ` (${fila.personas} personas, días terminados del mes)`}`,
   };
 };

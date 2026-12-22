@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Eficacia, Esfuerzo, EstadoHallazgo, Hallazgo, SiNo, TipoHallazgo } from './sgc-types';
 import { EFICACIA, ESFUERZO, ESTADO_HALLAZGO, TIPO_HALLAZGO, diasEntre, fmtFecha, hoyIso, nuevoId, prioridadHallazgo } from './sgc-calc';
+import { abiertasPorDueno, duenoDe, DUENOS_SGC, OBJETIVO_NC_ABIERTAS, type DuenoSgc } from './sgc-duenos';
 import { Campo, Chip, Dot, Modal, Section, btnCls, btnPrimCls, inputCls, useSgcEditable } from './sgc-ui';
 
 const VACIO: Omit<Hallazgo, 'id'> = {
@@ -21,14 +22,17 @@ export default function SgcHallazgos({
   hallazgos,
   onChange,
   filtroInicial,
+  duenoInicial = null,
 }: {
   hallazgos: Hallazgo[];
   onChange: (h: Hallazgo[]) => void;
   filtroInicial: EstadoHallazgo | 'abiertos' | 'todos';
+  duenoInicial?: string | null;
 }) {
   const [estado, setEstado] = useState<EstadoHallazgo | 'abiertos' | 'todos'>(filtroInicial);
   const [tipo, setTipo] = useState<TipoHallazgo | 'todos'>('todos');
   const [resp, setResp] = useState('todos');
+  const [dueno, setDueno] = useState<DuenoSgc | 'sin-dueno' | 'todos'>(() => (DUENOS_SGC.some((d) => d.id === duenoInicial) ? (duenoInicial as DuenoSgc) : 'todos'));
   const [origen, setOrigen] = useState('todos');
   const [buscar, setBuscar] = useState('');
   const editable = useSgcEditable();
@@ -46,14 +50,18 @@ export default function SgcHallazgos({
           (estado === 'todos' || (estado === 'abiertos' ? h.estado !== 'finalizado' : h.estado === estado)) &&
           (tipo === 'todos' || h.tipo === tipo) &&
           (resp === 'todos' || h.responsable === resp) &&
+          (dueno === 'todos' || (duenoDe(h.responsable) ?? 'sin-dueno') === dueno) &&
           (origen === 'todos' || h.origen === origen) &&
           (!q || `${h.numero} ${h.requisito} ${h.descripcion} ${h.responsable} ${h.accionInmediata ?? ''} ${h.accionCorrectiva ?? ''}`.toLowerCase().includes(q))
       )
       // Urgencia primero; a igual urgencia, lo más reciente arriba.
       .sort((a, b) => prioridadHallazgo(a) - prioridadHallazgo(b) || (b.fecha ?? '').localeCompare(a.fecha ?? ''));
-  }, [hallazgos, estado, tipo, resp, origen, buscar]);
+  }, [hallazgos, estado, tipo, resp, dueno, origen, buscar]);
 
-  // Tablero por responsable: cuántos abiertos tiene cada uno.
+  // Tablero por dueño: cuántos hallazgos abiertos tiene cada uno (lo finalizado ya no cuenta). El objetivo de todos es cero.
+  const porDueno = useMemo(() => abiertasPorDueno(hallazgos), [hallazgos]);
+
+  // Tablero por responsable (el original de Laura, sigue conviviendo con el de dueños): cuántos abiertos tiene cada uno.
   const porResp = useMemo(() => {
     const m = new Map<string, { sin: number; proc: number; fin: number }>();
     for (const h of hallazgos) {
@@ -76,7 +84,52 @@ export default function SgcHallazgos({
 
   return (
     <div className="flex flex-col gap-4">
-      <Section title="¿Quién tiene hallazgos abiertos?" subtitle="Tocá un responsable para filtrar la lista. Rojo = sin tratamiento, amarillo = en proceso, verde = cerrado.">
+      <Section
+        title="Hallazgos abiertos por dueño"
+        subtitle={`Objetivo de cada dueño: ${OBJETIVO_NC_ABIERTAS} no conformidades abiertas. Cuando un hallazgo se finaliza deja de contar. Tocá un dueño para filtrar la lista.`}
+      >
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[...DUENOS_SGC, ...(porDueno['sin-dueno'].abiertas ? [{ id: 'sin-dueno' as const, nombre: 'Sin dueño asignado', detalle: 'Responsables que no pertenecen a ningún dueño' }] : [])].map((d) => {
+            const v = porDueno[d.id];
+            const sem = v.abiertas === 0 ? 'bg-status-green' : v.sin > 0 ? 'bg-status-red' : 'bg-status-yellow';
+            const activo = dueno === d.id;
+            return (
+              <button
+                key={d.id}
+                onClick={() => setDueno(activo ? 'todos' : d.id)}
+                title={`${d.nombre}: ${v.sin} sin tratamiento y ${v.proc} en proceso. ${d.detalle}.`}
+                className={`flex flex-col gap-2 rounded-lg border px-4 py-3 text-left transition ${activo ? 'border-brand-500 bg-slate-800' : 'border-slate-800 hover:border-slate-600'}`}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-slate-100">{d.nombre}</span>
+                  <span className={`h-2.5 w-2.5 rounded-full ${sem}`} />
+                </span>
+                <span className="flex items-baseline gap-2">
+                  <span className="text-3xl font-semibold text-slate-50">{v.abiertas}</span>
+                  <span className="text-xs text-slate-400">abiertas · objetivo {OBJETIVO_NC_ABIERTAS}</span>
+                </span>
+                {v.abiertas === 0 ? (
+                  <span className="text-xs text-status-green">Sin hallazgos abiertos</span>
+                ) : (
+                  <span className="flex flex-col gap-0.5 text-xs text-slate-400">
+                    <span>
+                      <span className="text-status-red">{v.sin} sin tratamiento</span> · <span className="text-status-yellow">{v.proc} en proceso</span>
+                    </span>
+                    {v.porResponsable.map(([r, n]) => (
+                      <span key={r} className="flex justify-between gap-2">
+                        <span className="truncate">{r}</span>
+                        <span className="text-slate-200">{n}</span>
+                      </span>
+                    ))}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section title="¿Quién tiene hallazgos abiertos?" subtitle="Detalle por responsable, dentro de cada dueño. Tocá un responsable para filtrar la lista. Rojo = sin tratamiento, amarillo = en proceso, verde = cerrado.">
         <div className="flex flex-wrap gap-2">
           {porResp.map(([r, v]) => {
             const total = v.sin + v.proc + v.fin;

@@ -49,10 +49,12 @@ function SgcInner() {
   };
   const [datos, setDatos] = useState<SgcDatos | null>(null);
   const [vista, setVista] = useState<Vista>(() => {
-    const h = typeof location !== 'undefined' ? location.hash.slice(1) : '';
+    const h = typeof location !== 'undefined' ? location.hash.slice(1) || (new URLSearchParams(location.search).get('vista') ?? '') : '';
     return VISTAS.some((x) => x.v === h) ? (h as Vista) : 'resumen';
   });
   const [foco, setFoco] = useState<string | null>(null);
+  // Viene del Tablero central: ?vista=hallazgos&dueno=produccion abre No conformidades ya filtrado por ese dueño.
+  const [duenoUrl] = useState<string | null>(() => (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('dueno') : null));
   const [filtroH, setFiltroH] = useState<'sin_tratamiento' | 'abiertos' | 'finalizado'>('abiertos');
   const [filtroA, setFiltroA] = useState<'vencida' | 'abiertas' | 'por_vencer' | 'finalizada'>('abiertas');
   const [guardado, setGuardado] = useState<EstadoGuardado>('idle');
@@ -189,7 +191,7 @@ function SgcInner() {
 
       {vista === 'resumen' && <SgcResumen datos={datos} ir={ir} />}
       {vista === 'general' && <SgcMatriz key="general" matriz={datos.general} onChange={(m) => set('general', m)} foco={foco} onFocoUsado={usarFoco} />}
-      {vista === 'hallazgos' && <SgcHallazgos key={filtroH} hallazgos={datos.hallazgos} onChange={(h) => set('hallazgos', h)} filtroInicial={filtroH} />}
+      {vista === 'hallazgos' && <SgcHallazgos key={filtroH} duenoInicial={duenoUrl} hallazgos={datos.hallazgos} onChange={(h) => set('hallazgos', h)} filtroInicial={filtroH} />}
       {vista === 'acciones' && <SgcAcciones key={filtroA} acciones={datos.acciones} onChange={(a) => set('acciones', a)} filtroInicial={filtroA} />}
       {vista === 'cierres' && <SgcCierres datos={datos} cierres={cierres.data} mesActual={mesActual()} onCerrar={cerrarMes} cerrando={cerrando} />}
       {vista === 'checklists' && (

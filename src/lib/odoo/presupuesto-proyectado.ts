@@ -44,8 +44,8 @@ const LINEA_SUGERIDA_UMBRAL = 0.05;
 // Colchones. "PI / Block Espuma" (26) lo usan ambas líneas → no suma a ninguna.
 const PI_COLCHONES_CATEG_IDS = [18, 19, 22, 21];
 const PI_LIVING_CATEG_IDS = [15];
-const CONSUMO_COLCHONES_CATEG_IDS = [...COLCHONES_CATEG_IDS, ...PI_COLCHONES_CATEG_IDS];
-const CONSUMO_LIVING_CATEG_IDS = [...LIVING_CATEG_IDS, ...PI_LIVING_CATEG_IDS];
+export const CONSUMO_COLCHONES_CATEG_IDS = [...COLCHONES_CATEG_IDS, ...PI_COLCHONES_CATEG_IDS];
+export const CONSUMO_LIVING_CATEG_IDS = [...LIVING_CATEG_IDS, ...PI_LIVING_CATEG_IDS];
 
 export interface PresupuestoProyectadoRow {
   productId: number;
@@ -120,7 +120,7 @@ function consumptionDomain(companyId: number, start: string, endExclusive: strin
   ] as never;
 }
 
-async function consumoPorProducto(companyId: number, start: string, endExclusive: string, categIds?: number[]): Promise<Map<number, number>> {
+export async function consumoPorProducto(companyId: number, start: string, endExclusive: string, categIds?: number[]): Promise<Map<number, number>> {
   const extra = categIds ? [['raw_material_production_id.product_id.categ_id', 'in', categIds]] : [];
   const groups = (await readGroup({
     model: 'stock.move',
@@ -134,7 +134,7 @@ async function consumoPorProducto(companyId: number, start: string, endExclusive
   return map;
 }
 
-async function consumoPorProductoYMes(companyId: number, start: string, endExclusive: string): Promise<Map<number, Map<string, number>>> {
+export async function consumoPorProductoYMes(companyId: number, start: string, endExclusive: string): Promise<Map<number, Map<string, number>>> {
   const groups = (await readGroup({
     model: 'stock.move',
     domain: consumptionDomain(companyId, start, endExclusive),
@@ -153,7 +153,7 @@ async function consumoPorProductoYMes(companyId: number, start: string, endExclu
   return map;
 }
 
-async function produccionHistorica(companyId: number, start: string, endExclusive: string): Promise<ProduccionHistorica> {
+export async function produccionHistorica(companyId: number, start: string, endExclusive: string): Promise<ProduccionHistorica> {
   type Row = { qty_produced: number; x_studio_unidades_eq: number };
   const fetch = (categIds: number[]) =>
     searchReadAll<Row>({
@@ -173,7 +173,7 @@ async function produccionHistorica(companyId: number, start: string, endExclusiv
   return { colchones, living, total: colchones + living };
 }
 
-function sugerirLinea(colchones: number, living: number): Linea {
+export function sugerirLinea(colchones: number, living: number): Linea {
   const atribuible = colchones + living;
   if (atribuible <= 0) return 'ambos';
   if (living / atribuible < LINEA_SUGERIDA_UMBRAL) return 'colchones';

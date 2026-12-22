@@ -1,5 +1,6 @@
 import { leer5s } from '@/lib/supabase/calidad-5s';
-import { armarSeguimiento, nombreMes, objetivo5sDelMes, porLinea, type Linea } from '@/components/calidad/s5-calc';
+import { armarSeguimiento, CLAVES_AREA, CLAVES_LINEA, nombreMes, objetivo5s, porLinea, type Linea } from '@/components/calidad/s5-calc';
+import { getObjetivos5sSeguro } from '@/lib/odoo/objetivos-5s';
 import { hoyArgentina, mesDe } from '@/lib/calidad-sgc-mes';
 import { fmtNum } from './calculos-comercial';
 import type { Resolver } from './tipos';
@@ -11,8 +12,8 @@ import type { Resolver } from './tipos';
  * (es mensual), muestra la última disponible y lo aclara en el detalle.
  */
 const auditoria5sDeLinea = (linea: Linea): Resolver => async ({ mes }) => {
-  const objetivo = objetivo5sDelMes(mes);
-  const { disponible, auditorias } = await leer5s();
+  const [objetivos, { disponible, auditorias }] = await Promise.all([getObjetivos5sSeguro(), leer5s()]);
+  const objetivo = objetivo5s(mes, CLAVES_LINEA[linea], objetivos);
   if (!disponible) return { valor: null, objetivo, detalle: 'La tabla de auditorías 5S no está disponible' };
   const seg = porLinea(armarSeguimiento(auditorias), linea);
   const usado =
@@ -40,8 +41,8 @@ export const auditoria5s4s = auditoria5sDeLinea('4s');
 
 /** Auditoría 5S de un área sola: su última auditoría hasta el mes, el mismo número que su card en Gestión de Calidad > 5S. */
 const auditoria5sDeArea = (area: string): Resolver => async ({ mes }) => {
-  const objetivo = objetivo5sDelMes(mes);
-  const { disponible, auditorias } = await leer5s();
+  const [objetivos, { disponible, auditorias }] = await Promise.all([getObjetivos5sSeguro(), leer5s()]);
+  const objetivo = objetivo5s(mes, CLAVES_AREA[area] ?? [], objetivos);
   if (!disponible) return { valor: null, objetivo, detalle: 'La tabla de auditorías 5S no está disponible' };
   const fila = armarSeguimiento(auditorias).filas.find((f) => f.area === area);
   const usado =

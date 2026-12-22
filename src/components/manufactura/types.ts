@@ -82,7 +82,7 @@ export interface MaterialHistory {
   points: MaterialMonthlyPoint[];
 }
 
-export type PlanProduccionPeriodKind = 'day' | 'week' | 'month' | 'year';
+export type PlanProduccionPeriodKind = 'day' | 'week' | 'month' | 'year' | 'quarter' | 'ytd';
 
 export interface PlanProduccionGauge {
   planificado: number;
