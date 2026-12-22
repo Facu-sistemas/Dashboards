@@ -10,8 +10,6 @@ interface ImportMetaEnv {
   readonly ODOO_API_KEY_RRHH?: string;
   readonly ODOO_USER_EMAIL_RRHH?: string;
   readonly ODOO_UID?: string;
-  /** Clave de la API de Anthropic para el asistente (solo servidor). Sin ella el asistente responde con la ficha, sin IA. */
-  readonly ANTHROPIC_API_KEY?: string;
   readonly ODOO_CACHE_TTL_MS?: string;
   readonly PUBLIC_SUPABASE_URL: string;
   readonly PUBLIC_SUPABASE_ANON_KEY: string;
