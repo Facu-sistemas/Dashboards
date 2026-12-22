@@ -4,14 +4,15 @@ import { getArgentinaTodayIso } from './odoo/oee';
 import { getFeriadosConNombre } from './odoo/business-calendar';
 import { listJornadas } from './supabase/fichaje-marcas';
 import { withTtlCache, cacheKey } from './cache';
+import { horasEnVentana } from './ventana-horaria';
 
 /**
  * Productividad = lo que se produjo ÷ horas-hombre presentes.
  *
  *  - Producción: órdenes de fabricación terminadas (Odoo, solo lectura), en «unidades equivalentes»
  *    (`x_studio_unidades_eq`), que es la unidad común entre productos. Los intermedios (PI) valen 0 y no cuentan.
- *  - Horas: del fichador facial (Supabase): por persona y día, primera entrada → última salida. Son horas PRESENTES
- *    (incluyen almuerzo y descansos), no horas efectivamente trabajadas.
+ *  - Horas: del fichador facial (Supabase): por persona y día, primera entrada → última salida, recortado a la franja
+ *    6:00–18:00 (`ventana-horaria.ts`). Son horas PRESENTES (incluyen almuerzo y descansos), no horas efectivamente trabajadas.
  *  - El cruce es por sector: el departamento del empleado en Odoo decide a qué grupo suma sus horas. Producción se
  *    cuenta por familia de producto (Sillón → Living, Colchones → Colchones).
  */
@@ -182,6 +183,7 @@ export async function getProductividadHoras(diasAtras: number): Promise<Producti
 
     // Horas por día y sector según el departamento de cada persona.
     const sinDepto = new Set<number>();
+    const feriadosSet = new Set(Object.keys(feriadosTodos));
     for (const j of jornadas) {
       if (j.dia < desde || j.dia > hoy) continue;
       const g = grupoDe.get(j.empleadoId) ?? null;
@@ -195,9 +197,15 @@ export async function getProductividadHoras(diasAtras: number): Promise<Producti
         celda.incompletas += 1;
         continue;
       }
+      // Solo cuenta lo fichado entre las 6:00 y las 18:00 (salvo sábados, domingos y feriados: todo es extra).
+      const enVentana = horasEnVentana(j.dia, j.entrada! * 60, j.salida! * 60, feriadosSet);
+      if (enVentana < HORAS_MIN) {
+        celda.incompletas += 1;
+        continue;
+      }
       celda.personas += 1;
-      celda.horas += horas;
-      celda.gente.push([j.empleadoNombre, Math.round(horas * 100) / 100]);
+      celda.horas += enVentana;
+      celda.gente.push([j.empleadoNombre, Math.round(enVentana * 100) / 100]);
     }
 
     const dias = [...porDia.values()].sort((a, b) => a.dia.localeCompare(b.dia));

@@ -3,6 +3,9 @@ import { getFronteraCompany } from './odoo/reference';
 import { getArgentinaTodayIso } from './odoo/oee';
 import { withTtlCache, cacheKey } from './cache';
 import { HS_UNIDAD_SOSPECHOSA } from './productividad-constantes';
+import { horasEnVentana } from './ventana-horaria';
+import { aHoraArgentina } from './rrhh-horas-extras-reglas';
+import { getFeriadosConNombre } from './odoo/business-calendar';
 import { aplicarPrestamos, resumenVacio, type ResumenPrestamos } from './productividad-prestamos';
 import { leerPrestamos, registrarFotoPrestamos } from './supabase/productividad-prestamos';
 
@@ -149,6 +152,7 @@ export async function getProductividadPuestos(periodo: string): Promise<Producti
       }),
       leerPrestamos(diaDesde, diaHasta),
     ]);
+    const feriados = new Set(Object.keys(await getFeriadosConNombre().catch(() => ({}) as Record<string, string>)));
 
     const produccion = new Map<string, ProduccionDia>();
     let ordenesSinSector = 0;
@@ -187,7 +191,13 @@ export async function getProductividadPuestos(periodo: string): Promise<Producti
       if (!p) continue;
       const dia = diaArgentina(a.check_in);
       if (!a.check_out) p.sinSalida.push(dia);
-      else p.horas[dia] = (p.horas[dia] ?? 0) + a.worked_hours;
+      else {
+        // Solo cuenta lo fichado entre las 6:00 y las 18:00 (salvo sábados, domingos y feriados: todo es extra).
+        const ent = aHoraArgentina(a.check_in);
+        const sal = aHoraArgentina(a.check_out);
+        const salidaSeg = sal.fecha === ent.fecha ? sal.seg : 86_400;
+        p.horas[dia] = (p.horas[dia] ?? 0) + horasEnVentana(ent.fecha, ent.seg, salidaSeg, feriados);
+      }
     }
 
     const responsables: Record<Sector, string[]> = { living: [], colchones: [], apoyo: [] };
