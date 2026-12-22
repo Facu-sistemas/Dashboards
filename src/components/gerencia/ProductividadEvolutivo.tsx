@@ -30,7 +30,7 @@ function Bandas({ titulo, filas, mesElegido, mesEnCurso, onElegir }: {
           const texto =
             pct === null
               ? `${nombreMes(f.mes)}: sin horas fichadas (en Odoo las fichadas por puesto existen desde noviembre 2026; para antes se cargan a mano abajo).`
-              : `${nombreMes(f.mes)}: ${pct}% = ${n0.format(f.prod)} hs de producción ÷ ${n0.format(f.fich)} hs fichadas${f.historico ? ' (horas del reporte de RRHH cargado a mano)' : ''}. Objetivo ${OBJETIVO_PRODUCTIVIDAD}%.${parcial ? ' Mes en curso: todavía parcial.' : ''}`;
+              : `${nombreMes(f.mes)}: ${pct}% = ${n0.format(f.prod)} hs de producción ÷ ${n0.format(f.fich)} hs fichadas${f.historico ? ' (horas aproximadas del reloj anterior y el reporte de RRHH: pueden estar entre 2% y 4% arriba, por salidas anticipadas borradas del banco de horas, así que la productividad real es algo mayor)' : ''}. Objetivo ${OBJETIVO_PRODUCTIVIDAD}%.${parcial ? ' Mes en curso: todavía parcial.' : ''}`;
           return (
             <button
               key={f.mes}
@@ -72,7 +72,7 @@ export function ProductividadEvolutivo({ planta, living, colchones, mesElegido, 
   return (
     <div className="flex min-w-0 flex-col items-center gap-3 rounded-lg border border-slate-800 bg-slate-900 p-4">
       <Tip
-        text={`Productividad mes contra mes, hasta el mes elegido (máximo 12). Cada barra es un mes: hs de producción (tiempo estándar de las órdenes terminadas) ÷ hs fichadas. El color es el semáforo contra el objetivo de ${OBJETIVO_PRODUCTIVIDAD}% del Tablero central (verde desde el objetivo, amarillo hasta 5% por debajo, rojo menos) y el mes en curso va rayado porque está parcial.\n\nLas fichadas por puesto en Odoo existen desde noviembre 2026. Los meses anteriores usan las horas del reporte de RRHH que se cargan a mano más abajo (barra con borde punteado); si no se cargaron aparecen con «—».\n\nTocá una barra para ver ese mes.`}
+        text={`Productividad mes contra mes, hasta el mes elegido (máximo 12). Cada barra es un mes: hs de producción (tiempo estándar de las órdenes terminadas) ÷ hs fichadas. El color es el semáforo contra el objetivo de ${OBJETIVO_PRODUCTIVIDAD}% del Tablero central (verde desde el objetivo, amarillo hasta 5% por debajo, rojo menos) y el mes en curso va rayado porque está parcial.\n\nLas fichadas por puesto en Odoo existen desde noviembre 2026. Enero a octubre usan las horas del reloj anterior, cargadas a mano y APROXIMADAS: salen del Excel de fichadas sin líderes, menos las ausencias de Odoo, y pueden estar entre 2% y 4% arriba porque antes se borraba la salida intermedia del banco de horas (barra con borde punteado). Si un mes no tiene horas aparece con «—».\n\nTocá una barra para ver ese mes.`}
         className="cursor-help border-b border-dotted border-slate-500"
       >
         <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">Productividad · últimos {planta.length} meses</span>
@@ -84,7 +84,7 @@ export function ProductividadEvolutivo({ planta, living, colchones, mesElegido, 
           <Bandas titulo="Colchones y Espumado" filas={colchones} mesElegido={mesElegido} mesEnCurso={mesEnCurso} onElegir={onElegir} />
         </div>
       </div>
-      <span className="text-[10px] text-slate-500">Objetivo {OBJETIVO_PRODUCTIVIDAD}% · rayado = mes en curso{hayHist ? ' · punteado = horas del reporte de RRHH' : ''}</span>
+      <span className="text-[10px] text-slate-500">Objetivo {OBJETIVO_PRODUCTIVIDAD}% · rayado = mes en curso{hayHist ? ' · punteado = horas aproximadas del reloj anterior' : ''}</span>
     </div>
   );
 }
