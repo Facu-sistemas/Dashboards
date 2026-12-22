@@ -4,6 +4,7 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import ArbolGastos, { type ApunteLogistica } from '@/components/logistica/ArbolGastos';
 import LastUpdated from '@/components/shared/LastUpdated';
+import LogisticaSyncButton from '@/components/logistica/LogisticaSyncButton';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
 import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
@@ -466,8 +467,9 @@ function Inner() {
         indicador={`costo logístico vs objetivo ${LOG02.objetivo}%`}
         {...cab}
       />
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <LastUpdated dataUpdatedAt={Math.max(costos.dataUpdatedAt, costoM3.dataUpdatedAt)} />
+        <LogisticaSyncButton />
       </div>
       <SeccionCostos q={costos} per={per} year={anio} desde={desde} hasta={hasta} />
       <SeccionCostoM3 q={costoM3} per={per} year={anio} desde={desde} hasta={hasta} />

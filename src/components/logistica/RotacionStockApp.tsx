@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, ResponsiveContai
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
+import LogisticaSyncButton from '@/components/logistica/LogisticaSyncButton';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
@@ -200,8 +201,9 @@ function Inner() {
         indicador={`stock con ${DIAS_LENTA}+ días vs objetivo $${LOG04.objetivo} M`}
         {...cab}
       />
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-3">
         <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+        <LogisticaSyncButton />
       </div>
       <p className="text-xs text-slate-400">
         Foto del stock al cierre del último mes del período elegido (al día de hoy si es el mes en curso). En trimestre y acumulado se muestra el último mes.

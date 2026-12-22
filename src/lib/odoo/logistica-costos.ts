@@ -1,5 +1,5 @@
 import { readGroup, searchReadAll } from './client';
-import { withTtlCache } from '@/lib/cache';
+import { conCachePersistente } from '@/lib/cache-persistente';
 import { monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
 import { numeroAR } from './rentabilidad/planilla-google';
@@ -83,7 +83,7 @@ async function apuntesDePlanilla(mes: string, filtro?: (c: CargaCosto) => boolea
 const n0 = (v: number) => v.toLocaleString('es-AR', { maximumFractionDigits: 0 });
 
 export function getGastosLogisticaMes(mes: string): Promise<GastosLogisticaMes> {
-  return withTtlCache(`logistica:gastos2:${mes}`, ttl(mes), async () => {
+  return conCachePersistente('gastos2', mes, ttl(mes), async () => {
     const { start, endExclusive } = monthBounds(mes);
     const grupos = await readGroup({
       model: 'account.analytic.line',
@@ -119,7 +119,7 @@ export async function getApuntesLogisticaMes(mes: string): Promise<ApunteLogisti
 }
 
 function apuntesOdoo(mes: string): Promise<ApunteLogistica[]> {
-  return withTtlCache(`logistica:apuntes2:${mes}`, ttl(mes), async () => {
+  return conCachePersistente('apuntes2', mes, ttl(mes), async () => {
     const { start, endExclusive } = monthBounds(mes);
     const filas = await searchReadAll<Record<string, unknown> & { id: number }>({
       model: 'account.analytic.line',
@@ -173,7 +173,7 @@ interface LineaVenta extends Record<string, unknown> {
 }
 
 export function getDespachoValorizadoMes(mes: string): Promise<DespachoValorizadoMes> {
-  return withTtlCache(`logistica:despacho-valorizado:${mes}`, ttl(mes), async () => {
+  return conCachePersistente('despacho1', mes, ttl(mes), async () => {
     const { start, endExclusive } = monthBounds(mes);
     return { mes, ...(await despachoValorizado(start, endExclusive)) };
   });
@@ -283,7 +283,7 @@ interface MoveCosto extends Record<string, unknown> {
 }
 
 export function getCostoM3Mes(mes: string): Promise<CostoM3Mes> {
-  return withTtlCache(`logistica:costo-m3b:${mes}`, ttl(mes), () => computeCostoM3(mes));
+  return conCachePersistente('costo-m3b', mes, ttl(mes), () => computeCostoM3(mes));
 }
 
 async function computeCostoM3(mes: string): Promise<CostoM3Mes> {

@@ -1,6 +1,6 @@
 import { readGroup, searchReadAll } from './client';
 import type { OdooDomain } from './types';
-import { withTtlCache } from '@/lib/cache';
+import { conCachePersistente } from '@/lib/cache-persistente';
 import { addDaysIso, monthBounds } from '@/lib/date';
 import { COLCHONES_CATEG_IDS, LIVING_CATEG_IDS, getArgentinaTodayIso } from './oee';
 
@@ -76,7 +76,7 @@ interface GrupoProducto extends Record<string, unknown> {
 }
 
 export function getRotacionMes(mes: string): Promise<RotacionMes> {
-  return withTtlCache(`logistica:rotacion6:${mes}`, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => compute(mes));
+  return conCachePersistente('rotacion6', mes, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => compute(mes));
 }
 
 async function compute(mes: string): Promise<RotacionMes> {
