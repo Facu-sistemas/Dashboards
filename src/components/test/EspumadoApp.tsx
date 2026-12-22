@@ -6,6 +6,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import EspumadoStockPanel from './EspumadoStockPanel';
 import EspumadoPlanPanel from './EspumadoPlanPanel';
+import EspumadoStockHoyPanel from './EspumadoStockHoyPanel';
 import EspumadoAnalisisPanel from './EspumadoAnalisisPanel';
 import type {
   EspumadoCategoria,
@@ -305,6 +306,7 @@ function EspumadoInner() {
 
 const VISTAS = [
   { id: 'plan', label: 'Plan del espumador' },
+  { id: 'hoy', label: 'Stock a hoy' },
   { id: 'stock', label: 'Stock y carga del día' },
   { id: 'analisis', label: 'Análisis de consumo' },
   { id: 'odoo', label: 'Flujo en Odoo' },
@@ -327,6 +329,7 @@ export default function EspumadoApp() {
           ))}
         </div>
         {vista === 'plan' && <EspumadoPlanPanel />}
+        {vista === 'hoy' && <EspumadoStockHoyPanel />}
         {vista === 'stock' && <EspumadoStockPanel />}
         {vista === 'analisis' && <EspumadoAnalisisPanel />}
         {vista === 'odoo' && <EspumadoInner />}
