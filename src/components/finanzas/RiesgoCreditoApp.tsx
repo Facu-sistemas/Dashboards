@@ -5,8 +5,9 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
-import type { RiesgoCredito, ClaveTramo, FotoDatos } from '@/lib/odoo/finanzas-credito';
-import type { PuntoHistorico } from '@/lib/odoo/finanzas-credito-historico';
+import type { EmpresaFinanzas } from '@/lib/odoo/reference';
+import type { RiesgoCredito, ClaveTramo, ClienteVencido, Empresa, FotoDatos } from '@/lib/odoo/finanzas-credito';
+import type { CarteraCorte, PuntoHistorico } from '@/lib/odoo/finanzas-credito-historico';
 import type { FotoCredito } from '@/lib/supabase/finanzas-credito-fotos';
 import {
   BotonSync,
@@ -17,6 +18,7 @@ import {
   Ordenable,
   Plegable,
   Resumen,
+  SelectorEmpresa,
   Th,
   n0,
   pct,
@@ -33,6 +35,18 @@ import {
 } from './objetivos-ui';
 
 type Datos = RiesgoCredito & { fotosDisponible: boolean; fotos: FotoCredito[] };
+
+/** Nombres y explicaciones de cada empresa (el selector es el mismo de Presupuestos y Liquidez: SelectorEmpresa). */
+const EMPRESAS: { clave: Empresa; etiqueta: string; hint: string }[] = [
+  { clave: 'todas', etiqueta: 'Ambas empresas', hint: 'Frontera Living (facturas) y Presupuesto juntas.' },
+  { clave: 'factura', etiqueta: 'Frontera Living (facturas)', hint: 'Documentos de la compañía Frontera Living S.A: factura real, venta a plazo.' },
+  { clave: 'presupuesto', etiqueta: 'Presupuesto', hint: 'Documentos de la compañía Presupuesto: se cobran contado, se trabajan distinto que una factura.' },
+];
+/** El selector compartido habla 'ambas / frontera / presupuesto'; la API de esta pestaña, 'todas / factura / presupuesto'. */
+const EMPRESA_API: Record<EmpresaFinanzas, Empresa> = { ambas: 'todas', frontera: 'factura', presupuesto: 'presupuesto' };
+const nombreEmpresa = (e: Empresa) => EMPRESAS.find((x) => x.clave === e)!.etiqueta;
+/** Cartera de un corte semanal para la empresa elegida. */
+const vista = (p: PuntoHistorico, e: Empresa): CarteraCorte => (e === 'todas' ? p : p.porEmpresa[e]);
 
 /** Histórico semanal reconstruido desde Odoo (null mientras carga). En una misma fecha manda la foto congelada. */
 type Hist = PuntoHistorico[] | null;
@@ -61,9 +75,12 @@ function serie(hist: Hist, fotos: FotoCredito[], deHist: (p: PuntoHistorico) => 
 const OBJETIVO_VENCIDA = 15;
 
 /** Promedio de los cortes semanales de cada mes (así lo muestra el tablero: "promedio semanal por mes"). */
-function promedioPorMes(hist: Hist): { mes: string; pct: number; semanas: number }[] {
+function promedioPorMes(hist: Hist, empresa: Empresa): { mes: string; pct: number; semanas: number }[] {
   const por = new Map<string, number[]>();
-  for (const p of hist ?? []) if (p.pctVencida !== null) por.set(p.fecha.slice(0, 7), [...(por.get(p.fecha.slice(0, 7)) ?? []), p.pctVencida]);
+  for (const p of hist ?? []) {
+    const v = vista(p, empresa).pctVencida;
+    if (v !== null) por.set(p.fecha.slice(0, 7), [...(por.get(p.fecha.slice(0, 7)) ?? []), v]);
+  }
   return [...por.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([mes, v]) => ({ mes, pct: v.reduce((s, x) => s + x, 0) / v.length, semanas: v.length }));
 }
 
@@ -90,7 +107,7 @@ function Tabla<T>({ filas, cols, clave, vacio }: { filas: T[]; cols: Col<T>[]; c
   return (
     <Ordenable filas={filas} valores={Object.fromEntries(cols.map((c) => [c.k, c.valor]))}>
       {(fs) => (
-        <table className="w-full text-sm text-slate-300">
+        <table className="w-full text-[15px] text-slate-300">
           <thead className="text-slate-400">
             <tr>
               {cols.map((c) => (
@@ -122,16 +139,18 @@ const TRAMO_NOMBRE: Record<ClaveTramo, string> = { d30: '1 a 30 días', d60: '31
 
 /* ───────────────────────────── 3.0 Incobrabilidad ───────────────────────────── */
 
-function Incobrabilidad({ d, hist, congelar }: { d: Datos; hist: Hist; congelar: ReactNode }) {
+function Incobrabilidad({ d, hist, congelar, empresa }: { d: Datos; hist: Hist; congelar: ReactNode; empresa: Empresa }) {
   const t = useChartTheme();
   const [abierto, setAbierto] = useState(false);
   const c = d.cartera;
   const meses = d.meses;
-  const promMes = promedioPorMes(hist);
+  const promMes = promedioPorMes(hist, empresa);
+  const filtrada = empresa !== 'todas';
+  const ultimo = hist && hist.length > 0 ? hist[hist.length - 1]! : null;
   const exportar = (): DocumentoExport => ({
     archivo: 'incobrabilidad',
     titulo: 'Gestión de riesgo crediticio: incobrabilidad',
-    subtitulo: `Cartera al ${fechaCorta(d.asOf)}`,
+    subtitulo: `Cartera al ${fechaCorta(d.asOf)} · ${nombreEmpresa(empresa)}`,
     resumen: [
       ['Cartera vencida sobre cartera total', pct(c.pctVencida, 2)],
       ['Cartera vencida', plata(c.vencida)],
@@ -152,16 +171,16 @@ function Incobrabilidad({ d, hist, congelar }: { d: Datos; hist: Hist; congelar:
       {
         nombre: 'Semana a semana (reconstruido)',
         columnas: [{ titulo: 'Fecha' }, { titulo: 'Cartera total', formato: 'pesos' }, { titulo: 'Vencida', formato: 'pesos' }, { titulo: '% vencida', formato: 'pct' }],
-        filas: (hist ?? []).map((p) => [fechaCorta(p.fecha), p.carteraAbierta, p.vencida, p.pctVencida]),
+        filas: (hist ?? []).map((p) => [fechaCorta(p.fecha), vista(p, empresa).carteraAbierta, vista(p, empresa).vencida, vista(p, empresa).pctVencida]),
       },
       {
         nombre: 'Fotos congeladas',
         columnas: [{ titulo: 'Fecha' }, { titulo: 'Cartera total', formato: 'pesos' }, { titulo: 'Vencida', formato: 'pesos' }, { titulo: '% vencida', formato: 'pct' }, { titulo: 'Congelada por' }],
-        filas: d.fotos.map((f) => [fechaCorta(f.fecha), f.datos.carteraAbierta, f.datos.vencida, f.datos.pctVencida, f.creadoPor]),
+        filas: filtrada ? [] : d.fotos.map((f) => [fechaCorta(f.fecha), f.datos.carteraAbierta, f.datos.vencida, f.datos.pctVencida, f.creadoPor]),
       },
     ],
   });
-  const semanal = serie(hist, d.fotos.filter((f) => !f.datos.reconstruida), (p) => ({ recon: r2(p.pctVencida) }), (f) => ({ foto: r2(f.datos.pctVencida) }));
+  const semanal = serie(hist, filtrada ? [] : d.fotos.filter((f) => !f.datos.reconstruida), (p) => ({ recon: r2(vista(p, empresa).pctVencida) }), (f) => ({ foto: r2(f.datos.pctVencida) }));
 
   return (
     <Objetivo numero="Objetivo 3.0" titulo="Gestión de riesgo crediticio" subtitulo="Qué porcentaje de lo que nos deben ya está vencido, mes a mes y semana a semana." exportar={exportar}>
@@ -172,24 +191,40 @@ function Incobrabilidad({ d, hist, congelar }: { d: Datos; hist: Hist; congelar:
         hint={`Cartera vencida ÷ cartera total. Cartera = facturas de clientes publicadas con pago pendiente o parcial (saldo sin cobrar). Vencida = las que tienen vencimiento anterior a hoy (${fechaCorta(d.asOf)}). Mismos criterios que el filtro "Vencidas por cliente" de Odoo: no cuenta a los clientes que ese filtro excluye ni a las empresas del grupo.`}
         lateral={{ valor: n0.format(c.clientesVencidos), etiqueta: 'clientes con deuda vencida', hint: `De ${n0.format(c.clientesConDeuda)} clientes con facturas abiertas, cuántos tienen al menos una vencida.` }}
       />
+      {ultimo && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(['factura', 'presupuesto'] as const).map((k) => {
+            const v = ultimo.porEmpresa[k];
+            return (
+              <div key={k} className="rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-3">
+                <p className="text-sm font-semibold text-slate-300">
+                  <Explica text={EMPRESAS.find((x) => x.clave === k)!.hint}>{nombreEmpresa(k)}</Explica>
+                </p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-100">{pct(v.pctVencida, 1)} <span className="text-base font-normal text-slate-400">vencida</span></p>
+                <p className="text-sm text-slate-400">{plata(v.vencida)} de {plata(v.carteraAbierta)}</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-3 text-sm text-slate-400">
         <p>
-          El número de arriba se mueve todos los días (si se cobra una factura grande baja). Para dejar registro, <strong className="text-slate-200">congelá los datos</strong> una vez por semana: queda la foto de ese día.
+          El número de arriba se mueve todos los días (si se cobra una factura grande baja). Para dejar registro, <strong className="text-slate-200">congelá los datos</strong> una vez por semana: queda la foto de ese día{filtrada ? ' (siempre del total, aunque estés mirando una sola empresa)' : ''}.
         </p>
         {congelar}
       </div>
 
       <Grafico
-        titulo="% de cartera vencida, promedio semanal por mes"
+        titulo={`% de cartera vencida, promedio semanal por mes${filtrada ? ` · ${nombreEmpresa(empresa)}` : ''}`}
         ayuda={`Promedio de los cortes semanales de cada mes (cartera vencida ÷ cartera total). Objetivo: ${OBJETIVO_VENCIDA}% o menos. El mes en curso promedia las semanas que van. ${NOTA_HIST}`}
         alto={320}
       >
         <BarChart data={promMes.map((m) => ({ nombre: mesLargo(m.mes), pct: Number(m.pct.toFixed(1)) }))} margin={{ top: 18, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-          <XAxis dataKey="nombre" stroke={t.axis} fontSize={13} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={14} />
           <YAxis stroke={t.axis} fontSize={14} width={48} tickFormatter={(v) => `${v}%`} />
           <Tooltip {...tooltipProps(t)} formatter={(v) => [pct(Number(v), 1), '% vencida (promedio)']} />
-          <Legend wrapperStyle={{ fontSize: 13 }} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
           <ReferenceLine y={OBJETIVO_VENCIDA} stroke={t.warn} strokeDasharray="5 4" label={{ value: `Objetivo ${OBJETIVO_VENCIDA}%`, fill: t.warn, fontSize: 12, position: 'insideTopRight' }} />
           <Bar dataKey="pct" name="% vencida (promedio)" fill={t.danger} isAnimationActive={false} />
         </BarChart>
@@ -202,10 +237,10 @@ function Incobrabilidad({ d, hist, congelar }: { d: Datos; hist: Hist; congelar:
       >
         <LineChart data={semanal} margin={{ top: 12, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-          <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} interval="preserveStartEnd" minTickGap={18} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={13} interval="preserveStartEnd" minTickGap={18} />
           <YAxis stroke={t.axis} fontSize={14} width={48} tickFormatter={(v) => `${v}%`} />
           <Tooltip {...tooltipProps(t)} formatter={(v, n) => [pct(Number(v), 2), n]} />
-          <Legend wrapperStyle={{ fontSize: 13 }} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
           <Line type="monotone" dataKey="recon" name="Reconstruido" stroke={t.axisSecondary} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls isAnimationActive={false} />
           <Line type="monotone" dataKey="foto" name="Foto congelada" stroke={t.danger} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
         </LineChart>
@@ -228,9 +263,100 @@ function Incobrabilidad({ d, hist, congelar }: { d: Datos; hist: Hist; congelar:
   );
 }
 
+/** Cartera vencida por cliente; cada fila se abre y muestra sus facturas y presupuestos vencidos (con el mes de la factura). */
+/** Padding horizontal más chico para la tabla de clientes (tiene 9 columnas y se pasaba del ancho del panel). */
+const compacto = (c: string) => c.replace('px-3', 'px-2');
+function ClientesVencidos({ clientes }: { clientes: ClienteVencido[] }) {
+  const [abiertos, setAbiertos] = useState<Set<number>>(new Set());
+  const alternar = (id: number) =>
+    setAbiertos((a) => {
+      const n = new Set(a);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  if (clientes.length === 0) return <p className="px-3 py-4 text-sm text-slate-500">Ningún cliente con deuda vencida.</p>;
+  const cols: Col<ClienteVencido>[] = [
+    { k: 'cli', titulo: 'Cliente', izq: true, hint: 'Click en la fila para ver sus facturas y presupuestos vencidos.', valor: (c) => c.nombre },
+    { k: 'ab', titulo: 'Cartera abierta', hint: 'Todo lo que el cliente debe en facturas y presupuestos, vencido o no.', valor: (c) => c.carteraAbierta, ver: (c) => pesos(c.carteraAbierta) },
+    { k: 'ven', titulo: 'Vencida', valor: (c) => c.vencida, ver: (c) => pesos(c.vencida) },
+    { k: 'd30', titulo: '1–30', valor: (c) => c.d30, ver: (c) => pesos(c.d30) },
+    { k: 'd60', titulo: '31–60', valor: (c) => c.d60, ver: (c) => pesos(c.d60) },
+    { k: 'd90', titulo: '61–90', valor: (c) => c.d90, ver: (c) => pesos(c.d90) },
+    { k: 'd90m', titulo: '+90', valor: (c) => c.d90mas, ver: (c) => pesos(c.d90mas) },
+    { k: 'dias', titulo: 'Atraso máx.', hint: 'Días de atraso de su documento vencido más viejo.', valor: (c) => c.diasMaxVencido, ver: (c) => `${n0.format(c.diasMaxVencido)} d` },
+    { k: 'pct', titulo: '% vencido', hint: 'Vencida ÷ cartera abierta del cliente.', valor: (c) => c.pctVencido, ver: (c) => pct(c.pctVencido, 1) },
+  ];
+  return (
+    <Ordenable filas={clientes} valores={Object.fromEntries(cols.map((c) => [c.k, c.valor]))}>
+      {(fs) => (
+        <table className="w-full text-[15px] text-slate-300">
+          <thead className="text-slate-400">
+            <tr>
+              {cols.map((c) => (
+                <Th key={c.k} k={c.k} className={compacto(c.izq ? thL : th)}>
+                  {c.hint ? <Explica text={c.hint}>{c.titulo}</Explica> : c.titulo}
+                </Th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800">
+            {fs.map((c) => {
+              const abierto = abiertos.has(c.partnerId);
+              return (
+                <>
+                  <tr key={c.partnerId} onClick={() => alternar(c.partnerId)} className="cursor-pointer hover:bg-slate-800/40" aria-expanded={abierto}>
+                    {cols.map((col, i) => (
+                      <td key={col.k} className={compacto(col.izq ? tdL : td)}>
+                        {i === 0 && <span className={`mr-2 inline-block text-slate-500 transition-transform ${abierto ? 'rotate-90' : ''}`}>›</span>}
+                        {col.ver ? col.ver(c) : (col.valor(c) as ReactNode)}
+                      </td>
+                    ))}
+                  </tr>
+                  {abierto && (
+                    <tr key={`${c.partnerId}-det`}>
+                      <td colSpan={cols.length} className="bg-slate-950/50 px-3 py-3">
+                        <table className="w-full text-[15px] text-slate-300">
+                          <thead className="text-slate-400">
+                            <tr>
+                              <th className={compacto(thL)}>Tipo</th>
+                              <th className={compacto(thL)}>Número</th>
+                              <th className={compacto(thL)}>Mes de la factura</th>
+                              <th className={compacto(thL)}>Vence</th>
+                              <th className={compacto(th)}>Atraso</th>
+                              <th className={compacto(th)}>Saldo</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/70">
+                            {c.documentos.map((x) => (
+                              <tr key={x.id}>
+                                <td className={compacto(tdL)}>
+                                  <span className={`rounded px-2 py-0.5 text-sm font-medium ${x.tipo === 'Presupuesto' ? 'bg-status-yellow/25 text-slate-100' : 'bg-brand-500/20 text-slate-100'}`}>{x.tipo}</span>
+                                </td>
+                                <td className={compacto(tdL)}>{x.numero}</td>
+                                <td className={compacto(tdL)}>{x.mes ? mesLargo(x.mes) : '—'}</td>
+                                <td className={compacto(tdL)}>{fechaCorta(x.vence)}</td>
+                                <td className={compacto(td)}>{n0.format(x.atraso)} d</td>
+                                <td className={compacto(td)}>{pesos(x.saldo)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </td>
+                    </tr>
+                  )}
+                </>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </Ordenable>
+  );
+}
+
 /* ───────────────────────────── 3.1 Cartera vencida por antigüedad ───────────────────────────── */
 
-function CarteraPorAntiguedad({ d, hist }: { d: Datos; hist: Hist }) {
+function CarteraPorAntiguedad({ d, hist, empresa }: { d: Datos; hist: Hist; empresa: Empresa }) {
   const t = useChartTheme();
   const colores = tramoColor(t);
   const [abierto, setAbierto] = useState(false);
@@ -238,7 +364,7 @@ function CarteraPorAntiguedad({ d, hist }: { d: Datos; hist: Hist }) {
   const exportar = (): DocumentoExport => ({
     archivo: 'cartera-vencida-antiguedad',
     titulo: 'Cartera vencida por antigüedad',
-    subtitulo: `Cartera al ${fechaCorta(d.asOf)}`,
+    subtitulo: `Cartera al ${fechaCorta(d.asOf)} · ${nombreEmpresa(empresa)}`,
     resumen: [
       ['Vencida más de 90 días', `${plata(mas90.monto)} (${pct(mas90.pct, 2)} de la cartera)`],
       ...d.tramos.map((x) => [x.etiqueta, `${plata(x.monto)} · ${pct(x.pct, 2)} · ${n0.format(x.facturas)} facturas`] as [string, string]),
@@ -255,18 +381,23 @@ function CarteraPorAntiguedad({ d, hist }: { d: Datos; hist: Hist }) {
         filas: d.clientesVencidos.map((c) => [c.nombre, c.carteraAbierta, c.vencida, c.d30, c.d60, c.d90, c.d90mas, c.diasMaxVencido, c.pctVencido]),
       },
       {
+        nombre: 'Documentos vencidos',
+        columnas: [{ titulo: 'Cliente' }, { titulo: 'Tipo' }, { titulo: 'Número' }, { titulo: 'Mes de la factura' }, { titulo: 'Vencimiento' }, { titulo: 'Días de atraso', formato: 'num' }, { titulo: 'Saldo', formato: 'pesos' }],
+        filas: d.clientesVencidos.flatMap((c) => c.documentos.map((x) => [c.nombre, x.tipo, x.numero, x.mes ? mesLargo(x.mes) : '—', fechaCorta(x.vence), x.atraso, x.saldo])),
+      },
+      {
         nombre: 'Semana a semana (reconstruido)',
         columnas: [{ titulo: 'Fecha' }, { titulo: '1 a 30', formato: 'pesos' }, { titulo: '31 a 60', formato: 'pesos' }, { titulo: '61 a 90', formato: 'pesos' }, { titulo: 'Más de 90', formato: 'pesos' }],
-        filas: (hist ?? []).map((p) => [fechaCorta(p.fecha), p.tramos.d30, p.tramos.d60, p.tramos.d90, p.tramos.d90mas]),
+        filas: (hist ?? []).map((p) => [fechaCorta(p.fecha), vista(p, empresa).tramos.d30, vista(p, empresa).tramos.d60, vista(p, empresa).tramos.d90, vista(p, empresa).tramos.d90mas]),
       },
       {
         nombre: 'Fotos congeladas',
         columnas: [{ titulo: 'Fecha' }, { titulo: '1 a 30', formato: 'pesos' }, { titulo: '31 a 60', formato: 'pesos' }, { titulo: '61 a 90', formato: 'pesos' }, { titulo: 'Más de 90', formato: 'pesos' }],
-        filas: d.fotos.map((f) => [fechaCorta(f.fecha), f.datos.tramos.d30, f.datos.tramos.d60, f.datos.tramos.d90, f.datos.tramos.d90mas]),
+        filas: empresa !== 'todas' ? [] : d.fotos.map((f) => [fechaCorta(f.fecha), f.datos.tramos.d30, f.datos.tramos.d60, f.datos.tramos.d90, f.datos.tramos.d90mas]),
       },
     ],
   });
-  const porTramo = serie(hist, d.fotos.filter((f) => !f.datos.reconstruida), (p) => ({ ...p.tramos }), (f) => ({ ...f.datos.tramos }));
+  const porTramo = serie(hist, empresa !== 'todas' ? [] : d.fotos.filter((f) => !f.datos.reconstruida), (p) => ({ ...vista(p, empresa).tramos }), (f) => ({ ...f.datos.tramos }));
 
   return (
     <Objetivo numero="Objetivo 3.1" titulo="Cartera vencida por antigüedad" subtitulo="Lo mismo que el 3.0, abierto en tramos: no es igual deber hace 30 días que hace más de 90." exportar={exportar}>
@@ -291,10 +422,10 @@ function CarteraPorAntiguedad({ d, hist }: { d: Datos; hist: Hist }) {
         <Grafico titulo="Evolución por tramo" ayuda={`Cómo se movió cada tramo semana a semana. ${NOTA_HIST}`} alto={300}>
           <BarChart data={porTramo} margin={{ top: 12, right: 16, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-            <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} interval="preserveStartEnd" minTickGap={18} />
+            <XAxis dataKey="nombre" stroke={t.axis} fontSize={13} interval="preserveStartEnd" minTickGap={18} />
             <YAxis stroke={t.axis} fontSize={14} width={64} tickFormatter={millones} />
             <Tooltip {...tooltipProps(t)} formatter={(v, n) => [pesos(Number(v)), n]} />
-            <Legend wrapperStyle={{ fontSize: 13 }} />
+            <Legend wrapperStyle={{ fontSize: 14 }} />
             {(['d30', 'd60', 'd90', 'd90mas'] as ClaveTramo[]).map((k) => (
               <Bar key={k} dataKey={k} name={TRAMO_NOMBRE[k]} stackId="a" fill={colores[k]} isAnimationActive={false} />
             ))}
@@ -316,21 +447,7 @@ function CarteraPorAntiguedad({ d, hist }: { d: Datos; hist: Hist }) {
       </div>
 
       <Plegable titulo={`Cartera vencida por cliente (${n0.format(d.clientesVencidos.length)})`} abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
-        <Tabla
-          filas={d.clientesVencidos}
-          clave={(c) => c.partnerId}
-          cols={[
-            { k: 'cli', titulo: 'Cliente', izq: true, valor: (c) => c.nombre },
-            { k: 'ab', titulo: 'Cartera abierta', hint: 'Todo lo que el cliente debe en facturas, vencido o no.', valor: (c) => c.carteraAbierta, ver: (c) => pesos(c.carteraAbierta) },
-            { k: 'ven', titulo: 'Vencida', valor: (c) => c.vencida, ver: (c) => pesos(c.vencida) },
-            { k: 'd30', titulo: '1–30', valor: (c) => c.d30, ver: (c) => pesos(c.d30) },
-            { k: 'd60', titulo: '31–60', valor: (c) => c.d60, ver: (c) => pesos(c.d60) },
-            { k: 'd90', titulo: '61–90', valor: (c) => c.d90, ver: (c) => pesos(c.d90) },
-            { k: 'd90m', titulo: '+90', valor: (c) => c.d90mas, ver: (c) => pesos(c.d90mas) },
-            { k: 'dias', titulo: 'Atraso máx.', hint: 'Días de atraso de su factura vencida más vieja.', valor: (c) => c.diasMaxVencido, ver: (c) => `${n0.format(c.diasMaxVencido)} d` },
-            { k: 'pct', titulo: '% vencido', hint: 'Vencida ÷ cartera abierta del cliente.', valor: (c) => c.pctVencido, ver: (c) => pct(c.pctVencido, 1) },
-          ]}
-        />
+        <ClientesVencidos clientes={d.clientesVencidos} />
       </Plegable>
     </Objetivo>
   );
@@ -338,23 +455,33 @@ function CarteraPorAntiguedad({ d, hist }: { d: Datos; hist: Hist }) {
 
 /* ───────────────────────────── 3.2 Exposición crediticia ───────────────────────────── */
 
-function Exposicion({ d, hist }: { d: Datos; hist: Hist }) {
+function Exposicion({ d, hist, empresa }: { d: Datos; hist: Hist; empresa: Empresa }) {
   const t = useChartTheme();
   const [abierto, setAbierto] = useState(false);
   const e = d.exposicion;
+  const filtrada = empresa !== 'todas';
+  const porEmp = [
+    { clave: 'factura' as const, nombre: nombreEmpresa('factura'), ...e.porEmpresa.factura },
+    { clave: 'presupuesto' as const, nombre: nombreEmpresa('presupuesto'), ...e.porEmpresa.presupuesto },
+  ];
   const semanal = serie(hist, d.fotos.filter((f) => !f.datos.reconstruida), (p) => ({ porCobrar: rm(p.porCobrar), cheques: rm(p.cheques), pedidos: 0 }), (f) => ({ porCobrar: rm(f.datos.exposicion.porCobrar), cheques: rm(f.datos.exposicion.cheques), pedidos: rm(f.datos.exposicion.pedidos) ?? 0 }));
   const exportar = (): DocumentoExport => ({
     archivo: 'exposicion-crediticia',
     titulo: 'Exposición crediticia por cliente',
-    subtitulo: `Al ${fechaCorta(d.asOf)}`,
+    subtitulo: `Al ${fechaCorta(d.asOf)} · ${nombreEmpresa(empresa)}`,
     resumen: [
       ['Crédito total otorgado', plata(e.total)],
       ['Por cobrar', plata(e.porCobrar)],
       ['Cheques en cartera', plata(e.cheques)],
       ['Pedidos sin entregar', plata(e.pedidos)],
-      ['Límite de crédito (suma)', plata(e.limite)],
+      ...(filtrada ? [] : [['Límite de crédito (suma)', plata(e.limite)] as [string, string]]),
     ],
     tablas: [
+      {
+        nombre: 'Por empresa',
+        columnas: [{ titulo: 'Empresa' }, { titulo: 'Por cobrar', formato: 'pesos' }, { titulo: 'Cheques', formato: 'pesos' }, { titulo: 'Pedidos pendientes', formato: 'pesos' }, { titulo: 'Total crédito', formato: 'pesos' }, { titulo: 'Clientes', formato: 'num' }],
+        filas: porEmp.map((x) => [x.nombre, x.porCobrar, x.cheques, x.pedidos, x.total, x.clientes]),
+      },
       {
         nombre: 'Por cliente',
         columnas: [{ titulo: 'Cliente' }, { titulo: 'Por cobrar', formato: 'pesos' }, { titulo: 'Cheques', formato: 'pesos' }, { titulo: 'Pedidos pendientes', formato: 'pesos' }, { titulo: 'Total crédito', formato: 'pesos' }, { titulo: 'Límite', formato: 'pesos' }],
@@ -380,8 +507,27 @@ function Exposicion({ d, hist }: { d: Datos; hist: Hist }) {
         referencia="de crédito otorgado"
         detalle={`Por cobrar ${pesosM(e.porCobrar)} + cheques en cartera ${pesosM(e.cheques)} + pedidos sin entregar ${pesosM(e.pedidos)}.`}
         hint="Es el mismo total de Finanzas > Crédito y Cheques: saldo por cobrar (incluye Presupuesto) + cheques de terceros en cartera con fecha de pago de hoy en adelante + pedidos confirmados sin entregar, sin las empresas del grupo."
-        lateral={{ valor: pesosM(e.limite), etiqueta: 'límite de crédito (suma)', hint: 'Suma del límite de crédito cargado en cada cliente en Odoo.' }}
+        lateral={filtrada ? undefined : { valor: pesosM(e.limite), etiqueta: 'límite de crédito (suma)', hint: 'Suma del límite de crédito cargado en cada cliente en Odoo.' }}
       />
+      <div className="rounded-lg border border-slate-800 bg-slate-900">
+        <Tabla
+          filas={porEmp}
+          clave={(x) => x.clave}
+          cols={[
+            { k: 'emp', titulo: 'Empresa', izq: true, hint: 'El límite de crédito no se muestra por empresa: es del cliente (lo que debe en las dos juntas).', valor: (x) => x.nombre },
+            { k: 'cob', titulo: 'Por cobrar', valor: (x) => x.porCobrar, ver: (x) => pesos(x.porCobrar) },
+            { k: 'che', titulo: 'Cheques', hint: 'Cheques de terceros en cartera, según la compañía que los recibió.', valor: (x) => x.cheques, ver: (x) => pesos(x.cheques) },
+            { k: 'ped', titulo: 'Pedidos pendientes', hint: 'Lo que falta facturar de pedidos confirmados sin entregar, según la empresa que factura cada línea.', valor: (x) => x.pedidos, ver: (x) => pesos(x.pedidos) },
+            { k: 'tot', titulo: 'Total crédito', valor: (x) => x.total, ver: (x) => pesos(x.total) },
+            { k: 'cli', titulo: 'Clientes', valor: (x) => x.clientes, ver: (x) => n0.format(x.clientes) },
+          ]}
+        />
+      </div>
+      {filtrada ? (
+        <p className="rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-3 text-sm text-slate-400">
+          El crédito semana a semana se arma con los saldos de todas las empresas juntas; elegí "Ambas empresas" para verlo.
+        </p>
+      ) : (
       <Grafico
         titulo="Crédito otorgado, semana a semana"
         ayuda={`Por cobrar y cheques en cartera cada semana desde enero. Los pedidos sin entregar solo aparecen en las fotos congeladas (Odoo no guarda cuándo se entregó cada pedido). ${NOTA_HIST}`}
@@ -389,26 +535,27 @@ function Exposicion({ d, hist }: { d: Datos; hist: Hist }) {
       >
         <BarChart data={semanal} margin={{ top: 12, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
-          <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} interval="preserveStartEnd" minTickGap={18} />
+          <XAxis dataKey="nombre" stroke={t.axis} fontSize={13} interval="preserveStartEnd" minTickGap={18} />
           <YAxis stroke={t.axis} fontSize={14} width={64} tickFormatter={millones} />
           <Tooltip {...tooltipProps(t)} formatter={(v, n) => [pesos(Number(v)), n]} />
-          <Legend wrapperStyle={{ fontSize: 13 }} />
+          <Legend wrapperStyle={{ fontSize: 14 }} />
           <Bar dataKey="porCobrar" name="Por cobrar" stackId="a" fill={t.primary} isAnimationActive={false} />
           <Bar dataKey="cheques" name="Cheques en cartera" stackId="a" fill={t.secondary} isAnimationActive={false} />
           <Bar dataKey="pedidos" name="Pedidos sin entregar (solo fotos)" stackId="a" fill={t.mutedBar} isAnimationActive={false} />
         </BarChart>
       </Grafico>
+      )}
       <Plegable titulo={`Exposición por cliente (${n0.format(e.clientes.length)})`} abierto={abierto} onToggle={() => setAbierto((v) => !v)}>
         <Tabla
           filas={e.clientes}
           clave={(c) => c.partnerId}
           cols={[
             { k: 'cli', titulo: 'Cliente', izq: true, valor: (c) => c.nombre },
-            { k: 'cob', titulo: 'Por cobrar', hint: 'Saldo abierto en deudores por ventas (Frontera Living + Presupuesto).', valor: (c) => c.porCobrar, ver: (c) => pesos(c.porCobrar) },
+            { k: 'cob', titulo: 'Por cobrar', hint: `Saldo abierto en deudores por ventas (${empresa === 'todas' ? 'Frontera Living + Presupuesto' : nombreEmpresa(empresa)}).`, valor: (c) => c.porCobrar, ver: (c) => pesos(c.porCobrar) },
             { k: 'che', titulo: 'Cheques', hint: 'Cheques de terceros en cartera con fecha de pago de hoy en adelante.', valor: (c) => c.cheques, ver: (c) => pesos(c.cheques) },
             { k: 'ped', titulo: 'Pedidos pendientes', hint: 'Lo que falta facturar de pedidos confirmados sin entregar.', valor: (c) => c.pedidos, ver: (c) => pesos(c.pedidos) },
             { k: 'tot', titulo: 'Total crédito', valor: (c) => c.total, ver: (c) => pesos(c.total) },
-            { k: 'lim', titulo: 'Límite', valor: (c) => c.limite, ver: (c) => (c.limite > 0 ? pesos(c.limite) : '—') },
+            ...(filtrada ? [] : [{ k: 'lim', titulo: 'Límite', valor: (c: (typeof e.clientes)[number]) => c.limite, ver: (c: (typeof e.clientes)[number]) => (c.limite > 0 ? pesos(c.limite) : '—') }]),
           ]}
         />
       </Plegable>
@@ -428,6 +575,14 @@ function CreditoEvaluado() {
 
 function ExcesoLimite({ d }: { d: Datos }) {
   const x = d.exceso;
+  if (!x.aplica)
+    return (
+      <Objetivo numero="Objetivo 3.4" titulo="Exceso de límite de crédito" subtitulo="Clientes cuyo crédito otorgado supera el límite que tienen cargado.">
+        <p className="rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-6 text-sm text-slate-400">
+          El límite de crédito es del cliente, no de cada empresa: se compara contra lo que debe en Frontera Living y Presupuesto juntas. Elegí "Ambas empresas" arriba para ver los clientes excedidos.
+        </p>
+      </Objetivo>
+    );
   const exportar = (): DocumentoExport => ({
     archivo: 'exceso-limite-credito',
     titulo: 'Exceso de límite de crédito',
@@ -515,11 +670,13 @@ function Fotos({ d, onBorrar }: { d: Datos; onBorrar: (fecha: string) => void })
 /* ───────────────────────────── Pestaña ───────────────────────────── */
 
 function Inner() {
-  const q = useApiQuery<Datos>(['finanzas-credito'], '/api/finanzas-credito');
+  const [empresaUi, setEmpresaUi] = useState<EmpresaFinanzas>('ambas');
+  const empresa = EMPRESA_API[empresaUi];
+  const q = useApiQuery<Datos>(['finanzas-credito', empresa], `/api/finanzas-credito?empresa=${empresa}`);
   const d = q.data;
   const hq = useApiQuery<PuntoHistorico[]>(['finanzas-credito-historico'], '/api/finanzas-credito?historico=1');
   const hist = hq.data ?? null;
-  const { sincronizando, errorSync, forzarSync } = useForzarSync<Datos>(['finanzas-credito'], '/api/finanzas-credito?refresh=1');
+  const { sincronizando, errorSync, forzarSync } = useForzarSync<Datos>(['finanzas-credito', empresa], `/api/finanzas-credito?refresh=1&empresa=${empresa}`);
   const [congelando, setCongelando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
 
@@ -572,6 +729,7 @@ function Inner() {
 
   return (
     <div className="flex flex-col gap-6">
+      <SelectorEmpresa empresa={empresaUi} onChange={setEmpresaUi} />
       <div className="flex flex-wrap items-center justify-end gap-3">
         <div className="flex flex-col items-end gap-2">
           <BotonSync sincronizando={sincronizando} onClick={forzarSync} title="Vuelve a leer de Odoo (facturas, cheques y pedidos) sin esperar los 10 minutos de la caché." />
@@ -594,9 +752,9 @@ function Inner() {
             </p>
           )}
           <div className="flex flex-col gap-8">
-            <Incobrabilidad d={d} hist={hist} congelar={botonCongelar} />
-            <CarteraPorAntiguedad d={d} hist={hist} />
-            <Exposicion d={d} hist={hist} />
+            <Incobrabilidad d={d} hist={hist} congelar={botonCongelar} empresa={empresa} />
+            <CarteraPorAntiguedad d={d} hist={hist} empresa={empresa} />
+            <Exposicion d={d} hist={hist} empresa={empresa} />
             <CreditoEvaluado />
             <ExcesoLimite d={d} />
             <Fotos d={d} onBorrar={borrar} />

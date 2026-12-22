@@ -84,6 +84,8 @@ export interface ClienteCreditoRow {
   limiteCredito: number;
   /** Suma de cheques de terceros recibidos, en cualquier estado salvo Rechazado. */
   totalChequesActivos: number;
+  /** Parte de `totalChequesActivos` recibida por la compañía Presupuesto (el resto es de Frontera Living). */
+  totalChequesActivosPresupuesto: number;
   /**
    * Suma por línea de pedido pendiente: línea facturable por Frontera
    * Living (o sin empresa asignada) → `(price_subtotal -
@@ -124,12 +126,13 @@ export interface CreditoClientesData {
 
 interface PartnerAgg {
   chequesActivos: number;
+  chequesPresupuesto: number;
   pedidosPendientes: number;
   pedidosPendientesPresupuesto: number;
 }
 
 export async function getCreditoClientes(): Promise<CreditoClientesData> {
-  type ChequeRow = { partner_id: [number, string] | false; amount: number; payment_date: string | false };
+  type ChequeRow = { partner_id: [number, string] | false; amount: number; payment_date: string | false; company_id: [number, string] | false };
   type PendingOrderRow = { id: number; partner_id: [number, string] | false };
   type OrderLineRow = {
     order_id: [number, string];
@@ -151,7 +154,7 @@ export async function getCreditoClientes(): Promise<CreditoClientesData> {
         ['payment_date', '>=', today],
         ['partner_id', 'not in', EXCLUDED_PARTNER_IDS],
       ],
-      fields: ['partner_id', 'amount', 'payment_date'],
+      fields: ['partner_id', 'amount', 'payment_date', 'company_id'],
     }),
     searchReadAll<PendingOrderRow>({
       model: 'sale.order',
@@ -189,7 +192,7 @@ export async function getCreditoClientes(): Promise<CreditoClientesData> {
   function bucket(id: number): PartnerAgg {
     let a = byPartner.get(id);
     if (!a) {
-      a = { chequesActivos: 0, pedidosPendientes: 0, pedidosPendientesPresupuesto: 0 };
+      a = { chequesActivos: 0, chequesPresupuesto: 0, pedidosPendientes: 0, pedidosPendientesPresupuesto: 0 };
       byPartner.set(id, a);
     }
     return a;
@@ -201,6 +204,7 @@ export async function getCreditoClientes(): Promise<CreditoClientesData> {
     if (!c.partner_id || !c.payment_date) continue;
     const [id] = c.partner_id;
     bucket(id).chequesActivos += c.amount;
+    if (c.company_id && c.company_id[0] === PRESUPUESTO_COMPANY_ID) bucket(id).chequesPresupuesto += c.amount;
 
     const month = c.payment_date.slice(0, 7);
     monthTotals.set(month, (monthTotals.get(month) ?? 0) + c.amount);
@@ -252,7 +256,7 @@ export async function getCreditoClientes(): Promise<CreditoClientesData> {
     // reportables, se descartan.
     .filter((p) => p.name)
     .map((p) => {
-      const a = byPartner.get(p.id) ?? { chequesActivos: 0, pedidosPendientes: 0, pedidosPendientesPresupuesto: 0 };
+      const a = byPartner.get(p.id) ?? { chequesActivos: 0, chequesPresupuesto: 0, pedidosPendientes: 0, pedidosPendientesPresupuesto: 0 };
       const porCobrarPresu = porCobrarPresupuesto.get(p.id) ?? 0;
       const totalPorCobrar = p.credit + porCobrarPresu;
       return {
@@ -262,6 +266,7 @@ export async function getCreditoClientes(): Promise<CreditoClientesData> {
         totalPorCobrarPresupuesto: porCobrarPresu,
         limiteCredito: p.credit_limit,
         totalChequesActivos: a.chequesActivos,
+        totalChequesActivosPresupuesto: a.chequesPresupuesto,
         pedidosPendientes: a.pedidosPendientes,
         pedidosPendientesPresupuesto: a.pedidosPendientesPresupuesto,
         totalCredito: a.chequesActivos + totalPorCobrar + a.pedidosPendientes,

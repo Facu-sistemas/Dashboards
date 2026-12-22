@@ -16,6 +16,23 @@ import type { OdooDomain } from './types';
 
 type M2O = [number, string] | false;
 
+/**
+ * Empresa que emite el documento. En Odoo hay dos compañías con cartera: Frontera Living S.A (id 1, factura real, a plazo) y
+ * Presupuesto (id 2, "presupuesto", se cobra contado). Cambia la metodología de cobro, por eso se pueden ver por separado.
+ * (Las compañías JAFRANGALU, 19 y 22, son las equivalentes de otra razón social: 22 es su "presupuesto".)
+ */
+export type Empresa = 'todas' | 'factura' | 'presupuesto';
+export const EMPRESAS_FILTRO: { clave: Empresa; etiqueta: string }[] = [
+  { clave: 'todas', etiqueta: 'Todas' },
+  { clave: 'factura', etiqueta: 'Frontera Living (facturas)' },
+  { clave: 'presupuesto', etiqueta: 'Presupuesto' },
+];
+const COMPANIAS_PRESUPUESTO = [2, 22];
+export type TipoDocumento = 'Factura' | 'Presupuesto';
+export const tipoDeCompania = (companyId: number): TipoDocumento => (COMPANIAS_PRESUPUESTO.includes(companyId) ? 'Presupuesto' : 'Factura');
+export const esEmpresa = (v: unknown): v is Empresa => v === 'todas' || v === 'factura' || v === 'presupuesto';
+const coincide = (empresa: Empresa, companyId: number) => empresa === 'todas' || (empresa === 'presupuesto') === COMPANIAS_PRESUPUESTO.includes(companyId);
+
 /** Partners que el filtro de Andy deja afuera, más las empresas del grupo (Frontera Living S.A y Presupuesto). */
 export const EMPRESAS_GRUPO = [1, 7];
 
@@ -68,8 +85,21 @@ export interface MesIncobrabilidad {
   pct: number | null;
 }
 
+/** Una factura o presupuesto vencido de un cliente (para abrir el detalle en la tabla). */
+export interface DocumentoVencido {
+  id: number;
+  numero: string;
+  tipo: TipoDocumento;
+  /** Mes de la factura (YYYY-MM). */
+  mes: string | null;
+  vence: string;
+  atraso: number;
+  saldo: number;
+}
+
 export interface ClienteVencido {
   partnerId: number;
+  documentos: DocumentoVencido[];
   nombre: string;
   carteraAbierta: number;
   vencida: number;
@@ -105,9 +135,20 @@ export interface FotoDatos {
   reconstruida?: boolean;
 }
 
+/** Crédito otorgado de una empresa (sin el límite: el límite es por cliente, no por empresa). */
+export interface ExposicionEmpresa {
+  porCobrar: number;
+  cheques: number;
+  pedidos: number;
+  total: number;
+  clientes: number;
+}
+
 export interface RiesgoCredito {
   /** Día en que se calculó (hoy, hora Argentina). */
   asOf: string;
+  /** Empresa por la que se filtró (cartera, antigüedad y exposición). */
+  empresa: Empresa;
   cartera: {
     abierta: number;
     vencida: number;
@@ -127,12 +168,16 @@ export interface RiesgoCredito {
     cheques: number;
     pedidos: number;
     limite: number;
+    /** Las dos empresas lado a lado, siempre (no depende del filtro). */
+    porEmpresa: { factura: ExposicionEmpresa; presupuesto: ExposicionEmpresa };
     clientes: { partnerId: number; nombre: string; porCobrar: number; cheques: number; pedidos: number; total: number; limite: number }[];
   };
   exceso: {
     clientes: ClienteExceso[];
     cantidad: number;
     monto: number;
+    /** false = el filtro es de una sola empresa: el límite de crédito es del cliente (suma de las dos), no se mide por empresa. */
+    aplica: boolean;
     /** Clientes con crédito pero sin límite cargado en Odoo (límite 0): no se puede medir exceso. */
     sinLimite: number;
     conLimite: number;
@@ -155,17 +200,22 @@ export function datosParaFoto(r: RiesgoCredito): FotoDatos {
   };
 }
 
-async function calcular(): Promise<RiesgoCredito> {
+type Factura = {
+  id: number;
+  name: string;
+  partner_id: M2O;
+  company_id: M2O;
+  invoice_date: string | false;
+  invoice_date_due: string | false;
+  amount_residual_signed: number;
+  amount_total_signed: number;
+};
+
+/** Lo que se lee de Odoo (una sola vez, 10 minutos): el filtro por empresa se aplica después, en memoria. */
+async function cargarBase() {
   const hoy = getArgentinaTodayIso();
   const excluidos = await partnersExcluidosMedicion();
   const hace12 = `${Number(hoy.slice(0, 4)) - 1}-${hoy.slice(5, 7)}-01`;
-  type Factura = {
-    partner_id: M2O;
-    invoice_date: string | false;
-    invoice_date_due: string | false;
-    amount_residual_signed: number;
-    amount_total_signed: number;
-  };
   const [abiertas, ultimas, credito] = await Promise.all([
     searchReadAll<Factura>({
       model: 'account.move',
@@ -175,10 +225,10 @@ async function calcular(): Promise<RiesgoCredito> {
         ['payment_state', 'in', ['not_paid', 'partial']],
         ['partner_id', 'not in', excluidos],
       ],
-      fields: ['partner_id', 'invoice_date', 'invoice_date_due', 'amount_residual_signed', 'amount_total_signed'],
+      fields: ['name', 'partner_id', 'company_id', 'invoice_date', 'invoice_date_due', 'amount_residual_signed', 'amount_total_signed'],
     }),
     // Todo lo facturado en los últimos 12 meses (para el % vencido por mes de factura).
-    searchReadAll<Pick<Factura, 'invoice_date' | 'amount_total_signed'>>({
+    searchReadAll<Pick<Factura, 'invoice_date' | 'amount_total_signed' | 'company_id'>>({
       model: 'account.move',
       domain: [
         ['move_type', '=', 'out_invoice'],
@@ -186,10 +236,20 @@ async function calcular(): Promise<RiesgoCredito> {
         ['invoice_date', '>=', hace12],
         ['partner_id', 'not in', excluidos],
       ],
-      fields: ['invoice_date', 'amount_total_signed'],
+      fields: ['invoice_date', 'amount_total_signed', 'company_id'],
     }),
     getCreditoClientes(),
   ]);
+  return { hoy, excluidos: new Set(excluidos), abiertas, ultimas, credito };
+}
+
+const getBase = () => withTtlCache('finanzas-credito:base', 10 * 60 * 1000, cargarBase);
+
+async function calcular(empresa: Empresa): Promise<RiesgoCredito> {
+  const base = await getBase();
+  const { hoy, excluidos, credito } = base;
+  const abiertas = base.abiertas.filter((f) => coincide(empresa, f.company_id ? f.company_id[0] : 1));
+  const ultimas = base.ultimas.filter((f) => coincide(empresa, f.company_id ? f.company_id[0] : 1));
 
   // ── Cartera y antigüedad ──
   const tramoMonto: Record<ClaveTramo, number> = { d30: 0, d60: 0, d90: 0, d90mas: 0 };
@@ -209,7 +269,7 @@ async function calcular(): Promise<RiesgoCredito> {
     clientesConDeuda.add(id);
     let c = porCliente.get(id);
     if (!c) {
-      c = { partnerId: id, nombre: f.partner_id ? f.partner_id[1] : 'Sin cliente', carteraAbierta: 0, vencida: 0, d30: 0, d60: 0, d90: 0, d90mas: 0, facturasVencidas: 0, diasMaxVencido: 0, pctVencido: null };
+      c = { partnerId: id, documentos: [], nombre: f.partner_id ? f.partner_id[1] : 'Sin cliente', carteraAbierta: 0, vencida: 0, d30: 0, d60: 0, d90: 0, d90mas: 0, facturasVencidas: 0, diasMaxVencido: 0, pctVencido: null };
       porCliente.set(id, c);
     }
     c.carteraAbierta += monto;
@@ -226,6 +286,7 @@ async function calcular(): Promise<RiesgoCredito> {
     c[tramo.clave] += monto;
     c.facturasVencidas += 1;
     c.diasMaxVencido = Math.max(c.diasMaxVencido, atraso);
+    c.documentos.push({ id: f.id, numero: f.name, tipo: tipoDeCompania(f.company_id ? f.company_id[0] : 1), mes, vence: f.invoice_date_due, atraso, saldo: monto });
     if (mes) vencidoMes.set(mes, (vencidoMes.get(mes) ?? 0) + monto);
   }
 
@@ -234,7 +295,7 @@ async function calcular(): Promise<RiesgoCredito> {
 
   const clientesVencidos = [...porCliente.values()]
     .filter((c) => c.vencida > 0)
-    .map((c) => ({ ...c, pctVencido: pctDe(c.vencida, c.carteraAbierta) }))
+    .map((c) => ({ ...c, documentos: c.documentos.sort((a, b) => b.atraso - a.atraso), pctVencido: pctDe(c.vencida, c.carteraAbierta) }))
     .sort((a, b) => b.vencida - a.vencida);
 
   // ── % vencido por mes de factura (últimos 12 meses + el actual) ──
@@ -251,19 +312,49 @@ async function calcular(): Promise<RiesgoCredito> {
   });
 
   // ── Exposición y exceso de límite ──
-  // Solo clientes con crédito otorgado hoy: los que tienen límite cargado pero no deben nada no cuentan.
-  const clientesCredito = credito.clientes.filter((c) => !EMPRESAS_GRUPO.includes(c.partnerId) && c.totalCredito > 0);
-  const expo = clientesCredito.reduce(
-    (a, c) => ({ total: a.total + c.totalCredito, porCobrar: a.porCobrar + c.totalPorCobrar, cheques: a.cheques + c.totalChequesActivos, pedidos: a.pedidos + c.pedidosPendientes, limite: a.limite + c.limiteCredito }),
+  // Solo clientes con crédito otorgado hoy, y sin lo que Andy deja afuera de la medición (fideicomisos, empleados, bonos, venta online…):
+  // los que tienen límite cargado pero no deben nada no cuentan.
+  const clientesCredito = credito.clientes.filter((c) => !excluidos.has(c.partnerId) && c.totalCredito > 0);
+  const partes = (c: (typeof clientesCredito)[number]) => ({
+    factura: { porCobrar: c.totalPorCobrar - c.totalPorCobrarPresupuesto, cheques: c.totalChequesActivos - c.totalChequesActivosPresupuesto, pedidos: c.pedidosPendientes - c.pedidosPendientesPresupuesto },
+    presupuesto: { porCobrar: c.totalPorCobrarPresupuesto, cheques: c.totalChequesActivosPresupuesto, pedidos: c.pedidosPendientesPresupuesto },
+  });
+  const sumaEmpresa = (clave: 'factura' | 'presupuesto'): ExposicionEmpresa => {
+    const r: ExposicionEmpresa = { porCobrar: 0, cheques: 0, pedidos: 0, total: 0, clientes: 0 };
+    for (const c of clientesCredito) {
+      const p = partes(c)[clave];
+      const t = p.porCobrar + p.cheques + p.pedidos;
+      if (t <= 0) continue;
+      r.porCobrar += p.porCobrar;
+      r.cheques += p.cheques;
+      r.pedidos += p.pedidos;
+      r.total += t;
+      r.clientes += 1;
+    }
+    return r;
+  };
+  const filas = clientesCredito
+    .map((c) => {
+      const p = partes(c);
+      const sel = empresa === 'todas' ? { porCobrar: c.totalPorCobrar, cheques: c.totalChequesActivos, pedidos: c.pedidosPendientes } : p[empresa];
+      return { partnerId: c.partnerId, nombre: c.partnerName, porCobrar: sel.porCobrar, cheques: sel.cheques, pedidos: sel.pedidos, total: sel.porCobrar + sel.cheques + sel.pedidos, limite: empresa === 'todas' ? c.limiteCredito : 0 };
+    })
+    .filter((c) => c.total > 0);
+  const expo = filas.reduce(
+    (a, c) => ({ total: a.total + c.total, porCobrar: a.porCobrar + c.porCobrar, cheques: a.cheques + c.cheques, pedidos: a.pedidos + c.pedidos, limite: a.limite + c.limite }),
     { total: 0, porCobrar: 0, cheques: 0, pedidos: 0, limite: 0 }
   );
-  const exceso: ClienteExceso[] = clientesCredito
-    .filter((c) => c.limiteCredito > 0 && c.totalCredito > c.limiteCredito)
-    .map((c) => ({ partnerId: c.partnerId, nombre: c.partnerName, totalCredito: c.totalCredito, limite: c.limiteCredito, exceso: c.totalCredito - c.limiteCredito, excesoPct: c.limiteCredito >= LIMITE_SIMBOLICO ? ((c.totalCredito - c.limiteCredito) / c.limiteCredito) * 100 : null }))
-    .sort((a, b) => b.exceso - a.exceso);
+  const aplicaLimite = empresa === 'todas';
+  const exceso: ClienteExceso[] = aplicaLimite
+    ? filas
+        .filter((c) => c.limite > 0 && c.total > c.limite)
+        .map((c) => ({ partnerId: c.partnerId, nombre: c.nombre, totalCredito: c.total, limite: c.limite, exceso: c.total - c.limite, excesoPct: c.limite >= LIMITE_SIMBOLICO ? ((c.total - c.limite) / c.limite) * 100 : null }))
+        .sort((a, b) => b.exceso - a.exceso)
+    : [];
 
   return {
     asOf: hoy,
+    empresa,
     cartera: {
       abierta,
       vencida,
@@ -279,18 +370,20 @@ async function calcular(): Promise<RiesgoCredito> {
     clientesVencidos,
     exposicion: {
       ...expo,
-      clientes: clientesCredito.map((c) => ({ partnerId: c.partnerId, nombre: c.partnerName, porCobrar: c.totalPorCobrar, cheques: c.totalChequesActivos, pedidos: c.pedidosPendientes, total: c.totalCredito, limite: c.limiteCredito })),
+      porEmpresa: { factura: sumaEmpresa('factura'), presupuesto: sumaEmpresa('presupuesto') },
+      clientes: filas,
     },
     exceso: {
       clientes: exceso,
       cantidad: exceso.length,
       monto: exceso.reduce((s, c) => s + c.exceso, 0),
-      sinLimite: clientesCredito.filter((c) => c.limiteCredito <= 0).length,
-      conLimite: clientesCredito.filter((c) => c.limiteCredito > 0).length,
+      aplica: aplicaLimite,
+      sinLimite: aplicaLimite ? filas.filter((c) => c.limite <= 0).length : 0,
+      conLimite: aplicaLimite ? filas.filter((c) => c.limite > 0).length : 0,
     },
   };
 }
 
-export function getRiesgoCredito(): Promise<RiesgoCredito> {
-  return withTtlCache('finanzas-credito:datos', 10 * 60 * 1000, calcular);
+export function getRiesgoCredito(empresa: Empresa = 'todas'): Promise<RiesgoCredito> {
+  return withTtlCache(`finanzas-credito:datos:${empresa}`, 10 * 60 * 1000, () => calcular(empresa));
 }
