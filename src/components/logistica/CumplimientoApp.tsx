@@ -178,7 +178,7 @@ function Inner() {
       </div>
       <p className="text-xs text-slate-400">
         Días corridos entre el fin de fabricación de la unidad y su remito de salida a cliente, ponderado por unidades y asignado al mes del despacho. Cada unidad despachada se ata a la fabricación de la que salió: por trazabilidad directa de Odoo si existe y, si no, FIFO por producto
-        (la fabricación terminada más vieja con saldo). Hasta {LOG05.objetivo} días cumple (verde), de {LOG05.objetivo} a 10 alerta (amarillo) y más de 10 no cumple (rojo). Trimestre y acumulado se calculan con todas las unidades despachadas del período.
+        (la fabricación terminada más vieja con saldo). Hasta {LOG05.objetivo} días cumple (verde), de {LOG05.objetivo} a 10 alerta (amarillo) y más de 10 no cumple (rojo). Trimestre y acumulado se calculan con todas las unidades despachadas del período. No se cuentan la reventa ni la categoría PI / Block Espuma (bloques de espuma, producto intermedio): se ignoran en este indicador.
       </p>
 
       <div className="flex flex-wrap items-center gap-2 text-xs" title="Kanban = producto SIN la ruta MTO (reabastecer sobre pedido) tildada en Odoo; con MTO tildada es No Kanban. Vale para colchones, sillones y cualquier producto. La metodología de cálculo es la misma para los dos. Los filtros (política, familia, producto y período) se aplican después de asignar las unidades, y afectan a los KPIs, el evolutivo y las dos tablas.">
@@ -252,7 +252,7 @@ function Inner() {
               label="Unidades despachadas"
               exacto={`${general.unidadesDespachadas.toLocaleString('es-AR')} unidades`}
               sub={`${n0.format(filas.length)} productos`}
-              hint={'DE DÓNDE SALE: unidades de producto fabricado en remitos de salida a cliente del período (stock.move hechos hacia Partners/Customers, sin devoluciones). La reventa no se cuenta porque no se fabrica.'}
+              hint={'DE DÓNDE SALE: unidades de producto fabricado en remitos de salida a cliente del período (stock.move hechos hacia Partners/Customers, sin devoluciones). La reventa no se cuenta porque no se fabrica, ni la categoría PI / Block Espuma (producto intermedio, se ignora en Logística).'}
             >
               {n0.format(general.unidadesDespachadas)}
             </Kpi>

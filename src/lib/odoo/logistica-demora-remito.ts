@@ -17,11 +17,13 @@ import { familiasDeCategorias, type FamiliaRotacion } from './logistica-rotacion
  * fabricaciones posteriores al remito. La historia que se lee arranca el 1/1 del año anterior (stock inicial y fabricaciones de meses
  * anteriores). Una orden puede abastecer varios remitos y un remito consumir varias órdenes. Lo que no encuentra fabricación queda "sin
  * trazabilidad" (stock inicial, fabricado antes de la historia leída). La demora se asigna al mes del despacho; el promedio, el desvío y el
- * % dentro de objetivo se ponderan por unidades. Las devoluciones no cuentan y la reventa queda afuera (no se fabrica).
+ * % dentro de objetivo se ponderan por unidades. Las devoluciones no cuentan; la reventa (no se fabrica) y la categoría PI / Block Espuma (producto intermedio) quedan afuera.
  */
 
 const CUSTOMERS = 'Partners/Customers';
 const ARG_UTC_OFFSET_H = 3;
+/** Categoría "PI / Block Espuma" de Odoo (producto intermedio, bloques de espuma): se ignora en Logística, con sus subcategorías. */
+export const BLOCK_ESPUMA_CATEG_ID = 26;
 const CHUNK = 500;
 const NIVELES = 5;
 const TTL_ABIERTO_MS = 5 * 60_000;
@@ -88,7 +90,7 @@ async function movimientosPorId(ids: number[]): Promise<MoveRow[]> {
 const vacioMes = (mes: string): DemoraMes => ({ mes, futuro: mes > mesActual(), productos: [], excesos: 0 });
 
 export function getDemoraMes(mes: string): Promise<DemoraMes> {
-  return conCachePersistente('demora4', mes, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, async () => {
+  return conCachePersistente('demora5', mes, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, async () => {
     if (mes > mesActual()) return vacioMes(mes);
     return (await pasadaAnio(Number(mes.slice(0, 4)))).get(mes) ?? vacioMes(mes);
   });
@@ -157,7 +159,14 @@ async function calcularAnio(year: number): Promise<Map<string, DemoraMes>> {
     const m = meta.get(id);
     return (m?.categ ? familias.get(m.categ[0]) : undefined) ?? 'otros';
   };
-  const productosFab = pids.filter((id) => familiaDe(id) !== 'reventa');
+  const categsBlock = new Set<number>();
+  const categIds = [...new Set([...meta.values()].flatMap((m) => (m.categ ? [m.categ[0]] : [])))];
+  if (categIds.length) {
+    const cats = await searchReadAll<{ id: number; parent_path: string }>({ model: 'product.category', domain: [['id', 'in', categIds]], fields: ['parent_path'] });
+    for (const c of cats) if (String(c.parent_path ?? '').split('/').includes(String(BLOCK_ESPUMA_CATEG_ID))) categsBlock.add(c.id);
+  }
+  const esBlock = (id: number) => { const c = meta.get(id)?.categ; return !!c && categsBlock.has(c[0]); };
+  const productosFab = pids.filter((id) => familiaDe(id) !== 'reventa' && !esBlock(id));
 
   // Órdenes terminadas de esos productos desde el inicio de la historia.
   const ordenes: { id: number; name: string; product_id: [number, string]; date_finished: string | false; qty_produced: number; product_qty: number; origin: string | false }[] = [];
