@@ -150,6 +150,7 @@ export const AREAS: AreaConfig[] = [
     tabs: [
       { slug: 'plan-produccion', name: 'Plan de Producción' },
       { slug: 'productividad', name: 'Productividad' },
+      { slug: 'scrap', name: 'Scrap' },
       { slug: 'seguimiento-mo', name: 'Seguimiento MO' },
       { slug: 'lineas-dotacion', name: 'Líneas y dotación' },
       { slug: 'mas-detalles', name: 'Más Detalles' },

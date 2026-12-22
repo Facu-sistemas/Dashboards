@@ -12,6 +12,7 @@ import MasDetallesTab from '@/components/manufactura/MasDetallesTab.astro';
 import LineasDotacionTab from '@/components/manufactura/LineasDotacionTab.astro';
 import PlanProduccionTab from '@/components/manufactura/PlanProduccionTab.astro';
 import ProductividadTab from '@/components/manufactura/ProductividadTab.astro';
+import ScrapTab from '@/components/manufactura/ScrapTab.astro';
 import MapaDepositoTab from '@/components/almacen/MapaDepositoTab.astro';
 import HistorialTab from '@/components/almacen/HistorialTab.astro';
 import CarpinteriaTab from '@/components/produccion/CarpinteriaTab.astro';
@@ -141,6 +142,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'manufactura' && tabSlug === 'lineas-dotacion' && <LineasDotacionTab />}
   {area.slug === 'manufactura' && tabSlug === 'plan-produccion' && <PlanProduccionTab />}
   {area.slug === 'manufactura' && tabSlug === 'productividad' && <ProductividadTab />}
+  {area.slug === 'manufactura' && tabSlug === 'scrap' && <ScrapTab />}
   {area.slug === 'almacen' && tabSlug === 'mapa-deposito' && <MapaDepositoTab />}
   {area.slug === 'almacen' && tabSlug === 'historial' && <HistorialTab />}
   {area.slug === 'planta' && tabSlug === 'calculadora-carpinteria' && <CarpinteriaTab />}
