@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HORAS_DIA } from './odoo/rrhh-quincena';
 import {
   evaluarEmpleadoAusentismo,
+  FUERA_DEL_AUSENTISMO,
   HORAS_DIA_AUSENTISMO,
   MOTIVO_SIN_JUSTIFICAR,
   MOTIVO_TARDE,
@@ -30,6 +31,12 @@ const parcial = (tipo: string, desde: string, horas: number): LicenciaAus => ({ 
 describe('constantes', () => {
   it('las horas por día son las mismas que usa la conciliación de Horas', () => {
     expect(HORAS_DIA_AUSENTISMO).toBe(HORAS_DIA);
+  });
+});
+
+describe('FUERA_DEL_AUSENTISMO', () => {
+  it('tiene a Chiappero y a Coronel (pedido de RRHH, 22/12)', () => {
+    expect([...FUERA_DEL_AUSENTISMO.keys()].sort((a, b) => a - b)).toEqual([3, 1253]);
   });
 });
 

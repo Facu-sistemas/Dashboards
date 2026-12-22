@@ -233,7 +233,7 @@ function AusentismoInner({ hoy }: Props) {
 
       {data && (
         <p className="text-xs text-slate-500">
-          Se mide hasta el {hastaTxt}: el día en curso no cuenta hasta que cierra. {data.empleadosEvaluados} personas que fichan. Antes del {formatFechaIso(data.inicioDatos).slice(0, 5)} no se mide: el fichaje estaba en prueba.
+          Se mide hasta el {hastaTxt}: el día en curso no cuenta hasta que cierra. {data.empleadosEvaluados} personas que fichan. Antes del {formatFechaIso(data.inicioDatos).slice(0, 5)} no se mide: el fichaje estaba en prueba.{data.excluidos.length > 0 && ` No se miden, a pedido de RRHH: ${data.excluidos.join(', ')}.`}
         </p>
       )}
 
