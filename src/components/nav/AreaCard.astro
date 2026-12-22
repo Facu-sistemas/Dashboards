@@ -114,7 +114,7 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     }
   }
 
-  /* ---- Estilos opcionales v1 (industrial) y v2 (plano técnico): solo con <html data-estilo="v1|v2">. Sin estilo, estos bloques no se ven. ---- */
+  /* ---- Estilos opcionales v1 (industrial) y v2 (terminal): solo con <html data-estilo="v1|v2">. Sin estilo, estos bloques no se ven. ---- */
   .lg-card-head,
   .lg-card-bgicon,
   .lg-card-enter,
@@ -122,7 +122,7 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     display: none;
   }
   /* Estructura compartida por los dos estilos. */
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card {
     min-height: 220px;
     padding: 1.1rem 1.25rem 1.25rem;
     overflow: hidden;
@@ -134,20 +134,20 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
       transform 0.15s,
       box-shadow 0.15s;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card:hover,
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card:focus-visible {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card:hover,
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card:focus-visible {
     transform: translate(var(--lg-hx, 0px), var(--lg-hy, 0px));
     box-shadow: var(--lg-shh);
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card:focus-visible {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card:focus-visible {
     outline: 3px solid currentColor;
     outline-offset: 3px;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card .area-card__arrow,
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card .area-card__icon {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card .area-card__arrow,
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card .area-card__icon {
     display: none;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .lg-card-head {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .lg-card-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -155,7 +155,7 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     position: relative;
     z-index: 1;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .lg-card-code {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .lg-card-code {
     font-family: var(--font-mono-l);
     font-size: 0.75rem;
     font-weight: 600;
@@ -163,12 +163,12 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     text-transform: uppercase;
     color: rgb(var(--slate-500));
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .lg-card-square {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .lg-card-square {
     width: 14px;
     height: 14px;
     background: currentColor;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .lg-card-bgicon {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .lg-card-bgicon {
     display: block;
     position: absolute;
     right: -28px;
@@ -182,10 +182,10 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     mask-image: linear-gradient(160deg, transparent 25%, #000 85%);
     pointer-events: none;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card:hover .lg-card-bgicon {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card:hover .lg-card-bgicon {
     opacity: calc(var(--lg-io) + 0.1);
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .lg-card-name {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .lg-card-name {
     position: relative;
     z-index: 1;
     margin-top: 0.6rem;
@@ -194,12 +194,12 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     line-height: 1.05;
     text-transform: uppercase;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card .area-card__text {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card .area-card__text {
     position: relative;
     z-index: 1;
     transform: none !important;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .lg-card-enter {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .lg-card-enter {
     display: block;
     position: relative;
     z-index: 1;
@@ -213,19 +213,19 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     opacity: 0;
     transition: opacity 0.15s;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card:hover .lg-card-enter,
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card:focus-visible .lg-card-enter {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card:hover .lg-card-enter,
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card:focus-visible .lg-card-enter {
     opacity: 1;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .lg-card-stripes {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .lg-card-stripes {
     display: block;
     position: absolute;
     inset: auto 0 0 0;
     transform: translateY(8px);
     transition: transform 0.15s;
   }
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card:hover .lg-card-stripes,
-  :global(:root:is([data-estilo='v1'], [data-estilo='v2'])) .area-card:focus-visible .lg-card-stripes {
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card:hover .lg-card-stripes,
+  :global(:root:is([data-estilo='v1'], [data-estilo='v2'], [data-estilo='v4'])) .area-card:focus-visible .lg-card-stripes {
     transform: translateY(0);
   }
 
@@ -244,56 +244,118 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     background: repeating-linear-gradient(-45deg, currentColor 0 10px, transparent 10px 20px);
   }
 
-  /* v2: línea fina punteada, marcador circular tipo mira, nombre liviano, marco con cotas en las esquinas
-     y una línea de acento que sube al pasar el mouse. */
-  :global(:root[data-estilo='v2']) .area-card::before {
-    display: block;
-    content: '';
-    position: absolute;
-    inset: 6px;
-    padding: 0;
-    border-radius: 0;
-    opacity: 1;
-    z-index: 0;
-    -webkit-mask: none;
-    mask: none;
-    background:
-      linear-gradient(rgb(var(--slate-500)), rgb(var(--slate-500))) top left / 12px 1px no-repeat,
-      linear-gradient(rgb(var(--slate-500)), rgb(var(--slate-500))) top left / 1px 12px no-repeat,
-      linear-gradient(rgb(var(--slate-500)), rgb(var(--slate-500))) top right / 12px 1px no-repeat,
-      linear-gradient(rgb(var(--slate-500)), rgb(var(--slate-500))) top right / 1px 12px no-repeat,
-      linear-gradient(rgb(var(--slate-500)), rgb(var(--slate-500))) bottom left / 12px 1px no-repeat,
-      linear-gradient(rgb(var(--slate-500)), rgb(var(--slate-500))) bottom left / 1px 12px no-repeat,
-      linear-gradient(rgb(var(--slate-500)), rgb(var(--slate-500))) bottom right / 12px 1px no-repeat,
-      linear-gradient(rgb(var(--slate-500)), rgb(var(--slate-500))) bottom right / 1px 12px no-repeat;
-    transition: inset 0.2s;
+  /* v4 (terminal): la card es una "ventana" de consola: código con prompt ">", LED del color del área, nombre en mono
+     y un cursor de bloque que parpadea al pasar el mouse. */
+  :global(:root[data-estilo='v4']) .area-card::before {
+    display: none;
   }
-  :global(:root[data-estilo='v2']) .area-card:hover::before,
-  :global(:root[data-estilo='v2']) .area-card:focus-visible::before {
-    inset: 3px;
+  :global(:root[data-estilo='v4']) .lg-card-head {
+    border-bottom: 1px dashed rgb(var(--lg-bd) / 0.55);
   }
-  :global(:root[data-estilo='v2']) .lg-card-head {
-    border-bottom: 1px dashed rgb(var(--lg-bd) / 0.6);
+  :global(:root[data-estilo='v4']) .lg-card-code::before {
+    content: '> ';
+    color: rgb(var(--brand-400));
   }
-  :global(:root[data-estilo='v2']) .lg-card-square {
-    width: 12px;
-    height: 12px;
-    border: 2px solid currentColor;
+  :global(:root[data-estilo='v4']) .lg-card-square {
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
-    background: transparent;
-    box-shadow: inset 0 0 0 2px rgb(var(--slate-900)), inset 0 0 0 6px currentColor;
+    background: currentColor;
+    box-shadow:
+      0 0 8px currentColor,
+      0 0 2px currentColor;
+  }
+  :global(:root[data-estilo='v4']) .lg-card-name {
+    font-family: var(--font-mono-l);
+    font-size: 1.15rem;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: -0.01em;
+    text-shadow: var(--tm-glow);
+  }
+  :global(:root[data-estilo='v4']) .lg-card-enter {
+    color: rgb(var(--brand-400));
+  }
+  :global(:root[data-estilo='v4']) .lg-card-stripes {
+    inset: auto 1.25rem 1.25rem auto;
+    width: 10px;
+    height: 18px;
+    background: rgb(var(--brand-400));
+    box-shadow: var(--tm-glow);
+    transform: none;
+    opacity: 0;
+    transition: none;
+  }
+  :global(:root[data-estilo='v4']) .area-card:hover .lg-card-stripes,
+  :global(:root[data-estilo='v4']) .area-card:focus-visible .lg-card-stripes {
+    transform: none;
+    opacity: 1;
+    animation: tm-blink 1s steps(1) infinite;
+  }
+  :global(:root[data-estilo='v4']) .lg-card-bgicon {
+    stroke-width: 0.9;
+    color: rgb(var(--brand-400));
+  }
+
+  /* v2 (minimalista premium, claro y oscuro): sin ícono de fondo ni cursor; código chico arriba, nombre y descripción abajo, y un punto de color. */
+  :global(:root[data-estilo='v2']) .area-card {
+    min-height: 200px;
+    padding: 1.5rem;
+  }
+  :global(:root[data-estilo='v2']) .area-card {
+    animation: prem-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-delay: calc(var(--i) * 45ms);
+    transition:
+      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.45s,
+      border-color 0.3s;
+  }
+  :global(:root[data-estilo='v2']) .area-card:hover,
+  :global(:root[data-estilo='v2']) .area-card:focus-visible {
+    border-color: rgb(var(--slate-100));
+  }
+  :global(:root[data-estilo='v2']) .area-card .area-card__arrow {
+    display: block;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    color: rgb(var(--slate-100));
+  }
+  :global(:root[data-estilo='v2']) .area-card::before {
+    display: none;
   }
   :global(:root[data-estilo='v2']) .lg-card-name {
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    font-size: 1.55rem;
+    text-transform: none;
   }
+  :global(:root[data-estilo='v2']) .lg-card-head {
+    border-bottom: none;
+    padding-bottom: 0;
+  }
+  :global(:root[data-estilo='v2']) .lg-card-code {
+    font-family: var(--font-sans);
+    font-size: 0.7rem;
+    letter-spacing: 0.14em;
+  }
+  :global(:root[data-estilo='v2']) .lg-card-code::before {
+    content: none;
+  }
+  :global(:root[data-estilo='v2']) .lg-card-square {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    box-shadow: none;
+  }
+  :global(:root[data-estilo='v2']) .lg-card-name {
+    margin-top: auto;
+    font-family: var(--font-sans);
+    font-size: 1.3rem;
+    font-weight: 500;
+    letter-spacing: -0.025em;
+    text-shadow: none;
+  }
+  :global(:root[data-estilo='v2']) .lg-card-bgicon,
+  :global(:root[data-estilo='v2']) .lg-card-enter,
   :global(:root[data-estilo='v2']) .lg-card-stripes {
-    height: 3px;
-    background: currentColor;
-  }
-  :global(:root[data-estilo='v2']) .lg-card-bgicon {
-    stroke-width: 0.9;
+    display: none;
   }
 
   /* ---- V3 (liquid glass): la card conserva su estructura (ícono + texto) y se vuelve vidrio con brillo que sigue al cursor. ---- */

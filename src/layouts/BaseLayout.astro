@@ -2,7 +2,7 @@
 // Manrope servida desde el propio sitio (antes Google Fonts: CSS bloqueante + 2 conexiones extra a otros dominios, lo que más pesa en el celular).
 import '@fontsource-variable/manrope';
 import '@/styles/global.css';
-// Estilos opcionales v1 (industrial), v2 (plano técnico) y v3 (liquid glass): fuentes propias y hoja de estilo. El CSS solo aplica con <html data-estilo="v1|v2|v3">;
+// Estilos opcionales v1 (industrial), v2 (terminal) y v3 (liquid glass) y v4 (terminal): fuentes propias y hoja de estilo. El CSS solo aplica con <html data-estilo="v1|v2|v3|v4">;
 // los archivos de fuente se bajan únicamente si algún texto las usa, o sea, solo con el estilo activo.
 import '@fontsource/barlow/400.css';
 import '@fontsource/barlow/500.css';
@@ -10,6 +10,7 @@ import '@fontsource/barlow/600.css';
 import '@fontsource/barlow-condensed/600.css';
 import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
+import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import '@/styles/estilo-industrial.css';
@@ -66,9 +67,9 @@ const manifest = ruta.startsWith('/fichaje')
       try {
         const stored = localStorage.getItem('theme');
         if (stored === 'light') document.documentElement.setAttribute('data-theme', 'light');
-        // Estilo visual opcional (eje aparte del claro/oscuro): v1 industrial, v2 plano técnico, v3 liquid glass. 'legacy' era el nombre viejo de v1.
+        // Estilo visual opcional (eje aparte del claro/oscuro): v1 industrial, v2 terminal, v3 liquid glass. 'legacy' era el nombre viejo de v1.
         const estilo = localStorage.getItem('estilo');
-        if (estilo === 'v1' || estilo === 'v2' || estilo === 'v3') document.documentElement.setAttribute('data-estilo', estilo);
+        if (estilo === 'v1' || estilo === 'v2' || estilo === 'v3' || estilo === 'v4') document.documentElement.setAttribute('data-estilo', estilo);
         else if (estilo === 'legacy') {
           document.documentElement.setAttribute('data-estilo', 'v1');
           localStorage.setItem('estilo', 'v1');
@@ -140,11 +141,12 @@ const manifest = ruta.startsWith('/fichaje')
                 <span data-theme-label>Tema</span>
               </button>
               <div class="px-3 pb-1 pt-2 text-[11px] uppercase tracking-wide text-slate-500">Estilo</div>
-              <div class="mx-1.5 mb-1.5 flex overflow-hidden rounded-xl border border-slate-700 text-xs" role="group" aria-label="Estilo visual" title="Normal es la web de siempre; V1 es industrial (bordes gruesos, sombras duras), V2 plano técnico (líneas finas y grilla) y V3 liquid glass (vidrio y aurora). Solo cambia en este navegador.">
-                <button type="button" data-estilo-op="" aria-pressed="false" class="flex-1 px-2 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">Normal</button>
-                <button type="button" data-estilo-op="v1" aria-pressed="false" class="flex-1 border-l border-slate-700 px-2 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V1</button>
-                <button type="button" data-estilo-op="v2" aria-pressed="false" class="flex-1 border-l border-slate-700 px-2 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V2</button>
-                <button type="button" data-estilo-op="v3" aria-pressed="false" class="flex-1 border-l border-slate-700 px-2 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V3</button>
+              <div class="mx-1.5 mb-1.5 flex overflow-hidden rounded-xl border border-slate-700 text-xs" role="group" aria-label="Estilo visual" title="Normal es la web de siempre; V1 es industrial (bordes gruesos, sombras duras), V2 minimalista premium en Helvetica, V3 liquid glass (vidrio y aurora) y V4 terminal (fósforo verde). Solo cambia en este navegador.">
+                <button type="button" data-estilo-op="" aria-pressed="false" class="flex-1 px-1.5 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">Normal</button>
+                <button type="button" data-estilo-op="v1" aria-pressed="false" class="flex-1 border-l border-slate-700 px-1.5 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V1</button>
+                <button type="button" data-estilo-op="v2" aria-pressed="false" class="flex-1 border-l border-slate-700 px-1.5 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V2</button>
+                <button type="button" data-estilo-op="v3" aria-pressed="false" class="flex-1 border-l border-slate-700 px-1.5 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V3</button>
+                <button type="button" data-estilo-op="v4" aria-pressed="false" class="flex-1 border-l border-slate-700 px-1.5 py-1.5 text-slate-300 transition-colors hover:bg-slate-800">V4</button>
               </div>
               <div class="my-1 h-px bg-slate-800"></div>
               <button
@@ -192,7 +194,7 @@ const manifest = ruta.startsWith('/fichaje')
           });
         }
 
-        // Estilo visual opcional (v1 industrial / v2 plano técnico): se guarda por navegador (localStorage) igual que el tema.
+        // Estilo visual opcional (v1 industrial / v2 terminal): se guarda por navegador (localStorage) igual que el tema.
         const opciones = document.querySelectorAll("[data-estilo-op]");
         if (opciones.length) {
           const pintar = () => {
