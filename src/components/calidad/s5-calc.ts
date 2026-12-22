@@ -23,6 +23,8 @@ export interface Auditoria {
 export interface S5Guardado {
   disponible: boolean;
   auditorias: Auditoria[];
+  /** Objetivos mensuales del tablero de Odoo (solo en la respuesta del API). */
+  objetivos?: Objetivos5s;
 }
 
 export const NOMBRE_S: Record<NumS, { corto: string; nombre: string; hint: string }> = {
@@ -441,11 +443,31 @@ export const OBJETIVOS_5S: { desde: string; pct: number }[] = [
   { desde: '2027-03', pct: 85 },
   { desde: '2027-04', pct: 90 },
 ];
-/** Objetivo vigente en un mes 'YYYY-MM'. */
+/** Objetivo fijo vigente en un mes 'YYYY-MM' (se usa solo si Odoo no tiene el objetivo cargado). */
 export function objetivo5sDelMes(mes: string): number {
   let pct = OBJETIVOS_5S[0]!.pct;
   for (const o of OBJETIVOS_5S) if (mes >= o.desde) pct = o.pct;
   return pct;
+}
+
+/** Filas del bloque "OBJETIVOS ORDEN Y LIMPIEZA" del tablero de Odoo: Línea 3S, Almacén 4S y Producto Terminado 4S. */
+export type ClaveObjetivo5s = 'l3s' | 'almacen4s' | 'pt4s';
+/** Año ('2026') → clave → 12 objetivos en % (enero..diciembre; null = mes sin objetivo cargado). */
+export type Objetivos5s = Record<string, Partial<Record<ClaveObjetivo5s, (number | null)[]>>>;
+
+/** Claves de Odoo de lo que se está midiendo: la Línea 4S promedia Almacén y Producto Terminado. */
+export const CLAVES_LINEA: Record<Linea, ClaveObjetivo5s[]> = { '3s': ['l3s'], '4s': ['almacen4s', 'pt4s'] };
+export const CLAVES_AREA: Record<string, ClaveObjetivo5s[]> = { 'Almacén': ['almacen4s'], 'Depósito producto terminado': ['pt4s'] };
+
+/**
+ * Objetivo de un mes 'YYYY-MM' para esas filas del tablero de Odoo (promedio si son varias). Si Odoo no tiene ese mes cargado
+ * cae al objetivo fijo de `objetivo5sDelMes`.
+ */
+export function objetivo5s(mes: string, claves: ClaveObjetivo5s[], objetivos?: Objetivos5s): number {
+  const anio = mes.slice(0, 4);
+  const i = Number(mes.slice(5, 7)) - 1;
+  const vals = claves.map((c) => objetivos?.[anio]?.[c]?.[i]).filter((v): v is number => v != null);
+  return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : objetivo5sDelMes(mes);
 }
 
 /** Mismo semáforo que el SGC ISO 9001: rojo hasta 84%, amarillo 85–89%, verde desde 90%. */

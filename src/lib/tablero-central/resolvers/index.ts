@@ -30,6 +30,7 @@ import { stockRotacion } from './stockRotacion';
 import { auditoria5s3s, auditoria5s4s, auditoria5sAlmacen, auditoria5sDeposito } from './auditoria5s';
 import { productividadMo } from './productividadMo';
 import { scrap } from './scrap';
+import { ncAbiertasDe } from './ncAbiertas';
 
 /**
  * Registro de resolvers por clave (la del campo `resolver` del catálogo). Los indicadores cuya clave no está acá se
@@ -74,6 +75,10 @@ export const RESOLVERS: Record<string, Resolver> = {
   auditoria5sAlmacen,
   productividadMo,
   scrap,
+  ncAbiertasProduccion: ncAbiertasDe('produccion'),
+  ncAbiertasComercial: ncAbiertasDe('comercial'),
+  ncAbiertasLogistica: ncAbiertasDe('logistica'),
+  ncAbiertasAdministracion: ncAbiertasDe('administracion'),
   // Resultado de auditoría de calidad = avance del SGC ISO 9001 (mismo cálculo que el indicador de avance SGC)
   auditoriaCalidad: avanceSgc,
 };

@@ -59,7 +59,7 @@ function S5Inner() {
       </div>
       {error && <p className="rounded border border-status-red/40 bg-status-red/10 px-3 py-2 text-sm text-status-red">{error}</p>}
       {vista === 'resumen' ? (
-        <S5Resumen seguimiento={seguimiento} onCargar={() => setVista('auditorias')} />
+        <S5Resumen seguimiento={seguimiento} onCargar={() => setVista('auditorias')} objetivos={query.data?.objetivos} />
       ) : (
         <S5Auditorias auditorias={auditorias} onGuardar={guardar} onBorrar={borrar} />
       )}

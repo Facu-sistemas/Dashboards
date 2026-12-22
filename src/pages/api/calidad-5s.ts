@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { borrarAuditoria5s, guardarAuditoria5s, leer5s } from '@/lib/supabase/calidad-5s';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
 import { puedeEditarSgc } from '@/lib/calidad-sgc-permisos';
+import { getObjetivos5sSeguro } from '@/lib/odoo/objetivos-5s';
 
 export const prerender = false;
 
@@ -33,7 +34,10 @@ const leerBody = async (request: Request) => {
 // GET /api/calidad-5s — todas las auditorías cargadas.
 export const GET: APIRoute = async ({ locals }) => {
   if (!puedeVer(locals)) return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
-  return handleApiRoute(() => leer5s());
+  return handleApiRoute(async () => {
+    const [datos, objetivos] = await Promise.all([leer5s(), getObjetivos5sSeguro()]);
+    return { ...datos, objetivos };
+  });
 };
 
 // POST /api/calidad-5s — alta o edición de una auditoría (upsert por id).
