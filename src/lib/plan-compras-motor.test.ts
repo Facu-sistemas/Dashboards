@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { calcularMotor, type EntradaInsumo, type ParametrosMotor, type PoliticaInsumo } from './plan-compras-motor';
+import politica from '@/data/plan-compras-politica.json';
+import type { ProveedorPago } from './plan-compras-motor';
+import fixture from './__fixtures__/plan-compras-motor.json';
+
+// El motor tiene que dar lo mismo que la planilla Presupuesto_MP_Escenarios_v8 con las mismas entradas (691 insumos, corte 17/12/2026).
+const prm: ParametrosMotor = {
+  drivers: fixture.drivers as Record<string, number[]>,
+  produccionHistorica: fixture.produccionHistorica,
+  mesesHistoria: 4,
+  diasQuedan: 14,
+  semanasPorMes: 52 / 12,
+  leadTimeDias: { Local: 14, Brasil: 40, China: 90, 'China c/ respaldo local': 90 },
+  seguridadSemanas: { Local: { A: 1, B: 2, C: 4 }, Brasil: { A: 4, B: 4, C: 4 }, China: { A: 6, B: 6, C: 6 }, 'China c/ respaldo local': { A: 2, B: 2, C: 4 } },
+  claseAHasta: 0.8,
+  claseBHasta: 0.95,
+  pago: politica.pago,
+};
+const porNombre = new Map((politica.insumos as PoliticaInsumo[]).map((p) => [p.n, p]));
+const tablaProv = new Map((politica.proveedores as (ProveedorPago & { n: string })[]).map((p) => [p.n, p]));
+const entradas: EntradaInsumo[] = fixture.insumos.map((f) => {
+  const pol = porNombre.get(f.n)!;
+  return { pol, costo: f.costo, stock: f.stock, ocLlegan: f.oc as [number, number, number, number], consumoHistorico: f.al, proveedor: tablaProv.get(pol.p ?? ''), ocPago: { pagada: f.ac, dias: f.ad, iva: f.ae } };
+});
+const out = calcularMotor(entradas, prm);
+const cerca = (a: number, b: number) => Math.abs(a - b) <= 1e-5 * Math.max(1, Math.abs(b));
+
+describe('motor de compras de MP vs planilla', () => {
+  it('cruza todos los insumos con su política', () => {
+    expect(entradas.every((e) => e.pol)).toBe(true);
+  });
+  it('coeficiente, clase, seguridad y estado', () => {
+    fixture.insumos.forEach((f, i) => {
+      expect(cerca(out[i]!.coeficiente, f.coef), `coef ${f.n}`).toBe(true);
+      expect(out[i]!.clase, `clase ${f.n}`).toBe(f.clase);
+      expect(cerca(out[i]!.seguridadSem, f.seg), `seg ${f.n}`).toBe(true);
+      expect(out[i]!.estado, `estado ${f.n}`).toBe(f.estado);
+    });
+  });
+  it('consumo, compra al llegar y OC a emitir mes a mes', () => {
+    fixture.insumos.forEach((f, i) => {
+      f.cons.forEach((v, k) => expect(cerca(out[i]!.consumo[k]!, v), `consumo ${f.n} mes ${k}`).toBe(true));
+      f.compra.forEach((v, k) => expect(cerca(out[i]!.compra[k]!, v), `compra ${f.n} mes ${k}`).toBe(true));
+      f.oce.forEach((v, k) => expect(cerca(out[i]!.ocEmitir[k]!, v), `oc a emitir ${f.n} mes ${k}`).toBe(true));
+    });
+  });
+});
+
+describe('pago en $ vs planilla', () => {
+  it('tipo de compra, plazo y % al emitir', () => {
+    fixture.insumos.forEach((f, i) => {
+      expect(out[i]!.compraTipo, `tipo ${f.n}`).toBe(f.tipo);
+      expect(cerca(out[i]!.diasPago, f.dias), `dias ${f.n}`).toBe(true);
+      expect(cerca(out[i]!.pctEmitir, f.fo), `fo ${f.n}`).toBe(true);
+    });
+  });
+  it('pago de cada mes', () => {
+    fixture.insumos.forEach((f, i) => f.pago.forEach((v, k) => expect(cerca(out[i]!.pago[k]!, v), `pago ${f.n} mes ${k}: ${out[i]!.pago[k]} vs ${v}`).toBe(true)));
+  });
+});
+
+describe('alerta de quiebre vs planilla', () => {
+  it('meses cubiertos y alerta', () => {
+    fixture.insumos.forEach((f, i) => {
+      const x = f as typeof f & { gz: number; ha: string };
+      expect(out[i]!.mesesCubiertos, `meses cubiertos ${f.n}`).toBe(x.gz);
+      expect(out[i]!.alertaQuiebre, `alerta ${f.n}`).toBe(x.ha);
+    });
+  });
+});
+
+describe('stock al cierre vs planilla', () => {
+  it('stock proyectado de cada mes', () => {
+    fixture.insumos.forEach((f, i) => {
+      const x = f as typeof f & { sc: number[] };
+      x.sc.forEach((v, k) => expect(cerca(out[i]!.stockCierre[k]!, v), `stock cierre ${f.n} mes ${k}: ${out[i]!.stockCierre[k]} vs ${v}`).toBe(true));
+    });
+  });
+});
