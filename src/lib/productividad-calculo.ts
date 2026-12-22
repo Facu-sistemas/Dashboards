@@ -19,7 +19,8 @@ export function calcularProductividad(data: ProductividadPuestos, vista: VistaSe
   const gente = data.personas.filter((p) => en(p.sector) && (op.conLideres || !p.lider));
   const prod = data.produccion.filter((f) => en(f.sector) && f.dia < data.hoy && (op.conSospechosos || !f.sospechoso)).reduce((s, f) => s + f.horas, 0);
   const fich = gente.reduce((s, p) => s + Object.entries(p.horas).reduce((t, [d, h]) => (d < data.hoy ? t + h : t), 0), 0);
-  return { prod, fich, personas: gente.length, pct: fich > 0 ? (prod / fich) * 100 : null };
+  // Una persona prestada puede tener dos filas (su sector y el de destino): se cuenta una vez.
+  return { prod, fich, personas: new Set(gente.map((p) => p.id)).size, pct: fich > 0 ? (prod / fich) * 100 : null };
 }
 
 /** Un mes cuenta como «con reloj» si ficharon al menos tantas personas de Producción (noviembre 2026: más de 100). */

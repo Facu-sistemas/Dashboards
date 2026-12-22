@@ -61,6 +61,20 @@ export default function SgcHallazgos({
   // Tablero por dueño: cuántos hallazgos abiertos tiene cada uno (lo finalizado ya no cuenta). El objetivo de todos es cero.
   const porDueno = useMemo(() => abiertasPorDueno(hallazgos), [hallazgos]);
 
+  // Tablero por responsable (el original de Laura, sigue conviviendo con el de dueños): cuántos abiertos tiene cada uno.
+  const porResp = useMemo(() => {
+    const m = new Map<string, { sin: number; proc: number; fin: number }>();
+    for (const h of hallazgos) {
+      const k = h.responsable || 'Sin asignar';
+      const v = m.get(k) ?? { sin: 0, proc: 0, fin: 0 };
+      if (h.estado === 'sin_tratamiento') v.sin++;
+      else if (h.estado === 'en_proceso') v.proc++;
+      else v.fin++;
+      m.set(k, v);
+    }
+    return [...m.entries()].sort((a, b) => b[1].sin * 10 + b[1].proc - (a[1].sin * 10 + a[1].proc));
+  }, [hallazgos]);
+
   const guardar = (h: Hallazgo) => {
     onChange(hallazgos.some((x) => x.id === h.id) ? hallazgos.map((x) => (x.id === h.id ? h : x)) : [...hallazgos, h]);
     setEdit(null);
@@ -109,6 +123,32 @@ export default function SgcHallazgos({
                     ))}
                   </span>
                 )}
+              </button>
+            );
+          })}
+        </div>
+      </Section>
+
+      <Section title="¿Quién tiene hallazgos abiertos?" subtitle="Detalle por responsable, dentro de cada dueño. Tocá un responsable para filtrar la lista. Rojo = sin tratamiento, amarillo = en proceso, verde = cerrado.">
+        <div className="flex flex-wrap gap-2">
+          {porResp.map(([r, v]) => {
+            const total = v.sin + v.proc + v.fin;
+            return (
+              <button
+                key={r}
+                onClick={() => setResp(resp === r ? 'todos' : r)}
+                title={`${r}: ${v.sin} sin tratamiento, ${v.proc} en proceso, ${v.fin} finalizados`}
+                className={`flex min-w-[9rem] flex-col gap-1.5 rounded-md border px-3 py-2 text-left transition ${resp === r ? 'border-brand-500 bg-slate-800' : 'border-slate-800 hover:border-slate-600'}`}
+              >
+                <span className="flex items-center justify-between gap-2 text-xs text-slate-300">
+                  <span className="truncate">{r}</span>
+                  <span className="font-semibold text-slate-100">{v.sin + v.proc}</span>
+                </span>
+                <span className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <span className="bg-status-red" style={{ width: `${(v.sin / total) * 100}%` }} />
+                  <span className="bg-status-yellow" style={{ width: `${(v.proc / total) * 100}%` }} />
+                  <span className="bg-status-green" style={{ width: `${(v.fin / total) * 100}%` }} />
+                </span>
               </button>
             );
           })}

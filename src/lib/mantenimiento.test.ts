@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { agrupar, alertasDe, fechaArgentina, horasEntre, resumir, type ParadaMant } from './mantenimiento';
+import { agruparMotivos, contarDiasHabiles, indicadorCriticas, agrupar, alertasDe, fechaArgentina, horasEntre, resumir, type ParadaMant } from './mantenimiento';
 
 const base = (o: Partial<ParadaMant>): ParadaMant => ({
   id: 1,
   nombre: 'x',
   tipo: 'correctivo',
   tipoProblema: 'Falla',
+  equipoId: 10,
   equipo: 'CERRADORA 1',
   codigo: 'COS-001',
   tecnico: 'David Quinteros',
@@ -76,5 +77,51 @@ describe('resumir y agrupar', () => {
   it('agrupa por técnico y usa "Sin asignar" si falta', () => {
     const g = agrupar([...ps, base({ id: 4, tecnico: '', horasParada: 1 })], 'tecnico');
     expect(g.map((f) => f.clave)).toEqual(['David Quinteros', 'Sin asignar', 'Luciano Solano']);
+  });
+});
+
+describe('contarDiasHabiles', () => {
+  const lunAVie = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00Z`).getUTCDay();
+    return d >= 1 && d <= 5;
+  };
+  it('cuenta lunes a viernes, inclusive', () => {
+    expect(contarDiasHabiles('2026-12-14', '2026-12-20', lunAVie)).toBe(5);
+    expect(contarDiasHabiles('2026-12-19', '2026-12-20', lunAVie)).toBe(0);
+    expect(contarDiasHabiles('2026-12-14', '2026-12-14', lunAVie)).toBe(1);
+  });
+  it('respeta feriados', () => {
+    expect(contarDiasHabiles('2026-12-14', '2026-12-18', (i) => lunAVie(i) && i !== '2026-12-16')).toBe(4);
+  });
+});
+
+describe('indicadorCriticas', () => {
+  const crit = [
+    { equipoId: 10, nombre: 'CERRADORA 1', codigo: 'COS-001', sector: 'Costura' },
+    { equipoId: 20, nombre: 'CNC 1', codigo: 'CNC-001', sector: 'Carpintería' },
+  ];
+  it('horas de parada de críticas ÷ (máquinas × días × jornada)', () => {
+    const ps = [base({ equipoId: 10, horasParada: 8 }), base({ id: 2, equipoId: 10, horasParada: 4 }), base({ id: 3, equipoId: 99, horasParada: 50 })];
+    const r = indicadorCriticas(ps, crit, 10, 8);
+    expect(r.horasParada).toBe(12);
+    expect(r.horasDisponibles).toBe(160);
+    expect(r.pctParada).toBe(7.5);
+    expect(r.filas[0]!.nombre).toBe('CERRADORA 1');
+    expect(r.filas[0]!.disponibilidad).toBe(85);
+    expect(r.filas[1]!.disponibilidad).toBe(100);
+  });
+  it('sin críticas o sin horas disponibles no hay porcentaje', () => {
+    expect(indicadorCriticas([base({})], [], 10, 8).pctParada).toBeNull();
+    expect(indicadorCriticas([base({})], crit, 0, 8).pctParada).toBeNull();
+  });
+  it('la disponibilidad no baja de 0', () => {
+    expect(indicadorCriticas([base({ horasParada: 500 })], crit, 1, 8).filas[0]!.disponibilidad).toBe(0);
+  });
+});
+
+describe('agruparMotivos', () => {
+  it('agrupa por tipo de problema y ordena por horas', () => {
+    const r = agruparMotivos([base({ tipoProblema: 'Falla', horasParada: 2 }), base({ tipoProblema: 'Rotura', horasParada: 5 }), base({ tipoProblema: '', horasParada: 1 }), base({ tipoProblema: 'Falla', horasParada: 2 })]);
+    expect(r.map((x) => [x.motivo, x.paradas, x.horas])).toEqual([['Rotura', 1, 5], ['Falla', 2, 4], ['Sin motivo cargado', 1, 1]]);
   });
 });

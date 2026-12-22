@@ -5,7 +5,7 @@ import { INDICADORES } from './catalogo';
 import type { Accion } from '@/lib/supabase/tablero-central-acciones';
 
 const mk = (indicadorId: string, texto: string, estado: Accion['estado'], fecha: string | null): Accion => ({
-  id: crypto.randomUUID(), indicadorId, texto, estado, fecha, creadoPor: 'dev', actualizadoPor: 'dev', actualizadoEn: '2026-12-21T10:00:00Z',
+  id: crypto.randomUUID(), indicadorId, texto, estado, fecha, responsable: 'Ana Pérez', creadoPor: 'dev', actualizadoPor: 'dev', actualizadoEn: '2026-12-21T10:00:00Z',
 });
 
 describe('exportar acciones', () => {
@@ -17,8 +17,10 @@ describe('exportar acciones', () => {
     const f = filasAcciones(acciones);
     expect(f[0]![0]).toBe('COM-01');
     expect(f[1]![0]).toBe('LOG-02');
-    expect(f[1]![5]).toContain('(vencida)');
-    expect(f[0]![5]).not.toContain('vencida');
+    expect(f[1]![3]).toContain('demoras');
+    expect(f[1]![4]).toBe('Ana Pérez');
+    expect(f[1]![6]).toContain('(vencida)');
+    expect(f[0]![6]).not.toContain('vencida');
   });
   it('CSV con BOM, separador ; y comillas escapadas', () => {
     const csv = accionesACsv(acciones);

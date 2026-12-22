@@ -80,5 +80,4 @@ export const RESOLVERS: Record<string, Resolver> = {
   ncAbiertasLogistica: ncAbiertasDe('logistica'),
   ncAbiertasAdministracion: ncAbiertasDe('administracion'),
   // Resultado de auditoría de calidad = avance del SGC ISO 9001 (mismo cálculo que el indicador de avance SGC)
-  auditoriaCalidad: avanceSgc,
 };

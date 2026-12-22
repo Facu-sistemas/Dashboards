@@ -4,7 +4,7 @@ import type { Accion, EstadoAccion } from '@/lib/supabase/tablero-central-accion
 const CODIGO_AREA = { com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' } as const;
 export const NOMBRE_ESTADO: Record<EstadoAccion, string> = { pendiente: 'Pendiente', en_curso: 'En curso', terminada: 'Terminada', cancelada: 'Cancelada' };
 
-export const COLUMNAS = ['Código', 'Indicador', 'Área', 'Acción', 'Estado', 'Fecha', 'Cargada por', 'Última actualización'] as const;
+export const COLUMNAS = ['Código', 'Indicador', 'Área', 'Acción', 'Responsable', 'Estado', 'Fecha', 'Cargada por', 'Última actualización'] as const;
 
 const fechaAr = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const hoyIso = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
@@ -38,6 +38,7 @@ export function filasAcciones(acciones: Accion[]): string[][] {
         ind.nombre,
         areaNombre.get(ind.area) ?? '',
         a.texto,
+        a.responsable ?? '',
         NOMBRE_ESTADO[a.estado],
         a.fecha ? fechaAr(a.fecha) + (vencida ? ' (vencida)' : '') : '',
         a.creadoPor ?? '',

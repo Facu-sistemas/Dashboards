@@ -115,7 +115,7 @@ function Inner() {
     const todos = filasMes(v, desde, hasta);
     // Un mes sin horas fichadas (antes del reloj y sin reporte cargado) no entra: sumaría producción sin su contraparte e inflaría el %.
     const f = todos.filter((r) => r.fich > 0);
-    return { prod: f.reduce((s, r) => s + r.prod, 0), fich: f.reduce((s, r) => s + r.fich, 0), personas: gente(v).length, historico: f.some((r) => r.historico), sinHoras: todos.length - f.length };
+    return { prod: f.reduce((s, r) => s + r.prod, 0), fich: f.reduce((s, r) => s + r.fich, 0), personas: new Set(gente(v).map((p) => p.id)).size, historico: f.some((r) => r.historico), sinHoras: todos.length - f.length };
   };
   const evolutivo = (v: Vista) => filasMes(v, inicioEvolutivo, hasta);
   const evPlanta = evolutivo('planta');
@@ -151,6 +151,10 @@ function Inner() {
   const sinTiempo = prod.reduce((s, f) => s + f.sinTiempo, 0);
   const totalOrdenes = prod.reduce((s, f) => s + f.ordenes, 0);
   const sinSalida = personas.reduce((s, p) => s + p.sinSalida.filter((d) => d < data!.hoy).length, 0);
+  // Horas de personas prestadas que ya pasaron al sector donde trabajaron (días cerrados del período), sin importar la vista elegida.
+  const prestadas = (data?.personas ?? []).filter((p) => p.prestadoDe && (conLideres || !p.lider));
+  const hsPrestadas = prestadas.reduce((s, p) => s + horasCerradas(p), 0);
+  const personasPrestadas = new Set(prestadas.map((p) => p.id)).size;
   const diasSinFichada = porDia.filter((d) => d.produccion > 0 && d.fichado === 0);
 
   const detalleProd = diaSel ? prod.filter((f) => f.dia === diaSel).sort((a, b) => b.horas - a.horas) : [];
@@ -221,6 +225,16 @@ function Inner() {
               );
             })}
           </div>
+
+          <p className="rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-xs text-slate-400">
+            <Ayuda text={`Si una persona de Living trabaja en una línea de Colchones (o al revés) según «Líneas y dotación» (Producción > Más detalles), sus horas fichadas de ese día cuentan en el sector donde trabajó y no en el de su departamento de Odoo.\n\nDe dónde sale: cada vez que alguien abre esta pantalla o guarda Líneas y dotación se guarda una foto del día (tablas productividad_prestamos y productividad_prestamos_fotos en Supabase). Dotación no guarda horas, solo el día: el día prestado se cuenta completo, no por horas.\n\nLa última foto del día es la que vale.`}>Préstamos entre sectores</Ayuda>
+            {': '}
+            {!data.prestamos?.disponible
+              ? 'todavía no se registran (falta crear las tablas en Supabase): las horas cuentan en el sector del departamento de Odoo de cada persona.'
+              : data.prestamos.primeraFoto
+                ? `${hsPrestadas > 0 ? `${n0.format(hsPrestadas)} hs de ${personasPrestadas} ${personasPrestadas === 1 ? 'persona' : 'personas'} pasaron al sector donde trabajaron en el período. ` : 'ninguna hora prestada en el período. '}Los días anteriores al ${data.prestamos.primeraFoto.split('-').reverse().join('/')} (primera foto) no tienen préstamo: ahí cada persona cuenta en el sector de su departamento.`
+                : 'todavía no hay ninguna foto: desde que se tome la primera, el préstamo se tiene en cuenta; los días anteriores no tienen préstamo.'}
+          </p>
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
             <ProductividadEvolutivo
@@ -341,8 +355,8 @@ function Inner() {
                   <p className="mb-1 text-xs font-medium text-slate-400"><Ayuda text={`Personas que ficharon ese día y cuántas horas suma cada una (entrada a salida). Solo puestos Colaborador nivel 1 a 5 y Responsable operativo.\n\n${ORIGEN_HORAS}`}>{`Quiénes ficharon (${detalleGente.length})`}</Ayuda></p>
                   <ul className="max-h-64 overflow-y-auto text-xs">
                     {detalleGente.map((p) => (
-                      <li key={p.id} className="flex justify-between gap-3 border-b border-slate-800/50 py-1">
-                        <span className="truncate text-slate-300">{p.nombre} <span className="text-slate-500">· {p.puesto}</span></span>
+                      <li key={`${p.id}-${p.sector}`} className="flex justify-between gap-3 border-b border-slate-800/50 py-1">
+                        <span className="truncate text-slate-300">{p.nombre} <span className="text-slate-500">· {p.puesto}</span>{p.prestadoDe && <span title={`Su departamento en Odoo es de ${p.prestadoDe === 'living' ? 'Living' : 'Colchones'}; ese día trabajó en una línea de este sector según «Líneas y dotación», así que sus horas cuentan acá.`} className="ml-1 cursor-help rounded-full bg-status-yellow/20 px-1.5 text-status-yellow">prestado de {p.prestadoDe === 'living' ? 'Living' : 'Colchones'}</span>}</span>
                         <span className="shrink-0 font-mono text-slate-400">{n1.format(p.horas[diaSel]!)} h</span>
                       </li>
                     ))}
@@ -373,15 +387,15 @@ function Inner() {
                       <td className="py-1.5 pr-3">
                         <button type="button" aria-expanded={puestoSel === g.puesto}>{puestoSel === g.puesto ? '▾' : '▸'} {g.puesto}</button>
                       </td>
-                      <td className="py-1.5 pr-3 text-right font-mono">{g.lista.length}</td>
+                      <td className="py-1.5 pr-3 text-right font-mono">{new Set(g.lista.map((p) => p.id)).size}</td>
                       <td className="py-1.5 pr-3 text-right font-mono">{g.jornadas}</td>
                       <td className="py-1.5 pr-3 text-right font-mono">{n0.format(g.total)}</td>
                       <td className="py-1.5 text-right font-mono">{g.jornadas ? n1.format(g.total / g.jornadas) : '—'}</td>
                     </tr>,
                     ...(puestoSel === g.puesto
                       ? g.lista.map((p) => (
-                          <tr key={p.id} className="border-b border-slate-800/30 text-slate-400">
-                            <td className="py-1 pl-6 pr-3">{p.nombre} <span className="text-slate-500">· {p.departamento}</span></td>
+                          <tr key={`${p.id}-${p.sector}`} className="border-b border-slate-800/30 text-slate-400">
+                            <td className="py-1 pl-6 pr-3">{p.nombre} <span className="text-slate-500">· {p.departamento}</span>{p.prestadoDe && <span title="Horas de los días en que estuvo prestado a otro sector (foto diaria de «Líneas y dotación»)." className="ml-1 cursor-help rounded-full bg-status-yellow/20 px-1.5 text-status-yellow">prestado a {p.sector === 'living' ? 'Living' : 'Colchones'}</span>}</td>
                             <td />
                             <td className="py-1 pr-3 text-right font-mono">{p.dias}</td>
                             <td className="py-1 pr-3 text-right font-mono">{n1.format(p.total)}</td>

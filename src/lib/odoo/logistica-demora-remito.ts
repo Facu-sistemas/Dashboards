@@ -3,6 +3,7 @@ import { withTtlCache } from '@/lib/cache';
 import { conCachePersistente } from '@/lib/cache-persistente';
 import { asignarFifo, type Despacho, type Fabricacion } from '@/lib/demora-fifo';
 import { agregarAlGrupo, estadisticas, grupoVacio, sumarGrupos, type GrupoDemora } from '@/lib/demora-grupos';
+import { origenDeOrden, type OrigenFabricacion } from '@/lib/demora-analisis';
 import { getArgentinaTodayIso } from './oee';
 import { familiasDeCategorias, type FamiliaRotacion } from './logistica-rotacion-politica';
 
@@ -42,6 +43,8 @@ export interface LineaDemora {
   cant: number;
   dias: number;
   metodo: 'directo' | 'fifo';
+  /** 'pedido' = la orden se fabricó para un pedido de venta (origen S…); 'stock' = reposición (OP/…), sin origen o manual. */
+  origen: OrigenFabricacion;
 }
 
 export interface ProductoDemora {
@@ -85,7 +88,7 @@ async function movimientosPorId(ids: number[]): Promise<MoveRow[]> {
 const vacioMes = (mes: string): DemoraMes => ({ mes, futuro: mes > mesActual(), productos: [], excesos: 0 });
 
 export function getDemoraMes(mes: string): Promise<DemoraMes> {
-  return conCachePersistente('demora3', mes, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, async () => {
+  return conCachePersistente('demora4', mes, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, async () => {
     if (mes > mesActual()) return vacioMes(mes);
     return (await pasadaAnio(Number(mes.slice(0, 4)))).get(mes) ?? vacioMes(mes);
   });
@@ -157,23 +160,23 @@ async function calcularAnio(year: number): Promise<Map<string, DemoraMes>> {
   const productosFab = pids.filter((id) => familiaDe(id) !== 'reventa');
 
   // Órdenes terminadas de esos productos desde el inicio de la historia.
-  const ordenes: { id: number; name: string; product_id: [number, string]; date_finished: string | false; qty_produced: number; product_qty: number }[] = [];
+  const ordenes: { id: number; name: string; product_id: [number, string]; date_finished: string | false; qty_produced: number; product_qty: number; origin: string | false }[] = [];
   for (let i = 0; i < productosFab.length; i += CHUNK) {
     ordenes.push(
       ...(await searchReadAll<(typeof ordenes)[number]>({
         model: 'mrp.production',
         domain: [['state', '=', 'done'], ['product_id', 'in', productosFab.slice(i, i + CHUNK)], ['date_finished', '>=', utcInicioDia(inicioHistoria)], ['date_finished', '<', utcInicioDia(finExcl)]],
-        fields: ['name', 'product_id', 'date_finished', 'qty_produced', 'product_qty'],
+        fields: ['name', 'product_id', 'date_finished', 'qty_produced', 'product_qty', 'origin'],
       })),
     );
   }
   const fabsPorProducto = new Map<number, Fabricacion[]>();
-  const nombreMo = new Map<number, string>();
+  const origenMo = new Map<number, OrigenFabricacion>();
   for (const o of ordenes) {
     if (!o.date_finished) continue;
     const cantidad = o.qty_produced > 0 ? o.qty_produced : o.product_qty;
     if (!(cantidad > 0)) continue;
-    nombreMo.set(o.id, o.name);
+    origenMo.set(o.id, origenDeOrden(o.origin));
     const lista = fabsPorProducto.get(o.product_id[0]) ?? [];
     lista.push({ id: o.id, nombre: o.name, fecha: fechaArgentina(o.date_finished), cantidad });
     fabsPorProducto.set(o.product_id[0], lista);
@@ -218,7 +221,7 @@ async function calcularAnio(year: number): Promise<Map<string, DemoraMes>> {
       const f = fPorId.get(a.fabricacion)!;
       const p = prod(d.mes);
       agregarAlGrupo(p.g, a.dias, a.cantidad);
-      p.lineas.push({ mo: f.nombre, fab: f.fecha, remito: d.remito, fecha: d.fecha, cant: Math.round(a.cantidad * 1000) / 1000, dias: a.dias, metodo: a.metodo });
+      p.lineas.push({ mo: f.nombre, fab: f.fecha, remito: d.remito, fecha: d.fecha, cant: Math.round(a.cantidad * 1000) / 1000, dias: a.dias, metodo: a.metodo, origen: origenMo.get(a.fabricacion) ?? 'stock' });
     }
     for (const x of res.sinTrazabilidad) {
       const d = dPorId.get(x.despacho)!;

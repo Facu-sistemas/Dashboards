@@ -29,11 +29,11 @@ export function generarPdfAcciones(acciones: Accion[]): jsPDF {
     startY: MARGEN + LOGO_H + 54,
     margin: { left: MARGEN, right: MARGEN, bottom: 36 },
     head: [[...COLUMNAS]],
-    body: filas.length ? filas : [['', '', '', 'Todavía no hay acciones cargadas.', '', '', '', '']],
+    body: filas.length ? filas : [['', '', '', 'Todavía no hay acciones cargadas.', '', '', '', '', '']],
     styles: { fontSize: 8, cellPadding: 4, valign: 'top' },
     headStyles: { fillColor: [30, 41, 59] },
     // Código, estado y fechas angostos; la acción y el indicador se llevan el ancho.
-    columnStyles: { 0: { cellWidth: 44 }, 1: { cellWidth: 130 }, 2: { cellWidth: 70 }, 3: { cellWidth: 'auto' }, 4: { cellWidth: 56 }, 5: { cellWidth: 70 }, 6: { cellWidth: 60 }, 7: { cellWidth: 62 } },
+    columnStyles: { 0: { cellWidth: 44 }, 1: { cellWidth: 130 }, 2: { cellWidth: 70 }, 3: { cellWidth: 'auto' }, 4: { cellWidth: 70 }, 5: { cellWidth: 52 }, 6: { cellWidth: 66 }, 7: { cellWidth: 56 }, 8: { cellWidth: 58 } },
     didDrawPage: () => {
       const n = doc.getNumberOfPages();
       doc.setFontSize(8);

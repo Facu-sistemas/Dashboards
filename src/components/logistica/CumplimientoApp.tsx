@@ -12,6 +12,7 @@ import { INDICADORES } from '@/lib/tablero-central/catalogo';
 import { estadoDe } from '@/lib/tablero-central/semaforo';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import { estadisticas, sumarGrupos, type GrupoDemora } from '@/lib/demora-grupos';
+import { analizarDemora, UMBRAL_SIN_CIERRE_DIAS } from '@/lib/demora-analisis';
 
 type Familia = 'sillones' | 'colchones' | 'reventa' | 'otros';
 interface Linea {
@@ -22,6 +23,7 @@ interface Linea {
   cant: number;
   dias: number;
   metodo: 'directo' | 'fifo';
+  origen: 'pedido' | 'stock';
 }
 interface Producto {
   id: number;
@@ -136,6 +138,7 @@ function Inner() {
   const sinTraza = filas.reduce((a, p) => a + p.sinTraza, 0);
   const excesos = delPeriodo.reduce((a, m) => a + m.excesos, 0);
 
+  const analisis = analizarDemora(filas.flatMap((p) => p.lineas));
   const auditoria = filas.flatMap((p) => p.lineas.map((l) => ({ ...l, producto: p.nombre }))).sort((a, b) => b.dias - a.dias || b.cant - a.cant);
 
   // Evolutivo con los mismos filtros.
@@ -280,6 +283,42 @@ function Inner() {
             </Kpi>
           </div>
 
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Kpi
+              label="Fabricado para pedido"
+              exacto={exactoTxt(analisis.pedido.promedio, 'días')}
+              sub={`${n0.format(analisis.pedido.unidadesVinculadas)} unidades vinculadas`}
+              hint={'DE DÓNDE SALE: promedio ponderado de la demora de las unidades cuya orden de producción se fabricó para un pedido de venta (el origen de mrp.production cita un pedido, p. ej. S16550). Es parte de las mismas unidades del promedio principal.'}
+            >
+              {diasTxt(analisis.pedido.promedio)}
+            </Kpi>
+            <Kpi
+              label="Fabricado para stock (sin pedido)"
+              color={analisis.stock.unidadesVinculadas > 0 ? 'rgb(var(--status-yellow))' : undefined}
+              exacto={exactoTxt(analisis.stock.promedio, 'días')}
+              sub={`${n0.format(analisis.stock.unidadesVinculadas)} unidades · el stock debería ser 0`}
+              hint={'DE DÓNDE SALE: promedio ponderado de la demora de las unidades cuya orden de producción NO cita un pedido de venta (origen OP/… de reposición, vacío o manual): se fabricaron para stock y esperaron cliente. Es la otra parte de las mismas unidades del promedio principal; cuanto más stock, más sube el promedio.'}
+            >
+              {diasTxt(analisis.stock.promedio)}
+            </Kpi>
+            <Kpi
+              label="Sin cierre (fuera del promedio alterno)"
+              exacto={`${analisis.sinCierreUnidades.toLocaleString('es-AR')} unidades · promedio sin ellas ${exactoTxt(analisis.sinCierre.promedio, 'días')}`}
+              sub={`${pct(analisis.sinCierrePct)} de las unidades · promedio sin ellas ${diasTxt(analisis.sinCierre.promedio)}`}
+              hint={`DE DÓNDE SALE: unidades con más de ${UMBRAL_SIN_CIERRE_DIAS} días entre el fin de fabricación y el remito. Casi seguro son consignaciones, remitos sin cerrar o stock viejo, y distorsionan el promedio (en Odoo no hay un campo que marque consignación). Siguen dentro del promedio principal; acá se informa cuánto pesan y cuánto daría el promedio sin ellas. El umbral es una convención a confirmar.`}
+            >
+              {n0.format(analisis.sinCierreUnidades)}
+            </Kpi>
+            <Kpi
+              label="Dispersión P10–P90"
+              exacto={analisis.p10 === null ? '—' : `percentil 10: ${analisis.p10} días · mediana: ${analisis.p50} días · percentil 90: ${analisis.p90} días`}
+              sub={`Desvío estándar ${diasTxt(analisis.todas.desvio)}`}
+              hint={'DE DÓNDE SALE: percentiles ponderados por unidades de las mismas demoras del promedio. El 10 % de las unidades salió en el primer valor o antes y el 90 % en el segundo o antes: el 80 % central queda entre los dos. Cuanto más separados, más se dispersan las entregas rápidas de las lentas.'}
+            >
+              {analisis.p10 === null ? '—' : `${n0.format(analisis.p10)} a ${n0.format(analisis.p90 ?? 0)} días`}
+            </Kpi>
+          </div>
+
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
             <h4 className="text-sm font-semibold text-slate-100">Demora promedio por mes · {year}</h4>
             <p className="mb-3 text-xs text-slate-400">Promedio ponderado por unidades de días de fabricación a remito, mes del despacho, con los filtros de arriba. La línea punteada es el objetivo. Pasá el mouse por una barra para ver el desvío y las unidades.</p>
@@ -384,6 +423,7 @@ function Inner() {
                     <th className={thR} title="Día del despacho (fecha del movimiento hecho hacia Partners/Customers).">Despacho</th>
                     <th className={thR} title="Unidades de este remito atadas a esta orden.">Cant. vinculada</th>
                     <th className={thR} title="Fecha de remito − fecha de fin de fabricación, en días corridos (mínimo 0).">Días</th>
+                    <th className={th} title="Pedido = la orden de producción se fabricó para un pedido de venta (su origen cita uno). Stock = reposición, sin origen o manual: fabricado sin pedido. Sin cierre = más de 60 días hasta el remito.">Origen</th>
                     <th className={th} title="Directo = trazabilidad de Odoo (cadena de movimientos). FIFO = fabricación más vieja con saldo del mismo producto.">Método</th>
                   </tr>
                 </thead>
@@ -397,12 +437,16 @@ function Inner() {
                       <td className={tdR}>{fechaCorta(l.fecha)}</td>
                       <td className={tdR}>{n0.format(l.cant)}</td>
                       <td className={`${tdR} font-semibold`} style={{ color: colorEstado(l.dias) }}>{n0.format(l.dias)}</td>
+                      <td className={td}>
+                        {l.origen === 'pedido' ? 'Pedido' : 'Stock'}
+                        {l.dias > UMBRAL_SIN_CIERRE_DIAS ? ' · sin cierre' : ''}
+                      </td>
                       <td className={td}>{l.metodo === 'directo' ? 'Directo' : 'FIFO'}</td>
                     </tr>
                   ))}
                   {auditoria.length === 0 && (
                     <tr>
-                      <td className={`${td} text-slate-400`} colSpan={8}>Sin asignaciones para los filtros elegidos.</td>
+                      <td className={`${td} text-slate-400`} colSpan={9}>Sin asignaciones para los filtros elegidos.</td>
                     </tr>
                   )}
                 </tbody>

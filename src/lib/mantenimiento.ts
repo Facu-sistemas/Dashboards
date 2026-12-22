@@ -16,6 +16,8 @@ export interface ParadaMant {
   tipo: TipoMant;
   /** "Falla" / "Rotura" (solo correctivos); vacío si no se cargó. */
   tipoProblema: string;
+  /** id de la máquina en `maintenance.equipment` (0 si la solicitud no tiene equipo). */
+  equipoId: number;
   equipo: string;
   /** Código interno de la máquina (COM-001, COS-022…); vacío si no tiene. */
   codigo: string;
@@ -125,4 +127,88 @@ export function agrupar(paradas: ParadaMant[], por: 'equipo' | 'tecnico'): FilaG
   return [...m.values()]
     .map((f) => ({ ...f, horasPreventivo: r2(f.horasPreventivo), horasCorrectivo: r2(f.horasCorrectivo), horas: r2(f.horas), horasTrabajo: r2(f.horasTrabajo) }))
     .sort((a, b) => b.horas - a.horas || a.clave.localeCompare(b.clave, 'es'));
+}
+
+/** Jornada por defecto (horas disponibles por día hábil de cada máquina). */
+export const JORNADA_POR_DEFECTO = 8;
+
+/** Cuenta los días hábiles entre dos fechas ISO (inclusive) según un predicado de calendario. */
+export function contarDiasHabiles(desde: string, hasta: string, esHabil: (iso: string) => boolean): number {
+  let n = 0;
+  const fin = Date.parse(`${hasta}T00:00:00Z`);
+  for (let t = Date.parse(`${desde}T00:00:00Z`); t <= fin; t += 86_400_000) {
+    if (esHabil(new Date(t).toISOString().slice(0, 10))) n += 1;
+  }
+  return n;
+}
+
+export interface FilaCritica {
+  equipoId: number;
+  nombre: string;
+  codigo: string;
+  sector: string;
+  paradas: number;
+  horasParada: number;
+  horasDisponibles: number;
+  /** 100 % − parada / disponible, entre 0 y 100. */
+  disponibilidad: number;
+}
+
+export interface IndicadorCriticas {
+  maquinas: number;
+  horasParada: number;
+  horasDisponibles: number;
+  /** Horas de parada ÷ horas disponibles (0–100). null si no hay máquinas críticas o horas disponibles. */
+  pctParada: number | null;
+  filas: FilaCritica[];
+}
+
+export interface MaquinaCritica {
+  equipoId: number;
+  nombre: string;
+  codigo: string;
+  sector: string;
+}
+
+/**
+ * Indicador de gerencia: horas de parada de las máquinas críticas ÷ (cantidad de críticas × días hábiles × jornada).
+ * Las filas salen ordenadas de menor a mayor disponibilidad (la peor primero).
+ */
+export function indicadorCriticas(paradas: ParadaMant[], criticas: MaquinaCritica[], diasHabiles: number, jornada: number): IndicadorCriticas {
+  const disponiblesPorMaquina = Math.max(0, diasHabiles) * Math.max(0, jornada);
+  const filas: FilaCritica[] = criticas.map((c) => {
+    const propias = paradas.filter((p) => p.equipoId === c.equipoId);
+    const horasParada = r2(propias.reduce((s, p) => s + p.horasParada, 0));
+    const disponibilidad = disponiblesPorMaquina > 0 ? Math.min(100, Math.max(0, r2(100 - (horasParada / disponiblesPorMaquina) * 100))) : 0;
+    return { ...c, paradas: propias.length, horasParada, horasDisponibles: disponiblesPorMaquina, disponibilidad };
+  });
+  filas.sort((a, b) => a.disponibilidad - b.disponibilidad || b.horasParada - a.horasParada || a.nombre.localeCompare(b.nombre, 'es'));
+  const horasParada = r2(filas.reduce((s, f) => s + f.horasParada, 0));
+  const horasDisponibles = r2(disponiblesPorMaquina * criticas.length);
+  return {
+    maquinas: criticas.length,
+    horasParada,
+    horasDisponibles,
+    pctParada: horasDisponibles > 0 ? r2((horasParada / horasDisponibles) * 100) : null,
+    filas,
+  };
+}
+
+export interface FilaMotivo {
+  motivo: string;
+  paradas: number;
+  horas: number;
+}
+
+/** Agrupa por `x_studio_tipo_problema` (Falla, Rotura…); lo que no lo tiene cargado va a "Sin motivo cargado". */
+export function agruparMotivos(paradas: ParadaMant[]): FilaMotivo[] {
+  const m = new Map<string, FilaMotivo>();
+  for (const p of paradas) {
+    const motivo = p.tipoProblema || 'Sin motivo cargado';
+    const f = m.get(motivo) ?? { motivo, paradas: 0, horas: 0 };
+    f.paradas += 1;
+    f.horas += p.horasParada;
+    m.set(motivo, f);
+  }
+  return [...m.values()].map((f) => ({ ...f, horas: r2(f.horas) })).sort((a, b) => b.horas - a.horas || a.motivo.localeCompare(b.motivo, 'es'));
 }

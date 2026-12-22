@@ -3,6 +3,8 @@ import { getFronteraCompany } from './odoo/reference';
 import { getArgentinaTodayIso } from './odoo/oee';
 import { withTtlCache, cacheKey } from './cache';
 import { HS_UNIDAD_SOSPECHOSA } from './productividad-constantes';
+import { aplicarPrestamos, resumenVacio, type ResumenPrestamos } from './productividad-prestamos';
+import { leerPrestamos, registrarFotoPrestamos } from './supabase/productividad-prestamos';
 
 /**
  * Productividad = tiempo de producción ÷ tiempo fichado. SOLO LECTURA, todo sale de Odoo.
@@ -41,6 +43,8 @@ export interface PersonaProductividad {
   horas: Record<string, number>;
   /** Días con entrada sin salida: no suman horas. */
   sinSalida: string[];
+  /** Fila con las horas de los días en que la persona estuvo PRESTADA a este sector: sector de su departamento de Odoo. */
+  prestadoDe?: Sector;
 }
 
 export interface ProductividadPuestos {
@@ -52,6 +56,8 @@ export interface ProductividadPuestos {
   responsables: Record<Sector, string[]>;
   /** Órdenes terminadas cuya categoría no es de Living ni de Colchones. */
   ordenesSinSector: number;
+  /** Horas de personas prestadas entre sectores, según la foto diaria de «Líneas y dotación». */
+  prestamos: ResumenPrestamos;
 }
 
 const TTL_MS = 60_000;
@@ -106,8 +112,12 @@ export async function getProductividadPuestos(periodo: string): Promise<Producti
     const inicio = m ? `${mes}-01 0${OFFSET_AR_H}:00:00` : `${y}-01-01 0${OFFSET_AR_H}:00:00`;
     const fin = `${m ? new Date(Date.UTC(y!, m, 1)).toISOString().slice(0, 10) : `${y! + 1}-01-01`} 0${OFFSET_AR_H}:00:00`;
     const { companyId } = await getFronteraCompany();
+    // Foto del préstamo de hoy (no frena nada si falla) y lectura de las fotos del período.
+    const fotoHoy = registrarFotoPrestamos();
+    const diaDesde = inicio.slice(0, 10);
+    const diaHasta = fin.slice(0, 10);
 
-    const [ordenes, empleados, deptos, asistencias] = await Promise.all([
+    const [ordenes, empleados, deptos, asistencias, foto] = await Promise.all([
       searchReadAll<MoRow>({
         model: 'mrp.production',
         domain: [
@@ -137,6 +147,7 @@ export async function getProductividadPuestos(periodo: string): Promise<Producti
         ],
         fields: ['employee_id', 'check_in', 'check_out', 'worked_hours'],
       }),
+      leerPrestamos(diaDesde, diaHasta),
     ]);
 
     const produccion = new Map<string, ProduccionDia>();
@@ -187,14 +198,19 @@ export async function getProductividadPuestos(periodo: string): Promise<Producti
       responsables[sector].push(texto);
     }
 
+    await fotoHoy;
+    const { personas: conPrestamos, resumen } = aplicarPrestamos([...personas.values()], foto.filas, foto.fotos);
+    const prestamos: ResumenPrestamos = { ...resumenVacio(foto.disponible), ...resumen, primeraFoto: foto.primeraFoto, diasConFoto: foto.fotos.size };
+
     return {
       mes,
       hoy,
       produccion: [...produccion.values()],
       // Solo quienes fichan en el mes: las bajas viejas no aportan.
-      personas: [...personas.values()].filter((p) => Object.keys(p.horas).length > 0 || p.sinSalida.length > 0),
+      personas: conPrestamos.filter((p) => Object.keys(p.horas).length > 0 || p.sinSalida.length > 0),
       responsables,
       ordenesSinSector,
+      prestamos,
     };
   });
 }

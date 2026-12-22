@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import Tip from '@/components/shared/Tip';
@@ -7,6 +7,7 @@ import { ETIQUETA, formatearValor, type Estado } from '@/lib/tablero-central/sem
 import type { Accion, EstadoAccion } from '@/lib/supabase/tablero-central-acciones';
 import { CHIP, COL, SOFT } from './estilos';
 import { accionesACsv, descargar, nombreArchivo } from '@/lib/tablero-central/acciones-export';
+import { leerFilasAcciones, parsearCsv } from '@/lib/tablero-central/acciones-import';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 
 export const CLAVE_ACCIONES = ['tablero-central-acciones'];
@@ -69,12 +70,59 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
   const [texto, setTexto] = useState('');
   const [estadoForm, setEstadoForm] = useState<EstadoAccion>('pendiente');
   const [fecha, setFecha] = useState('');
+  const [responsable, setResponsable] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [borrando, setBorrando] = useState<string | null>(null);
   // Las descargas llevan las acciones de TODOS los indicadores (como el V3), no solo las de este.
   const { data: todas } = useApiQuery<{ disponible: boolean; acciones: Accion[] }>(CLAVE_ACCIONES, '/api/tablero-central-acciones');
+  // Personas de Odoo para el selector de responsable (se puede escribir otro nombre: no hace falta que esté en Odoo).
+  const { data: gente } = useApiQuery<{ personas: { nombre: string; departamento: string | null }[] }>(['tablero-central-personas'], '/api/tablero-central-personas');
+  const personas = gente?.personas ?? [];
   const [generando, setGenerando] = useState(false);
+  const archivoRef = useRef<HTMLInputElement>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  async function importar(archivo: File) {
+    setOcupado(true);
+    setError(null);
+    setAviso(null);
+    try {
+      const esExcel = /\.xlsx?$/i.test(archivo.name);
+      let matriz: string[][];
+      if (esExcel) {
+        const XLSX = await import('xlsx'); // pesa: se carga recién al importar un Excel
+        const libro = XLSX.read(await archivo.arrayBuffer(), { type: 'array', cellDates: false });
+        const hoja = libro.Sheets[libro.SheetNames[0]!]!;
+        matriz = (XLSX.utils.sheet_to_json(hoja, { header: 1, raw: false, dateNF: 'dd/mm/yyyy', defval: '' }) as unknown[][]).map((f) => f.map((c) => String(c ?? '')));
+      } else {
+        matriz = parsearCsv(await archivo.text());
+      }
+      const { acciones: nuevas, errores } = leerFilasAcciones(matriz);
+      const yaEstan = new Set((todas?.acciones ?? acciones).map((a) => `${a.indicadorId}|${a.texto.trim().toLowerCase()}`));
+      const aCargar = nuevas.filter((a) => !yaEstan.has(`${a.indicadorId}|${a.texto.trim().toLowerCase()}`));
+      if (aCargar.length > 300) throw new Error('El archivo tiene más de 300 acciones nuevas: dividilo en partes.');
+      let cargadas = 0;
+      const fallas: string[] = [...errores];
+      for (const a of aCargar) {
+        try {
+          await llamar('POST', a);
+          cargadas++;
+        } catch (e) {
+          fallas.push(`«${a.texto.slice(0, 40)}»: ${e instanceof Error ? e.message : 'no se pudo guardar'}`);
+          if (fallas.length > 8) break;
+        }
+      }
+      await qc.invalidateQueries({ queryKey: CLAVE_ACCIONES });
+      const repetidas = nuevas.length - aCargar.length;
+      setAviso(`Se cargaron ${cargadas} ${cargadas === 1 ? 'acción' : 'acciones'}${repetidas ? ` (${repetidas} ya estaban y se salteó)` : ''}.`);
+      if (fallas.length) setError(fallas.slice(0, 6).join(' · '));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo leer el archivo');
+    } finally {
+      setOcupado(false);
+      if (archivoRef.current) archivoRef.current.value = '';
+    }
+  }
   const bajarCsv = () => descargar(new Blob([accionesACsv(todas?.acciones ?? acciones)], { type: 'text/csv;charset=utf-8' }), nombreArchivo('csv'));
   async function bajarPdf() {
     setGenerando(true);
@@ -106,13 +154,14 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
     setTexto(a?.texto ?? '');
     setEstadoForm(a?.estado ?? 'pendiente');
     setFecha(a?.fecha ?? '');
+    setResponsable(a?.responsable ?? '');
   };
 
-  async function guardar(a: { id?: string; texto: string; estado: EstadoAccion; fecha: string }) {
+  async function guardar(a: { id?: string; texto: string; estado: EstadoAccion; fecha: string; responsable: string }) {
     setOcupado(true);
     setError(null);
     try {
-      await llamar('POST', { id: a.id, indicadorId: ind.id, texto: a.texto, estado: a.estado, fecha: a.fecha || null });
+      await llamar('POST', { id: a.id, indicadorId: ind.id, texto: a.texto, estado: a.estado, fecha: a.fecha || null, responsable: a.responsable.trim() || null });
       await qc.invalidateQueries({ queryKey: CLAVE_ACCIONES });
       setEditando(null);
     } catch (e) {
@@ -161,9 +210,27 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
           Fecha
           <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100" />
         </label>
+        <Tip text="Quién se encarga de esta acción. Escribí para buscar entre las personas de Odoo, o escribí otro nombre si no está en la lista.">
+          <label className="flex items-center gap-2 text-slate-400">
+            Responsable
+            <input
+              type="text"
+              list="personas-odoo"
+              value={responsable}
+              onChange={(e) => setResponsable(e.target.value)}
+              maxLength={120}
+              placeholder="Buscar o escribir un nombre"
+              autoComplete="off"
+              className="w-56 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-slate-100 placeholder:text-slate-600"
+            />
+            <datalist id="personas-odoo">
+              {personas.map((p) => <option key={p.nombre} value={p.nombre}>{p.departamento ?? ''}</option>)}
+            </datalist>
+          </label>
+        </Tip>
         <span className="ml-auto flex gap-2">
           <button type="button" onClick={() => setEditando(null)} className="rounded-lg border border-slate-700 px-3 py-1.5 text-slate-300 hover:border-slate-500">Cancelar</button>
-          <button type="button" disabled={ocupado || !texto.trim()} onClick={() => guardar({ id: editando === 'nueva' ? undefined : editando!, texto, estado: estadoForm, fecha })} className="rounded-lg bg-brand-500 px-3 py-1.5 font-semibold text-white disabled:opacity-40">
+          <button type="button" disabled={ocupado || !texto.trim()} onClick={() => guardar({ id: editando === 'nueva' ? undefined : editando!, texto, estado: estadoForm, fecha, responsable })} className="rounded-lg bg-brand-500 px-3 py-1.5 font-semibold text-white disabled:opacity-40">
             {ocupado ? 'Guardando…' : 'Guardar'}
           </button>
         </span>
@@ -219,6 +286,12 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
               <Tip text="Descarga las acciones de TODOS los indicadores del Tablero central (no solo las de este) en un PDF para imprimir o compartir.">
                 <button type="button" onClick={bajarPdf} disabled={generando} className="rounded-full border border-slate-700 px-3 py-1.5 text-sm font-semibold text-slate-200 hover:border-brand-500 disabled:opacity-50">{generando ? 'Generando…' : 'Descargar PDF'}</button>
               </Tip>
+              {disponible && (
+                <Tip text="Carga acciones desde un Excel o CSV. Usa las mismas columnas que la descarga (Código, Acción, Responsable, Estado, Fecha). Las que ya están cargadas no se duplican.">
+                  <button type="button" disabled={ocupado} onClick={() => archivoRef.current?.click()} className="rounded-full border border-slate-700 px-3 py-1.5 text-sm font-semibold text-slate-200 hover:border-brand-500 disabled:opacity-50">Importar</button>
+                </Tip>
+              )}
+              <input ref={archivoRef} type="file" accept=".csv,.xlsx,.xls" hidden onChange={(e) => e.target.files?.[0] && importar(e.target.files[0])} />
               {disponible && editando !== 'nueva' && (
                 <Tip text="Agrega una acción a este indicador: qué se va a hacer, en qué estado está y para cuándo.">
                   <button type="button" onClick={() => abrirForm()} className="rounded-full bg-brand-500 px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">+ Nueva acción</button>
@@ -227,6 +300,7 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
             </div>
           </div>
           {!disponible && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">No se pudo leer la tabla de acciones en Supabase: puede faltar crearla o darle permiso al rol del servidor (las dos cosas están en docs/tablero-central-acciones.sql). Mientras tanto no se pueden cargar acciones.</p>}
+          {aviso && <p className="text-sm text-emerald-400">{aviso}</p>}
           {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
           {editando === 'nueva' && form}
           {disponible && acciones.length === 0 && editando !== 'nueva' && <p className="text-sm text-slate-500">Todavía no hay acciones para este indicador. Usá <b className="text-slate-300">+ Nueva acción</b> para cargar la primera.</p>}
@@ -242,7 +316,7 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
                       <select
                         value={a.estado}
                         disabled={ocupado}
-                        onChange={(e) => guardar({ id: a.id, texto: a.texto, estado: e.target.value as EstadoAccion, fecha: a.fecha ?? '' })}
+                        onChange={(e) => guardar({ id: a.id, texto: a.texto, estado: e.target.value as EstadoAccion, fecha: a.fecha ?? '', responsable: a.responsable ?? '' })}
                         aria-label="Estado de la acción"
                         className="rounded-full border bg-slate-950 px-2 py-1 font-semibold"
                         style={{ color: colorEstado(a.estado), borderColor: colorEstado(a.estado) }}
@@ -250,6 +324,11 @@ export default function PlanAccionPanel({ ind, codigo, estado, valor, objetivo, 
                         {ESTADOS_ACCION.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}
                       </select>
                     </Tip>
+                    {a.responsable && (
+                      <Tip text="Quién se encarga de esta acción.">
+                        <span className="font-semibold text-slate-300">👤 {a.responsable}</span>
+                      </Tip>
+                    )}
                     {a.fecha && (
                       <Tip text="Fecha comprometida para esta acción. Se marca en rojo si pasó y la acción sigue abierta.">
                         <span className="font-semibold" style={{ color: abierta(a) && a.fecha < hoy ? 'rgb(var(--status-red))' : 'rgb(var(--slate-400))' }}>

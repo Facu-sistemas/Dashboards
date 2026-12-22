@@ -16,6 +16,7 @@ const accion = z.object({
   texto: z.string().trim().min(1, 'Escribí la acción').max(1000),
   estado: z.enum(['pendiente', 'en_curso', 'terminada', 'cancelada']),
   fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  responsable: z.string().trim().max(120).nullable().optional().transform((v) => v || null),
 });
 
 const leerBody = async (request: Request) => {

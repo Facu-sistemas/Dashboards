@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { invalidateByPrefix } from '@/lib/cache';
 import { getDotacionOdoo } from '@/lib/odoo/dotacion';
 import { leerEstadoDotacion, guardarEstadoDotacion } from '@/lib/supabase/dotacion';
+import { registrarFotoPrestamos } from '@/lib/supabase/productividad-prestamos';
 import { AREAS_DOTACION, ROLES_DOTACION } from '@/lib/dotacion';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
 
@@ -55,6 +56,9 @@ export const POST: APIRoute = async (context) => {
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) throw new ApiValidationError(parsed.error.issues.map((i) => i.message).join('; '));
     await guardarEstadoDotacion(parsed.data, context.locals.usuario!.username);
+    // Foto del préstamo del día con lo recién guardado (para la Productividad). No falla el guardado si no se puede.
+    invalidateByPrefix('dotacion-odoo');
+    await registrarFotoPrestamos(context.locals.usuario!.username, true);
     return { guardado: true };
   });
 };

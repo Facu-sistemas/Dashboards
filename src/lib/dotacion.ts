@@ -80,6 +80,63 @@ export function estructuraInicial(): LineaDotacion[] {
   ];
 }
 
+export interface PrestamoDia {
+  /** hr.employee */
+  empleadoId: number;
+  nombre: string;
+  /** Área del departamento de Odoo de la persona. */
+  origen: AreaDotacion;
+  /** Área de la línea donde trabajó ese día. */
+  destino: AreaDotacion;
+  linea: string;
+  puesto: string;
+  /** Titular del puesto o cobertura de un titular ausente. */
+  tipo: 'titular' | 'cobertura';
+}
+
+/**
+ * Quién está prestado el día `dia` (AAAA-MM-DD): persona asignada a un puesto de una línea de OTRA área, ya sea como titular o cubriendo
+ * a un titular ausente. Misma regla que el plan de la pantalla de Líneas y dotación: el titular ausente no cuenta, y el que cubre solo si
+ * no está ausente ni ya trabajando en otro puesto. Dotación guarda el día completo, no horas.
+ */
+export function prestamosDelDia(est: EstadoDotacion, personas: PersonaDotacion[], ausencias: AusenciaDotacion[], dia: string): PrestamoDia[] {
+  const porId = new Map(personas.map((p) => [p.id, p]));
+  const ausDe = (pid: number) => ausencias.find((a) => a.pid === pid && a.desde <= dia && dia <= a.hasta) ?? null;
+  const trabajando = new Set<number>();
+  const slots: { linea: LineaDotacion; puesto: PuestoDotacion; persona: PersonaDotacion; tipo: 'titular' | 'cobertura' }[] = [];
+  const pendientes: { linea: LineaDotacion; puesto: PuestoDotacion; cubre: PersonaDotacion }[] = [];
+  for (const linea of est.lineas) {
+    for (const puesto of linea.puestos) {
+      const titular = porId.get(est.asig[puesto.id] ?? -1);
+      if (!titular) continue;
+      const aus = ausDe(titular.id);
+      if (!aus) {
+        trabajando.add(titular.id);
+        slots.push({ linea, puesto, persona: titular, tipo: 'titular' });
+      } else {
+        const c = porId.get(est.cubre[String(aus.id)] ?? -1);
+        if (c && !ausDe(c.id)) pendientes.push({ linea, puesto, cubre: c });
+      }
+    }
+  }
+  for (const s of pendientes) {
+    if (trabajando.has(s.cubre.id)) continue;
+    trabajando.add(s.cubre.id);
+    slots.push({ linea: s.linea, puesto: s.puesto, persona: s.cubre, tipo: 'cobertura' });
+  }
+  return slots
+    .filter((s) => s.persona.area !== s.linea.area)
+    .map((s) => ({
+      empleadoId: s.persona.id,
+      nombre: s.persona.nombre,
+      origen: s.persona.area,
+      destino: s.linea.area,
+      linea: s.linea.nombre,
+      puesto: s.puesto.rol,
+      tipo: s.tipo,
+    }));
+}
+
 export function estadoVacio(): EstadoDotacion {
   return { lineas: estructuraInicial(), asig: {}, roles: {}, cubre: {} };
 }
