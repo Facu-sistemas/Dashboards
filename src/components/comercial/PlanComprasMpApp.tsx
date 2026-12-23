@@ -6,7 +6,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { descargarCsv } from '@/components/finanzas-test/ui';
 import { ESTADOS, type CompraTipo, type Estado, type FilaInsumo, type PlanComprasMp } from '@/lib/plan-compras-mp-tipos';
-import PlanComprasPolitica, { COLOR_FUENTE, ConFuente, ExcepcionForm } from './PlanComprasPolitica';
+import PlanComprasPolitica, { COLOR_FUENTE, ConFuente, ExcepcionForm, LeyendaMarcas, Punto } from './PlanComprasPolitica';
 
 const M = (x: number) => (x / 1e6).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const N = (x: number) => Math.round(x).toLocaleString('es-AR');
@@ -483,6 +483,13 @@ function Contenido() {
             </select>
           </label>
         </div>
+        <div className="mb-2"><LeyendaMarcas nuevo /></div>
+        {data.sinCruce?.length > 0 && (
+          <div className="mb-2 rounded border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+            <Tip text="Están en la hoja de la planilla Presupuesto_MP_Compras pero no hay un producto en Odoo con ese nombre (ni con el código anterior). También pasa cuando en Odoo hay dos productos con el mismo nombre: no se puede saber cuál es. Para que entre: corregir el nombre en la planilla, reactivar el producto o dejar uno solo con ese nombre en Odoo." className="cursor-help border-b border-dotted border-amber-600">{data.sinCruce.length === 1 ? '1 insumo de la planilla no está en Odoo' : `${data.sinCruce.length} insumos de la planilla no están en Odoo`}</Tip>
+            {' '}(quedan afuera del plan): {data.sinCruce.map((x, i) => <Fragment key={x.nombre}>{i > 0 && ', '}<b className="font-semibold">{x.nombre}</b>{[x.categoria, x.origen, x.metodo].filter(Boolean).length > 0 && <span className="text-amber-300/70"> ({[x.categoria, x.origen, x.metodo].filter(Boolean).join(' · ')})</span>}{x.repetidoEnOdoo?.length > 1 && <span> — en Odoo hay {x.repetidoEnOdoo.length} productos con ese nombre (ID {x.repetidoEnOdoo.join(' y ')}) y no se sabe cuál es: hay que renombrar o archivar el que sobra</span>}</Fragment>)}.
+          </div>
+        )}
         <div className="overflow-x-auto rounded-lg border border-slate-800">
           <table className="w-full text-sm">
             <thead>
@@ -509,7 +516,7 @@ function Contenido() {
                 return (
                   <Fragment key={f.productId}>
                     <tr onClick={() => setAbierto(abierto === f.productId ? null : f.productId)} className="cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40" title="Clic para ver de dónde sale su consumo y su compra">
-                      <td className="max-w-[22rem] truncate px-2 py-1.5 text-slate-200" title={f.nombre}>{f.nombre}{!f.enPolitica && <span className="ml-1 text-fuchsia-400" title="No está en la política cargada por Compras: entra como nuevo">●</span>}{f.excepcion && <Tip text={`Excepción: ${f.excepcion.motivo} (${f.excepcion.actualizadoPor ?? ''})`} className="ml-1 cursor-help rounded bg-amber-500/20 px-1 text-[10px] font-semibold text-accent-orange">E</Tip>}{f.leadTimeReal?.masLento && <Tip text={f.fuentes.leadTime.detalle} className="ml-1 cursor-help rounded bg-rose-500/20 px-1 text-[10px] font-semibold text-accent-rose">llega tarde</Tip>}</td>
+                      <td className="max-w-[22rem] px-2 py-1.5 text-slate-200"><span className="flex items-center gap-1"><span className="flex w-9 shrink-0 items-center gap-1">{f.excepcion && <Punto tipo="excepcion" text={`Excepción: ${f.excepcion.motivo} (${f.excepcion.actualizadoPor ?? ''})`} />}{f.leadTimeReal?.masLento && <Punto tipo="tarde" text={`Llega tarde. ${f.fuentes.leadTime.detalle}`} />}{!f.enPolitica && <Punto tipo="nuevo" text="No está en la política cargada por Compras: entra como nuevo" />}</span><span className="truncate" title={f.nombre}>{f.nombre}</span></span></td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-slate-400">{f.categoria}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-slate-400">{f.abastecimiento}</td>
                       <td className="px-2 py-1.5 text-center text-slate-300"><ConFuente f={f.fuentes.clase}>{f.clase === 'Sin consumo' ? '—' : f.clase}</ConFuente></td>

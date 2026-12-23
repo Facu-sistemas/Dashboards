@@ -198,6 +198,8 @@ export interface PlanComprasMp {
   politicaOrigen: { editada: boolean; actualizadoPor: string | null; actualizadoEn: string | null; tablaDisponible: boolean };
   excepciones: ExcepcionInsumo[];
   avisos: string[];
+  /** Insumos de la planilla que no aparecen en Odoo (archivados sin stock o con otro nombre): quedan afuera del plan. */
+  sinCruce: { nombre: string; categoria: string; origen: string; metodo: string; /** IDs de Odoo cuando hay varios productos con el mismo nombre (no se sabe cuál es). */ repetidoEnOdoo: number[] }[];
   /** Lo agrega la API según quién mira: Marly o dev editan la política. */
   puedeEditar?: boolean;
 }

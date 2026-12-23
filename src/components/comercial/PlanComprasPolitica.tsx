@@ -29,6 +29,22 @@ export function ConFuente({ f, children }: { f: Fuente; children: React.ReactNod
   );
 }
 
+/** Bolita de color al lado del nombre del insumo; el detalle va en el hover. */
+export const COLOR_MARCA = { excepcion: 'bg-accent-amber', tarde: 'bg-accent-rose', nuevo: 'bg-fuchsia-400' } as const;
+export function Punto({ tipo, text }: { tipo: keyof typeof COLOR_MARCA; text: string }) {
+  return <Tip text={text} className={`inline-block h-2.5 w-2.5 shrink-0 cursor-help rounded-full ${COLOR_MARCA[tipo]}`}><span className="sr-only">{tipo}</span></Tip>;
+}
+/** Qué significa cada bolita (va arriba de las listas). */
+export function LeyendaMarcas({ nuevo = false }: { nuevo?: boolean }) {
+  const items: [keyof typeof COLOR_MARCA, string][] = [['excepcion', 'Excepción: no sigue la regla general (pasá el mouse para ver el motivo)'], ['tarde', 'Llega tarde: en Odoo 8 de cada 10 OC tardan más que el lead time del plan']];
+  if (nuevo) items.push(['nuevo', 'No está en la política de la planilla: entra como nuevo']);
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+      {items.map(([t, l]) => <span key={t} className="inline-flex items-center gap-1.5"><span className={`inline-block h-2.5 w-2.5 rounded-full ${COLOR_MARCA[t]}`} />{l}</span>)}
+    </p>
+  );
+}
+
 async function postPolitica(body: unknown): Promise<void> {
   const r = await fetch('/api/plan-compras-politica', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = (await r.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
@@ -49,7 +65,7 @@ export function explicacionPolitica(data: PlanComprasMp): string {
     `3) Clase ABC: consumo proyectado × costo de todo ese horizonte. Se ordenan los insumos de mayor a menor y se acumula: A hasta el ${Math.round(p.claseAHasta * 100)} % del total, B hasta el ${Math.round(p.claseBHasta * 100)} %, C el resto. Un A puede pasar a B el mes que viene si baja su consumo o el plan.`,
     `4) Seguridad y punto de pedido: se usa el consumo del mes que viene (${m[1]?.etiqueta ?? ''}) ÷ 4,33 = consumo semanal. Seguridad = semanas de la matriz (según origen y clase) × consumo semanal. Punto de pedido (= mínimo de Odoo) = (lead time + seguridad) × consumo semanal. Máximo = mínimo + 1 mes de consumo.`,
     `5) Lead time de cada insumo: la excepción cargada acá; si no, el lead time propio de la planilla; si no, ${p.leadTimeDesdeOdoo ? 'el plazo de entrega del proveedor en Odoo; si no, ' : ''}el de la política por origen. Múltiplo y mínimo por compra: la excepción; si no, Odoo (múltiplo de la regla de reabastecimiento y cantidad mínima del proveedor, cuando son mayores que 1); si no, la planilla. Pasá el mouse por cada número para ver de dónde salió y qué dice cada fuente.`,
-    `6) Plazo real: para cada insumo se mide en Odoo cuánto tardaron de verdad las OC del último año (de la confirmación al primer remito). Si 8 de cada 10 tardan bastante más que el lead time que usa el plan, aparece «llega tarde» y se puede cargar el plazo real como excepción con un clic.`,
+    `6) Plazo real: para cada insumo se mide en Odoo cuánto tardaron de verdad las OC del último año (de la confirmación al primer remito). Si 8 de cada 10 tardan bastante más que el lead time que usa el plan, aparece la bolita roja («llega tarde») y se puede cargar el plazo real como excepción con un clic.`,
   ].join('\n\n');
 }
 
@@ -57,7 +73,7 @@ function MatrizPolitica({ p, editar, onChange }: { p: ParametrosPolitica; editar
   const setLt = (a: Abast, v: string) => onChange({ ...p, leadTimeDias: { ...p.leadTimeDias, [a]: Number(v.replace(',', '.')) } });
   const setSeg = (a: Abast, c: 'A' | 'B' | 'C', v: string) => onChange({ ...p, seguridadSemanas: { ...p.seguridadSemanas, [a]: { ...p.seguridadSemanas[a], [c]: Number(v.replace(',', '.')) } } });
   return (
-    <table className="text-sm">
+    <table className="w-full text-sm">
       <thead>
         <tr className="border-b border-slate-800 text-xs text-slate-400">
           <th className="px-2 py-1.5 text-left font-medium">Origen</th>
@@ -231,27 +247,33 @@ export default function PlanComprasPolitica({ data, onGuardado }: { data: PlanCo
         )}
       </div>
       {error && <p className="text-xs text-red-400">{error}</p>}
-      <div className="grid gap-4 lg:grid-cols-[auto_1fr]">
+      <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
         <div className="overflow-x-auto rounded-lg border border-slate-800 p-2">
           <MatrizPolitica p={p} editar={editando} onChange={setP} />
-          <div className="mt-2 grid gap-1.5 px-2 text-xs text-slate-300">
-            <label className="flex items-center gap-2">
-              <Tip text="Hasta qué % del consumo proyectado en $ (acumulado de mayor a menor) un insumo es A; de ahí hasta el corte de B es B; el resto, C." className="cursor-help border-b border-dotted border-slate-600">Clase A hasta</Tip>
-              <Campo editar={editando} value={String(Math.round(p.claseAHasta * 1000) / 10)} onChange={(v) => setP({ ...p, claseAHasta: Number(v.replace(',', '.')) / 100 })} />%
-              <span className="ml-3">B hasta</span>
-              <Campo editar={editando} value={String(Math.round(p.claseBHasta * 1000) / 10)} onChange={(v) => setP({ ...p, claseBHasta: Number(v.replace(',', '.')) / 100 })} />%
-            </label>
-            <label className="flex items-center gap-2">
-              <Tip text={`Cuántos meses cerrados se miran para el coeficiente de consumo. Hoy: ${data.historia.meses.join(', ')}.`} className="cursor-help border-b border-dotted border-slate-600">Meses de historia</Tip>
-              <Campo editar={editando} inputMode="numeric" value={String(p.mesesHistoria)} onChange={(v) => setP({ ...p, mesesHistoria: Number(v) })} />
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" disabled={!editando} checked={p.leadTimeDesdeOdoo} onChange={(e) => setP({ ...p, leadTimeDesdeOdoo: e.target.checked })} />
-              <Tip text="Tildado: los insumos sin lead time propio en la planilla toman el «Plazo de entrega» de su proveedor en Odoo (ficha del producto › Compra), si es mayor que cero. Destildado: toman el de la política por origen (como la planilla). Antes de tildarlo conviene revisar esos plazos en Odoo: cambian el mínimo de muchos insumos. Una excepción siempre gana. Pasá el mouse por el lead time de cada insumo para ver qué dice Odoo." className="cursor-help border-b border-dotted border-slate-600">Lead time de cada insumo desde Odoo (plazo de entrega del proveedor)</Tip>
-            </label>
-          </div>
         </div>
-        <div className="whitespace-pre-line rounded-lg border border-slate-800 bg-slate-900/40 p-3 text-xs leading-relaxed text-slate-400">{explicacionPolitica(data)}</div>
+        <div className="grid content-center gap-3 rounded-lg border border-slate-800 p-3 text-xs text-slate-300">
+          <label className="flex items-center gap-2">
+            <Tip text="Hasta qué % del consumo proyectado en $ (acumulado de mayor a menor) un insumo es A; de ahí hasta el corte de B es B; el resto, C." className="cursor-help border-b border-dotted border-slate-600">Clase A hasta</Tip>
+            <Campo editar={editando} value={String(Math.round(p.claseAHasta * 1000) / 10)} onChange={(v) => setP({ ...p, claseAHasta: Number(v.replace(',', '.')) / 100 })} />%
+            <span className="ml-3">B hasta</span>
+            <Campo editar={editando} value={String(Math.round(p.claseBHasta * 1000) / 10)} onChange={(v) => setP({ ...p, claseBHasta: Number(v.replace(',', '.')) / 100 })} />%
+          </label>
+          <label className="flex items-center gap-2">
+            <Tip text={`Cuántos meses cerrados se miran para el coeficiente de consumo. Hoy: ${data.historia.meses.join(', ')}.`} className="cursor-help border-b border-dotted border-slate-600">Meses de historia</Tip>
+            <Campo editar={editando} inputMode="numeric" value={String(p.mesesHistoria)} onChange={(v) => setP({ ...p, mesesHistoria: Number(v) })} />
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" disabled={!editando} checked={p.leadTimeDesdeOdoo} onChange={(e) => setP({ ...p, leadTimeDesdeOdoo: e.target.checked })} />
+            <Tip text="Tildado: los insumos sin lead time propio en la planilla toman el «Plazo de entrega» de su proveedor en Odoo (ficha del producto › Compra), si es mayor que cero. Destildado: toman el de la política por origen (como la planilla). Antes de tildarlo conviene revisar esos plazos en Odoo: cambian el mínimo de muchos insumos. Una excepción siempre gana. Pasá el mouse por el lead time de cada insumo para ver qué dice Odoo." className="cursor-help border-b border-dotted border-slate-600">Lead time de cada insumo desde Odoo (plazo de entrega del proveedor)</Tip>
+          </label>
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {explicacionPolitica(data).split('\n\n').map((t) => (
+          <p key={t.slice(0, 3)} className="rounded-lg border border-slate-800 bg-slate-900/40 p-3 text-xs leading-relaxed text-slate-400">
+            <b className="text-slate-300">{t.slice(0, t.indexOf(':') + 1)}</b>{t.slice(t.indexOf(':') + 1)}
+          </p>
+        ))}
       </div>
 
       <div>

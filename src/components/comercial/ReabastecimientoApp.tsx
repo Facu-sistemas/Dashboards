@@ -4,7 +4,7 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
-import { COLOR_FUENTE, ConFuente, ExcepcionForm } from './PlanComprasPolitica';
+import { COLOR_FUENTE, ConFuente, ExcepcionForm, LeyendaMarcas, Punto } from './PlanComprasPolitica';
 import type { EnvioOdoo, FilaReabastecimiento } from '@/pages/api/plan-compras-reabastecimiento';
 
 type Datos = { generado: string; filas: FilaReabastecimiento[]; envios: EnvioOdoo[]; registroDisponible: boolean; historia: string[]; meses: string[] };
@@ -152,6 +152,7 @@ function Contenido() {
         </div>
       )}
 
+      <LeyendaMarcas />
       <div className="overflow-x-auto rounded-lg border border-slate-800">
         <table className="w-full text-xs">
           <thead>
@@ -176,7 +177,7 @@ function Contenido() {
                 <Fragment key={f.productId}>
                 <tr className={`border-b border-slate-800/60 ${sel.has(f.productId) ? 'bg-sky-950/30' : ''}`}>
                   <td className="px-1.5 py-1.5 text-center"><input type="checkbox" disabled={!puede} checked={sel.has(f.productId)} onChange={() => marcar(f.productId)} aria-label={`Elegir ${f.nombre}`} /></td>
-                  <td className="max-w-[12rem] truncate px-1.5 py-1.5 text-slate-200" title={`${f.nombre} · ${f.categoria} · ${f.abastecimiento} · ${f.proveedor}`}>{f.nombre}{f.excepcion && <Tip text={`Excepción: ${f.excepcion}`} className="ml-1 cursor-help rounded bg-amber-500/20 px-1 text-[10px] font-semibold text-accent-orange">E</Tip>}{f.leadTimeReal?.masLento && <Tip text={f.fuentes.leadTime.detalle} className="ml-1 cursor-help rounded bg-rose-500/20 px-1 text-[10px] font-semibold text-accent-rose">llega tarde</Tip>}</td>
+                  <td className="w-48 min-w-48 max-w-48 px-1.5 py-1.5 text-slate-200"><span className="flex items-center gap-1"><span className="flex w-6 shrink-0 items-center gap-1">{f.excepcion && <Punto tipo="excepcion" text={`Excepción: ${f.excepcion}`} />}{f.leadTimeReal?.masLento && <Punto tipo="tarde" text={`Llega tarde. ${f.fuentes.leadTime.detalle}`} />}</span><span className="flex min-h-[2.5em] min-w-0 items-center leading-tight"><span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]" title={`${f.nombre} · ${f.categoria} · ${f.abastecimiento} · ${f.proveedor}`}>{f.nombre}</span></span></span></td>
                   <td className="px-1.5 py-1.5 text-center"><ConFuente f={f.fuentes.clase}>{f.clase === 'Sin consumo' ? '—' : f.clase}</ConFuente></td>
                   <td className="min-w-[8.5rem] px-1.5 py-1.5 leading-tight text-slate-400">{f.estado}</td>
                   <td className="whitespace-nowrap px-1.5 py-1.5 text-right text-slate-300">{D(f.stock)} / {D(f.consumoMes)}</td>

@@ -14,7 +14,7 @@ import { getObjetivosGerencia } from './gerencia-objetivos';
 import { getDiasHabiles } from './business-calendar';
 import { getBaseInsumos, type InsumoBase } from './base-insumos';
 import { ocsPendientes } from './aviso-quiebre-vivo';
-import { indexar } from './presupuesto-mp-vivo';
+import { indexar, plano } from './presupuesto-mp-vivo';
 import {
   CONSUMO_COLCHONES_CATEG_IDS,
   CONSUMO_LIVING_CATEG_IDS,
@@ -231,16 +231,24 @@ async function calcular(): Promise<PlanComprasMp> {
   const buscar = (sku: string): InsumoBase | undefined => {
     const e = eq.mapa.get(sku);
     if (e !== undefined) return e > 0 ? porId.get(e) : undefined;
-    return porNombre(sku);
+    const i = porNombre(sku);
+    if (i) return i;
+    // Mismo nombre en varios productos (ej. uno archivado con stock y su copia activa): si hay uno solo activo, es ese.
+    const activos = base.insumos.filter((x) => x.activo && plano(x.nombre) === plano(sku));
+    return activos.length === 1 ? activos[0] : undefined;
   };
   const politicaDe = new Map<number, PoliticaInsumo>();
-  let sinCruce = 0;
+  const sinCruce: PlanComprasMp['sinCruce'] = [];
   for (const p of POL.insumos) {
     const i = buscar(p.n);
-    if (!i) { sinCruce++; continue; }
+    if (!i) {
+      // Por qué no cruzó: o no hay ningún producto con ese nombre, o hay varios y no se puede saber cuál es.
+      const iguales = eq.mapa.has(p.n) ? [] : base.insumos.filter((x) => plano(x.nombre) === plano(p.n)).map((x) => x.productId);
+      sinCruce.push({ nombre: p.n.trim(), categoria: p.c ?? '', origen: p.o ?? '', metodo: p.m ?? '', repetidoEnOdoo: iguales.length > 1 ? iguales : [] });
+      continue;
+    }
     if (!politicaDe.has(i.productId)) politicaDe.set(i.productId, p);
   }
-  if (sinCruce) avisos.push(`${sinCruce} insumos de la política de la planilla no se encontraron en Odoo (archivados sin stock o con otro nombre): quedan afuera.`);
 
   const ids = base.insumos.map((i) => i.productId);
   const [ocs, reglas, plazos, ocLineas] = await Promise.all([ocsPendientes(ids), leerReglasOdoo(ids).catch((e) => { avisos.push(`No se pudieron leer las reglas de reabastecimiento de Odoo: ${e instanceof Error ? e.message : e}`); return new Map(); }), plazosReales(hoy, avisos), getOcPendientes(undefined, 'todo').catch((e) => { avisos.push(`No se pudo leer el detalle de las OC (plazos de pago): ${e instanceof Error ? e.message : e}`); return []; })]);
@@ -508,6 +516,7 @@ async function calcular(): Promise<PlanComprasMp> {
     politicaOrigen: { editada: politica.editada, actualizadoPor: politica.actualizadoPor, actualizadoEn: politica.actualizadoEn, tablaDisponible: politica.tablaDisponible },
     excepciones: politica.excepciones,
     avisos,
+    sinCruce,
   };
 }
 
