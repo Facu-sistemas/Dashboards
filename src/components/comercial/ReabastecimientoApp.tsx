@@ -153,19 +153,19 @@ function Contenido() {
       )}
 
       <div className="overflow-x-auto rounded-lg border border-slate-800">
-        <table className="w-full text-sm">
+        <table className="w-full text-xs">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-900/60 text-xs text-slate-400">
-              <th className="px-2 py-2"><input type="checkbox" aria-label="Elegir todos los visibles" checked={todasMarcadas} onChange={() => setSel((s) => { const n = new Set(s); for (const f of seleccionables) { if (todasMarcadas) n.delete(f.productId); else n.add(f.productId); } return n; })} /></th>
-              <th className="px-2 py-2 text-left font-medium">Insumo</th>
-              <th className="px-2 py-2 text-center font-medium">Clase</th>
-              <th className="px-2 py-2 text-left font-medium">Estado</th>
-              <th className="px-2 py-2 text-right font-medium"><Tip text="Cantidad disponible en Odoo y consumo proyectado del mes que viene (plan de Comercial × coeficiente)." className="cursor-help border-b border-dotted border-slate-600">Stock / consumo mes</Tip></th>
-              <th className="px-2 py-2 text-right font-medium"><Tip text="La regla de reabastecimiento tal como está hoy en Odoo (se lee al abrir la pestaña). Pasá el mouse para ver quién la tocó por última vez." className="cursor-help border-b border-dotted border-slate-600">Odoo hoy: mín / máx · múlt.</Tip></th>
-              <th className="px-2 py-2 text-right font-medium"><Tip text="Lo que calcula el plan con la política de inventario. Pasá el mouse por cada número para ver la cuenta y de dónde sale cada dato." className="cursor-help border-b border-dotted border-slate-600">Propuesto: mín / máx · múlt.</Tip></th>
-              <th className="px-2 py-2 text-right font-medium"><Tip text="Cuánto cambia el mínimo propuesto respecto del de Odoo." className="cursor-help border-b border-dotted border-slate-600">Cambio mín.</Tip></th>
-              <th className="px-2 py-2 text-left font-medium">Nota</th>
-              <th className="px-2 py-2 text-left font-medium"><Tip text="Para un insumo que no sigue la regla general (ej. MDF): cambiar su lead time, dejar el mín/máx que tiene Odoo, poner uno propio o no mandarlo. Queda como excepción con su motivo, visible para todos." className="cursor-help border-b border-dotted border-slate-600">Caso especial</Tip></th>
+              <th className="px-1.5 py-2"><input type="checkbox" aria-label="Elegir todos los visibles" checked={todasMarcadas} onChange={() => setSel((s) => { const n = new Set(s); for (const f of seleccionables) { if (todasMarcadas) n.delete(f.productId); else n.add(f.productId); } return n; })} /></th>
+              <th className="px-1.5 py-2 text-left font-medium">Insumo</th>
+              <th className="px-1.5 py-2 text-center font-medium">Clase</th>
+              <th className="px-1.5 py-2 text-left font-medium">Estado</th>
+              <th className="px-1.5 py-2 text-right font-medium"><Tip text="Cantidad disponible en Odoo y consumo proyectado del mes que viene (plan de Comercial × coeficiente)." className="cursor-help border-b border-dotted border-slate-600">Stock /<br />consumo mes</Tip></th>
+              <th className="px-1.5 py-2 text-right font-medium"><Tip text="La regla de reabastecimiento tal como está hoy en Odoo (se lee al abrir la pestaña). Pasá el mouse para ver quién la tocó por última vez." className="cursor-help border-b border-dotted border-slate-600">Odoo hoy<br /><span className="font-normal">mín / máx · múlt.</span></Tip></th>
+              <th className="px-1.5 py-2 text-right font-medium"><Tip text="Lo que calcula el plan con la política de inventario. Pasá el mouse por cada número para ver la cuenta y de dónde sale cada dato." className="cursor-help border-b border-dotted border-slate-600">Propuesto<br /><span className="font-normal">mín / máx · múlt.</span></Tip></th>
+              <th className="px-1.5 py-2 text-right font-medium"><Tip text="Cuánto cambia el mínimo propuesto respecto del de Odoo." className="cursor-help border-b border-dotted border-slate-600">Cambio<br />mín.</Tip></th>
+              <th className="px-1.5 py-2 text-left font-medium">Nota</th>
+              <th className="px-1.5 py-2 text-left font-medium"><Tip text="Para un insumo que no sigue la regla general (ej. MDF): cambiar su lead time, dejar el mín/máx que tiene Odoo, poner uno propio o no mandarlo. Queda como excepción con su motivo, visible para todos." className="cursor-help border-b border-dotted border-slate-600">Caso<br />especial</Tip></th>
             </tr>
           </thead>
           <tbody className="tabular-nums">
@@ -175,20 +175,20 @@ function Contenido() {
               return (
                 <Fragment key={f.productId}>
                 <tr className={`border-b border-slate-800/60 ${sel.has(f.productId) ? 'bg-sky-950/30' : ''}`}>
-                  <td className="px-2 py-1.5 text-center"><input type="checkbox" disabled={!puede} checked={sel.has(f.productId)} onChange={() => marcar(f.productId)} aria-label={`Elegir ${f.nombre}`} /></td>
-                  <td className="max-w-[20rem] truncate px-2 py-1.5 text-slate-200" title={`${f.nombre} · ${f.categoria} · ${f.abastecimiento} · ${f.proveedor}`}>{f.nombre}{f.excepcion && <Tip text={`Excepción: ${f.excepcion}`} className="ml-1 cursor-help rounded bg-amber-500/20 px-1 text-[10px] font-semibold text-accent-orange">E</Tip>}{f.leadTimeReal?.masLento && <Tip text={f.fuentes.leadTime.detalle} className="ml-1 cursor-help rounded bg-rose-500/20 px-1 text-[10px] font-semibold text-accent-rose">llega tarde</Tip>}</td>
-                  <td className="px-2 py-1.5 text-center"><ConFuente f={f.fuentes.clase}>{f.clase === 'Sin consumo' ? '—' : f.clase}</ConFuente></td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-xs text-slate-400">{f.estado}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right text-slate-300">{D(f.stock)} / {D(f.consumoMes)}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right text-slate-300">{f.odoo ? <Tip text={`Regla ${f.odoo.ubicacion}, disparo ${f.odoo.trigger}. Última modificación: ${f.odoo.modificadoPor} el ${fecha(f.odoo.modificadoEn)}.`} className="cursor-help border-b border-dotted border-slate-600">{D(f.odoo.min)} / {D(f.odoo.max)} · ×{D(f.odoo.multiplo)}</Tip> : <span className="text-slate-600">sin regla</span>}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-right text-slate-100">
+                  <td className="px-1.5 py-1.5 text-center"><input type="checkbox" disabled={!puede} checked={sel.has(f.productId)} onChange={() => marcar(f.productId)} aria-label={`Elegir ${f.nombre}`} /></td>
+                  <td className="max-w-[12rem] truncate px-1.5 py-1.5 text-slate-200" title={`${f.nombre} · ${f.categoria} · ${f.abastecimiento} · ${f.proveedor}`}>{f.nombre}{f.excepcion && <Tip text={`Excepción: ${f.excepcion}`} className="ml-1 cursor-help rounded bg-amber-500/20 px-1 text-[10px] font-semibold text-accent-orange">E</Tip>}{f.leadTimeReal?.masLento && <Tip text={f.fuentes.leadTime.detalle} className="ml-1 cursor-help rounded bg-rose-500/20 px-1 text-[10px] font-semibold text-accent-rose">llega tarde</Tip>}</td>
+                  <td className="px-1.5 py-1.5 text-center"><ConFuente f={f.fuentes.clase}>{f.clase === 'Sin consumo' ? '—' : f.clase}</ConFuente></td>
+                  <td className="min-w-[8.5rem] px-1.5 py-1.5 leading-tight text-slate-400">{f.estado}</td>
+                  <td className="whitespace-nowrap px-1.5 py-1.5 text-right text-slate-300">{D(f.stock)} / {D(f.consumoMes)}</td>
+                  <td className="whitespace-nowrap px-1.5 py-1.5 text-right text-slate-300">{f.odoo ? <Tip text={`Regla ${f.odoo.ubicacion}, disparo ${f.odoo.trigger}. Última modificación: ${f.odoo.modificadoPor} el ${fecha(f.odoo.modificadoEn)}.`} className="cursor-help border-b border-dotted border-slate-600">{D(f.odoo.min)} / {D(f.odoo.max)} · ×{D(f.odoo.multiplo)}</Tip> : <span className="text-slate-600">sin regla</span>}</td>
+                  <td className="whitespace-nowrap px-1.5 py-1.5 text-right text-slate-100">
                     <ConFuente f={f.fuentes.minMax}>{D(f.propuesto.min)} / {D(f.propuesto.max)}</ConFuente>
                     {' · '}
                     <ConFuente f={f.fuentes.multiplo}><span className={COLOR_FUENTE[f.fuentes.multiplo.de]}>×{D(f.propuesto.multiplo)}</span></ConFuente>
                   </td>
-                  <td className={`px-2 py-1.5 text-right ${c === null ? 'text-slate-600' : c > 0 ? 'text-accent-orange' : c < 0 ? 'text-accent-cyan' : 'text-slate-500'}`}>{c === null ? '—' : !Number.isFinite(c) ? 'nuevo' : `${c > 0 ? '+' : ''}${Math.round(c * 100)}%`}</td>
-                  <td className="px-2 py-1.5 text-xs text-slate-500">{!f.exportable ? f.motivoNoExportable : igual(f) ? 'Ya está igual en Odoo' : <ConFuente f={f.fuentes.leadTime}><span className={COLOR_FUENTE[f.fuentes.leadTime.de]}>lead time {f.fuentes.leadTime.de.toLowerCase()}</span></ConFuente>}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-xs"><button type="button" className="text-accent-orange hover:underline" onClick={() => setEspecial(especial === f.productId ? null : f.productId)}>{especial === f.productId ? 'Cerrar' : f.excepcion ? 'Editar caso' : 'Tratar aparte'}</button></td>
+                  <td className={`px-1.5 py-1.5 text-right ${c === null ? 'text-slate-600' : c > 0 ? 'text-accent-orange' : c < 0 ? 'text-accent-cyan' : 'text-slate-500'}`}>{c === null ? '—' : !Number.isFinite(c) ? 'nuevo' : `${c > 0 ? '+' : ''}${Math.round(c * 100)}%`}</td>
+                  <td className="px-1.5 py-1.5 leading-tight text-slate-500">{!f.exportable ? f.motivoNoExportable : igual(f) ? 'Ya está igual en Odoo' : <ConFuente f={f.fuentes.leadTime}><span className={COLOR_FUENTE[f.fuentes.leadTime.de]}>lead time {f.fuentes.leadTime.de.toLowerCase()}</span></ConFuente>}</td>
+                  <td className="px-1.5 py-1.5 leading-tight"><button type="button" className="text-left text-accent-orange hover:underline" onClick={() => setEspecial(especial === f.productId ? null : f.productId)}>{especial === f.productId ? 'Cerrar' : f.excepcion ? 'Editar' : 'Tratar aparte'}</button></td>
                 </tr>
                 {especial === f.productId && (
                   <tr className="border-b border-slate-800"><td colSpan={10} className="p-2">
