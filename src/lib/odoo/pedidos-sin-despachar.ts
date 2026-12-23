@@ -1,4 +1,5 @@
 import { searchReadAll } from './client';
+import { withTtlCache } from '@/lib/cache';
 import { getArgentinaTodayIso } from './oee';
 
 export type EntregaEstado = 'pending' | 'started' | 'partial';
@@ -65,7 +66,9 @@ const BUCKETS: { label: string; max: number }[] = [
  * 2026-10-05). El monto es `amount_total` del pedido completo, así que en
  * los parcialmente entregados incluye lo ya despachado.
  */
-export async function getPedidosSinDespacharData(): Promise<PedidosSinDespacharData> {
+export const getPedidosSinDespacharData = (): Promise<PedidosSinDespacharData> => withTtlCache('logistica:pedidos-sin-despachar', 2 * 60_000, calcularPedidosSinDespachar);
+
+async function calcularPedidosSinDespachar(): Promise<PedidosSinDespacharData> {
   const hoy = getArgentinaTodayIso();
 
   const rows = await searchReadAll<OrderRow>({

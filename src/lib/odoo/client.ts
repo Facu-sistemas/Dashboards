@@ -179,6 +179,32 @@ export async function searchReadAll<T extends Record<string, unknown>>(
   return results;
 }
 
+/**
+ * `searchReadAll` para listas largas de ids: parte `ids` en lotes y los pide EN PARALELO (de a `simultaneos`) en vez de uno tras otro.
+ * Suma `[campo, 'in', lote]` al dominio base. El orden de los resultados es el de los lotes. Solo lectura.
+ */
+export async function searchReadPorLotes<T extends Record<string, unknown>>(
+  params: Omit<SearchReadParams, 'offset'>,
+  campo: string,
+  ids: readonly unknown[],
+  tamano = 400,
+  simultaneos = 4
+): Promise<T[]> {
+  const lotes: unknown[][] = [];
+  for (let i = 0; i < ids.length; i += tamano) lotes.push(ids.slice(i, i + tamano) as unknown[]);
+  const out: T[][] = new Array(lotes.length);
+  let siguiente = 0;
+  const worker = async () => {
+    for (;;) {
+      const i = siguiente++;
+      if (i >= lotes.length) return;
+      out[i] = await searchReadAll<T>({ ...params, domain: [...(params.domain ?? []), [campo, 'in', lotes[i]!]] });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(simultaneos, lotes.length) }, worker));
+  return out.flat();
+}
+
 /** Read-only `search_count` — exact row count, unaffected by any `limit`. */
 export async function searchCount(model: string, domain?: OdooDomain): Promise<number> {
   const config = getOdooConfig();

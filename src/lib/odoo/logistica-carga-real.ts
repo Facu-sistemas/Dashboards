@@ -1,4 +1,4 @@
-import { searchReadAll } from './client';
+import { searchReadAll, searchReadPorLotes } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
@@ -73,20 +73,12 @@ interface ProductRow extends Record<string, unknown> {
 
 /** m³ despachados a clientes por remito (nombre del picking), solo de los remitos pedidos. */
 async function m3PorRemito(remitos: string[]): Promise<Map<string, number>> {
-  const moves: MoveRow[] = [];
-  for (let i = 0; i < remitos.length; i += CHUNK) {
-    moves.push(
-      ...(await searchReadAll<MoveRow>({
-        model: 'stock.move',
-        domain: [
-          ['picking_id.name', 'in', remitos.slice(i, i + CHUNK)],
-          ['state', '=', 'done'],
-          ['location_dest_id.complete_name', '=', DESTINO],
-        ],
-        fields: ['product_id', 'quantity', 'picking_id'],
-      }))
-    );
-  }
+  const moves = await searchReadPorLotes<MoveRow>(
+    { model: 'stock.move', domain: [['state', '=', 'done'], ['location_dest_id.complete_name', '=', DESTINO]], fields: ['product_id', 'quantity', 'picking_id'] },
+    'picking_id.name',
+    remitos,
+    CHUNK
+  );
   const productIds = [...new Set(moves.map((m) => m.product_id[0]))];
   const products = productIds.length
     ? await searchReadAll<ProductRow>({

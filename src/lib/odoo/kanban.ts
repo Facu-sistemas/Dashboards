@@ -1,4 +1,4 @@
-import { searchReadAll } from './client';
+import { searchReadAll, searchReadPorLotes } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { addDaysIso } from '@/lib/date';
 import { COLCHONES_CATEG_IDS, getArgentinaTodayIso } from './oee';
@@ -281,20 +281,24 @@ async function cargarKanban(): Promise<KanbanData> {
   const hoy = getArgentinaTodayIso();
 
   // 1) Productos de colchón activos; Kanban = sin la ruta MTO.
-  const rutas = await searchReadAll<{ id: number; name: string } & Record<string, unknown>>({
-    model: 'stock.route',
-    domain: [],
-    fields: ['name'],
-    context: { active_test: false },
-  });
-  const mto = new Set(rutas.filter((r) => /MTO|sobre pedido/i.test(r.name)).map((r) => r.id));
+  // Rutas, hoja de Google y productos no dependen entre sí: se piden a la vez.
   // Si la hoja no responde, el tablero sigue andando con el color de la lista de materiales.
-  const hoja = await leerConfigHoja().catch(() => new Map<string, ConfigHoja>());
-  const todos = await searchReadAll<ProdRow>({
-    model: 'product.product',
-    domain: [['categ_id', 'in', COLCHONES_CATEG_IDS], ['sale_ok', '=', true]],
-    fields: ['display_name', 'categ_id', 'route_ids', 'qty_available', 'outgoing_qty', 'product_tmpl_id', 'sale_ok'],
-  });
+  const [rutas, hoja, todos, mosPend] = await Promise.all([
+    searchReadAll<{ id: number; name: string } & Record<string, unknown>>({ model: 'stock.route', domain: [], fields: ['name'], context: { active_test: false } }),
+    leerConfigHoja().catch(() => new Map<string, ConfigHoja>()),
+    searchReadAll<ProdRow>({
+      model: 'product.product',
+      domain: [['categ_id', 'in', COLCHONES_CATEG_IDS], ['sale_ok', '=', true]],
+      fields: ['display_name', 'categ_id', 'route_ids', 'qty_available', 'outgoing_qty', 'product_tmpl_id', 'sale_ok'],
+    }),
+    searchReadAll<MoRow>({
+      model: 'mrp.production',
+      domain: [['product_id.categ_id', 'in', COLCHONES_CATEG_IDS], ['state', 'not in', ['done', 'cancel']]],
+      fields: ['name', 'product_id', 'product_qty', 'state', 'planning_date'],
+      order: 'planning_date asc, id asc',
+    }),
+  ]);
+  const mto = new Set(rutas.filter((r) => /MTO|sobre pedido/i.test(r.name)).map((r) => r.id));
   // La categoría genérica "Colchones" (id 5) solo tiene un producto de prueba: no entra.
   const candidatos = todos.filter((p) => p.categ_id[0] !== 5);
   const tieneMto = (p: ProdRow) => p.route_ids.some((r) => mto.has(r));
@@ -303,51 +307,31 @@ async function cargarKanban(): Promise<KanbanData> {
   const ids = prods.map((p) => p.id);
   const idSet = new Set(ids);
 
-  // 2) Color del block.
-  const porLista = await colorPorLista(prods.filter((p) => p.categ_id[1].includes('Espuma') || p.categ_id[1].endsWith('Colchones')));
-
-  // 3) Producción: planificada y pendiente, y terminadas para el lead time.
+  // 2) Color del block (baja por la lista de materiales), 3) producción terminada para el lead time y 4) entregas a clientes
+  // (demanda y lead time logístico): las tres cadenas son independientes, corren a la vez.
   const desdeLead = addDaysIso(hoy, -VENTANA_LEAD);
-  const [mosPend, mosHechas] = await Promise.all([
-    searchReadAll<MoRow>({
-      model: 'mrp.production',
-      domain: [['product_id.categ_id', 'in', COLCHONES_CATEG_IDS], ['state', 'not in', ['done', 'cancel']]],
-      fields: ['name', 'product_id', 'product_qty', 'state', 'planning_date'],
-      order: 'planning_date asc, id asc',
-    }),
+  const entregasYOrdenes = async () => {
+    const entregas = await searchReadAll<MoveRow>({
+      model: 'stock.move',
+      domain: [['state', '=', 'done'], ['product_id', 'in', ids], ['location_dest_id.complete_name', '=', CUSTOMERS], ['date', '>=', `${desdeLead} 03:00:00`]],
+      fields: ['product_id', 'quantity', 'date', 'sale_line_id'],
+    });
+    const lineaIds = [...new Set(entregas.flatMap((m) => (m.sale_line_id ? [m.sale_line_id[0]] : [])))];
+    const ordenDeLinea = new Map<number, number>();
+    for (const l of await searchReadPorLotes<{ id: number; order_id: [number, string] } & Record<string, unknown>>({ model: 'sale.order.line', fields: ['order_id'] }, 'id', lineaIds, 800)) ordenDeLinea.set(l.id, l.order_id[0]);
+    const fechaOrden = new Map<number, string>();
+    for (const o of await searchReadPorLotes<{ id: number; date_order: string } & Record<string, unknown>>({ model: 'sale.order', fields: ['date_order'] }, 'id', [...new Set(ordenDeLinea.values())], 800)) fechaOrden.set(o.id, arDia(o.date_order));
+    return { entregas, ordenDeLinea, fechaOrden };
+  };
+  const [porLista, mosHechas, { entregas, ordenDeLinea, fechaOrden }] = await Promise.all([
+    colorPorLista(prods.filter((p) => p.categ_id[1].includes('Espuma') || p.categ_id[1].endsWith('Colchones'))),
     searchReadAll<MoRow>({
       model: 'mrp.production',
       domain: [['product_id', 'in', ids], ['state', '=', 'done'], ['date_finished', '>=', `${desdeLead} 03:00:00`]],
       fields: ['product_id', 'planning_date', 'date_finished'],
     }),
+    entregasYOrdenes(),
   ]);
-
-  // 4) Entregas a clientes (demanda y lead time logístico).
-  const entregas = await searchReadAll<MoveRow>({
-    model: 'stock.move',
-    domain: [['state', '=', 'done'], ['product_id', 'in', ids], ['location_dest_id.complete_name', '=', CUSTOMERS], ['date', '>=', `${desdeLead} 03:00:00`]],
-    fields: ['product_id', 'quantity', 'date', 'sale_line_id'],
-  });
-  const lineaIds = [...new Set(entregas.flatMap((m) => (m.sale_line_id ? [m.sale_line_id[0]] : [])))];
-  const ordenDeLinea = new Map<number, number>();
-  for (let i = 0; i < lineaIds.length; i += 800) {
-    const ls = await searchReadAll<{ id: number; order_id: [number, string] } & Record<string, unknown>>({
-      model: 'sale.order.line',
-      domain: [['id', 'in', lineaIds.slice(i, i + 800)]],
-      fields: ['order_id'],
-    });
-    for (const l of ls) ordenDeLinea.set(l.id, l.order_id[0]);
-  }
-  const ordenIds = [...new Set(ordenDeLinea.values())];
-  const fechaOrden = new Map<number, string>();
-  for (let i = 0; i < ordenIds.length; i += 800) {
-    const os = await searchReadAll<{ id: number; date_order: string } & Record<string, unknown>>({
-      model: 'sale.order',
-      domain: [['id', 'in', ordenIds.slice(i, i + 800)]],
-      fields: ['date_order'],
-    });
-    for (const o of os) fechaOrden.set(o.id, arDia(o.date_order));
-  }
 
   // 5) Agrupar por producto.
   const planificada = new Map<number, number>();

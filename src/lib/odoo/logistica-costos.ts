@@ -1,4 +1,4 @@
-import { readGroup, searchReadAll } from './client';
+import { readGroup, searchReadAll, searchReadPorLotes } from './client';
 import { conCachePersistente } from '@/lib/cache-persistente';
 import { monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
@@ -194,15 +194,7 @@ async function despachoValorizado(start: string, endExclusive: string): Promise<
     });
     const ids = [...new Set(moves.map((m) => (m.sale_line_id ? m.sale_line_id[0] : 0)).filter(Boolean))];
     const lineas = new Map<number, LineaVenta>();
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const rows = await searchReadAll<LineaVenta>({
-        model: 'sale.order.line',
-        domain: [['id', 'in', ids.slice(i, i + CHUNK)]],
-        fields: ['surcharge_price', 'surcharge_price_unit'],
-        context: { active_test: false },
-      });
-      for (const r of rows) lineas.set(r.id, r);
-    }
+    for (const r of await searchReadPorLotes<LineaVenta>({ model: 'sale.order.line', fields: ['surcharge_price', 'surcharge_price_unit'], context: { active_test: false } }, 'id', ids, CHUNK)) lineas.set(r.id, r);
     let facturacion = 0;
     let recupero = 0;
     for (const m of moves) {
@@ -318,34 +310,23 @@ async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
   const cargaDeRemito = new Map<string, string>();
   for (const p of pedidosRows) if (p['ID Carga'] && p['Remito'] && ids.has(p['ID Carga'])) cargaDeRemito.set(p['Remito'], p['ID Carga']);
   const remitos = [...cargaDeRemito.keys()];
-  const pickings: PickingRow[] = [];
-  for (let i = 0; i < remitos.length; i += CHUNK) {
-    pickings.push(...(await searchReadAll<PickingRow>({ model: 'stock.picking', domain: [['name', 'in', remitos.slice(i, i + CHUNK)]], fields: ['name', 'date_done', 'partner_id'] })));
-  }
+  const pickings = await searchReadPorLotes<PickingRow>({ model: 'stock.picking', fields: ['name', 'date_done', 'partner_id'] }, 'name', remitos, CHUNK);
   const pickingPorId = new Map(pickings.map((p) => [p.id, p]));
-  const moves: MoveCosto[] = [];
-  const pickingIds = pickings.map((p) => p.id);
-  for (let i = 0; i < pickingIds.length; i += CHUNK) {
-    moves.push(
-      ...(await searchReadAll<MoveCosto>({
-        model: 'stock.move',
-        domain: [['picking_id', 'in', pickingIds.slice(i, i + CHUNK)], ['state', '=', 'done'], ['location_dest_id.complete_name', '=', CUSTOMERS]],
-        fields: ['product_id', 'quantity', 'picking_id', 'partner_id'],
-      }))
-    );
-  }
+  const moves = await searchReadPorLotes<MoveCosto>(
+    { model: 'stock.move', domain: [['state', '=', 'done'], ['location_dest_id.complete_name', '=', CUSTOMERS]], fields: ['product_id', 'quantity', 'picking_id', 'partner_id'] },
+    'picking_id',
+    pickings.map((p) => p.id),
+    CHUNK
+  );
   const productIds = [...new Set(moves.map((m) => m.product_id[0]))];
-  const volumen = new Map<number, number>();
-  for (let i = 0; i < productIds.length; i += CHUNK) {
-    const rows = await searchReadAll<{ id: number; volume: number }>({ model: 'product.product', domain: [['id', 'in', productIds.slice(i, i + CHUNK)]], fields: ['volume'], context: { active_test: false } });
-    for (const r of rows) volumen.set(r.id, r.volume || 0);
-  }
   const partnerIds = [...new Set(moves.map((m) => (m.partner_id || pickingPorId.get(m.picking_id[0])?.partner_id || [0])[0]).filter(Boolean) as number[])];
-  const regionDe = new Map<number, string | null>();
-  for (let i = 0; i < partnerIds.length; i += CHUNK) {
-    const rows = await searchReadAll<{ id: number; region_id: [number, string] | false }>({ model: 'res.partner', domain: [['id', 'in', partnerIds.slice(i, i + CHUNK)]], fields: ['region_id'], context: { active_test: false } });
-    for (const r of rows) regionDe.set(r.id, r.region_id ? r.region_id[1] : null);
-  }
+  // Volumen de productos y región de clientes no dependen entre sí: se piden a la vez.
+  const [prodRows, partnerRows] = await Promise.all([
+    searchReadPorLotes<{ id: number; volume: number }>({ model: 'product.product', fields: ['volume'], context: { active_test: false } }, 'id', productIds, CHUNK),
+    searchReadPorLotes<{ id: number; region_id: [number, string] | false }>({ model: 'res.partner', fields: ['region_id'], context: { active_test: false } }, 'id', partnerIds, CHUNK),
+  ]);
+  const volumen = new Map<number, number>(prodRows.map((r) => [r.id, r.volume || 0]));
+  const regionDe = new Map<number, string | null>(partnerRows.map((r) => [r.id, r.region_id ? r.region_id[1] : null]));
 
   const kmIdealPorCarga: Record<string, number> = {};
   const costoIdealPorCarga: Record<string, number> = {};

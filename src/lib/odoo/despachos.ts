@@ -1,4 +1,5 @@
 import { readGroup, searchCount, searchReadAll } from './client';
+import { withTtlCache } from '@/lib/cache';
 import { addDaysIso, lastMonthKeys, monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso, COLCHONES_CATEG_IDS, LIVING_CATEG_IDS } from './oee';
 import type { OdooDomain } from './types';
@@ -161,11 +162,14 @@ async function getPendienteVentas() {
   return out;
 }
 
-export async function getDespachosData(): Promise<DespachosData> {
+/** Se abre en el servidor al entrar a la pestaña: sin caché cada visita repetía ~10 consultas a Odoo. */
+export const getDespachosData = (): Promise<DespachosData> => withTtlCache('logistica:despachos', 2 * 60_000, calcularDespachos);
+
+async function calcularDespachos(): Promise<DespachosData> {
   const hoy = getArgentinaTodayIso();
   const meses = lastMonthKeys(6);
 
-  const [rows, despachados30d, mensual, ventas] = await Promise.all([
+  const [rows, despachados30d, mensual, ventas, moves] = await Promise.all([
     searchReadAll<PickingRow>({
       model: 'stock.picking',
       domain: [...OUTGOING, ['state', 'in', ['assigned', 'confirmed', 'waiting']]],
@@ -186,18 +190,17 @@ export async function getDespachosData(): Promise<DespachosData> {
       })
     ),
     getPendienteVentas(),
+    // Colchones y sillones (UE) pendientes: demanda de los movimientos de los pickings pendientes.
+    searchReadAll<MoveRow>({
+      model: 'stock.move',
+      domain: [
+        ['picking_id.picking_type_id', '=', PICKING_TYPE_RECOLECTAR],
+        ['picking_id.state', 'in', ['assigned', 'confirmed', 'waiting']],
+        ['state', 'not in', ['done', 'cancel']],
+      ],
+      fields: ['picking_id', 'product_id', 'product_uom_qty'],
+    }),
   ]);
-
-  // Colchones y sillones (UE) pendientes: demanda de los movimientos de los pickings pendientes.
-  const moves = await searchReadAll<MoveRow>({
-    model: 'stock.move',
-    domain: [
-      ['picking_id.picking_type_id', '=', PICKING_TYPE_RECOLECTAR],
-      ['picking_id.state', 'in', ['assigned', 'confirmed', 'waiting']],
-      ['state', 'not in', ['done', 'cancel']],
-    ],
-    fields: ['picking_id', 'product_id', 'product_uom_qty'],
-  });
   const productIds = [...new Set(moves.map((m) => m.product_id[0]))];
   const products = productIds.length
     ? await searchReadAll<ProductRow>({
