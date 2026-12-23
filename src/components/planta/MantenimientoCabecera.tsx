@@ -28,6 +28,10 @@ export interface PuntoSerie {
   parcial: boolean;
 }
 
+export type Ambito = 'todas' | 'criticas';
+
+const textoAmbito = (a: Ambito) => (a === 'todas' ? 'todas las máquinas' : 'las máquinas críticas');
+
 interface CabeceraProps {
   mes: string;
   tipoPeriodo: Periodo;
@@ -38,11 +42,16 @@ interface CabeceraProps {
   /** Filtro de tipo (aplica a las tablas y a los totales de abajo, no a la disponibilidad ni al indicador). */
   tipo: '' | TipoMant;
   onTipo: (t: '' | TipoMant) => void;
+  /** Qué máquinas entran en lo disponible/parado: todas las activas de Odoo, o solo las marcadas como críticas. */
+  ambito: Ambito;
+  onAmbito: (a: Ambito) => void;
+  nTodas: number;
+  nCriticas: number;
   onPeriodo: (mes: string, tipo: Periodo) => void;
   actualizado: ReactNode;
 }
 
-export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colores, tipo, onTipo, onPeriodo, actualizado }: CabeceraProps) {
+export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colores, tipo, onTipo, ambito, onAmbito, nTodas, nCriticas, onPeriodo, actualizado }: CabeceraProps) {
   const [anioActual, mesActualNum] = hoy.slice(0, 7).split('-').map(Number) as [number, number];
   const anioSel = Number(mes.slice(0, 4));
   const mesSel = Number(mes.slice(5, 7));
@@ -55,7 +64,7 @@ export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colo
   const sel = 'rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100';
   const estado = estadoDisponibilidad(disp.disponibilidad);
 
-  // Anillo: disponible / parado correctivo / parado preventivo, sobre las horas disponibles de las críticas.
+  // Anillo: disponible / parado correctivo / parado preventivo, sobre las horas disponibles de las máquinas elegidas.
   const total = disp.horasDisponibles;
   const disponible = Math.max(0, total - disp.horasParada);
   const trozos = total > 0 ? [
@@ -92,6 +101,10 @@ export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colo
             <option value="preventivo">Preventivo</option>
             <option value="correctivo">Correctivo</option>
           </select>
+          <select aria-label="Máquinas" value={ambito} onChange={(e) => onAmbito(e.target.value as Ambito)} className={sel} title="Qué máquinas cuentan para lo disponible y lo parado. «Críticas» es una selección opcional que se marca más abajo, en «Parada de máquinas críticas».">
+            <option value="todas">Todas las máquinas ({nTodas})</option>
+            <option value="criticas" disabled={nCriticas === 0}>{nCriticas === 0 ? 'Solo críticas (ninguna marcada)' : `Solo críticas (${nCriticas})`}</option>
+          </select>
         </div>
         <span role="group" aria-label="Tipo de período" className="inline-flex overflow-hidden rounded border border-slate-700">
           {(['mes', 1, 2, 3, 4, 'acumulado'] as const).map((k) => {
@@ -116,13 +129,13 @@ export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colo
       </div>
 
       <div className="flex min-w-0 flex-col items-center gap-1">
-        <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">% de disponibilidad de máquinas críticas · últimos 12 meses</span>
+        <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">% de disponibilidad · {textoAmbito(ambito)} · últimos 12 meses</span>
         <div className="flex max-w-full items-end gap-1 overflow-x-auto pt-1">
           {serie.map((t) => {
             const p = t.disponibilidad;
             const e = estadoDisponibilidad(p);
             const col = e === 'sin-dato' ? 'rgb(var(--slate-500) / 0.35)' : COL[e];
-            const titulo = p === null ? `${mayus(MESES[Number(t.mes.slice(5, 7)) - 1]!)} ${t.mes.slice(0, 4)}: sin dato (marcá las máquinas críticas o no hay días hábiles)` : `${mayus(MESES[Number(t.mes.slice(5, 7)) - 1]!)} ${t.mes.slice(0, 4)}: ${nf1.format(p)}% disponible.${t.parcial ? ' Mes en curso: todavía parcial.' : ''}`;
+            const titulo = p === null ? `${mayus(MESES[Number(t.mes.slice(5, 7)) - 1]!)} ${t.mes.slice(0, 4)}: sin dato (no hay solicitudes cargadas ni días hábiles ese mes)` : `${mayus(MESES[Number(t.mes.slice(5, 7)) - 1]!)} ${t.mes.slice(0, 4)}: ${nf1.format(p)}% disponible.${t.parcial ? ' Mes en curso: todavía parcial.' : ''}`;
             return (
               <button
                 key={t.mes}
@@ -147,13 +160,13 @@ export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colo
             );
           })}
         </div>
-        <span className="text-[10px] text-slate-500" title={`Disponibilidad = 100 % − horas de parada ÷ horas disponibles de las máquinas críticas. Verde desde ${OBJETIVO_DISPONIBILIDAD} %, amarillo desde ${OBJETIVO_DISPONIBILIDAD - ALERTA_DISPONIBILIDAD} %, rojo por debajo. Las barras arrancan en 80 %.`}>
+        <span className="text-[10px] text-slate-500" title={`Disponibilidad = 100 % − horas de parada ÷ horas disponibles de ${textoAmbito(ambito)}. Verde desde ${OBJETIVO_DISPONIBILIDAD} %, amarillo desde ${OBJETIVO_DISPONIBILIDAD - ALERTA_DISPONIBILIDAD} %, rojo por debajo. Las barras arrancan en 80 %.`}>
           Objetivo ≥ {OBJETIVO_DISPONIBILIDAD}% · rayado = mes en curso · las barras arrancan en 80%
         </span>
       </div>
 
       <div className="flex items-center justify-end gap-4">
-        <Tip text={'Anillo de las máquinas críticas en el período: verde = horas disponibles sin parada, naranja = parado correctivo, azul = parado preventivo.\nHoras disponibles = críticas × días hábiles × jornada.'} className="cursor-help">
+        <Tip text={`Anillo de ${textoAmbito(ambito)} en el período: verde = horas disponibles sin parada, naranja = parado correctivo, azul = parado preventivo.\nHoras disponibles = máquinas × días hábiles × jornada.`} className="cursor-help">
           <span className="relative inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: 88, height: 88, background: gradiente }}>
             <span className="absolute flex flex-col items-center justify-center rounded-full bg-slate-950 font-extrabold tabular-nums text-slate-100" style={{ inset: 10, fontSize: 22 }}>
               <span style={{ color: estado === 'sin-dato' ? undefined : COL[estado] }}>{disp.disponibilidad === null ? '—' : `${Math.round(disp.disponibilidad)}%`}</span>
@@ -163,7 +176,7 @@ export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colo
         </Tip>
         <div className="flex flex-col gap-0.5 text-[13px] font-bold">
           {trozos.length === 0 ? (
-            <span className="max-w-[11rem] text-xs font-normal text-slate-500">Marcá las máquinas críticas para ver lo disponible y lo parado.</span>
+            <span className="max-w-[11rem] text-xs font-normal text-slate-500">Sin máquinas ni días hábiles para calcular el período.</span>
           ) : (
             trozos.map((t) => (
               <span key={t.k} className="flex items-center gap-2">
@@ -200,35 +213,35 @@ interface ResumenProps {
   paradasPrev: number;
   paradasCorr: number;
   periodo: string;
+  ambito: Ambito;
 }
 
-/** Números resumen: lo disponible y lo parado de las críticas, y el indicador «Preventivo vs correctivo» del Tablero central. */
-export function MantenimientoResumen({ disp, diasHabiles, jornada, prev, paradasPrev, paradasCorr, periodo }: ResumenProps) {
+/** Números resumen: lo disponible y lo parado, y el indicador «Preventivo vs correctivo» del Tablero central. */
+export function MantenimientoResumen({ disp, diasHabiles, jornada, prev, paradasPrev, paradasCorr, periodo, ambito }: ResumenProps) {
   const estadoD = estadoDisponibilidad(disp.disponibilidad);
   const estadoP: Estado = estadoDe(IND_PREV, prev.pctPreventivo, IND_PREV.objetivo);
   const mttr = paradasCorr > 0 ? prev.horasCorrectivo / paradasCorr : null;
-  const sinCriticas = disp.maquinas === 0;
-  const critDetalle = (t: string) => (sinCriticas ? 'marcá las máquinas críticas' : t);
+  const quien = textoAmbito(ambito);
   return (
     <section aria-label="Resumen de disponibilidad" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
       <Kpi
         titulo="Disponibilidad"
         valor={disp.disponibilidad === null ? '—' : `${nf1.format(disp.disponibilidad)}%`}
-        detalle={critDetalle(`máquinas críticas · objetivo ≥ ${OBJETIVO_DISPONIBILIDAD}%`)}
+        detalle={`${ambito === 'todas' ? 'todas las máquinas' : 'máquinas críticas'} · objetivo ≥ ${OBJETIVO_DISPONIBILIDAD}%`}
         color={estadoD === 'sin-dato' ? undefined : COL[estadoD]}
-        tip={`100 % − horas de parada ÷ horas disponibles de las máquinas críticas, ${periodo}.\nVerde desde ${OBJETIVO_DISPONIBILIDAD} %, amarillo desde ${OBJETIVO_DISPONIBILIDAD - ALERTA_DISPONIBILIDAD} %, rojo por debajo (la pestaña ya marcaba alerta con más de 5 % de parada).`}
+        tip={`100 % − horas de parada ÷ horas disponibles de ${quien}, ${periodo}.\nVerde desde ${OBJETIVO_DISPONIBILIDAD} %, amarillo desde ${OBJETIVO_DISPONIBILIDAD - ALERTA_DISPONIBILIDAD} %, rojo por debajo (la pestaña ya marcaba alerta con más de 5 % de parada).`}
       />
       <Kpi
         titulo="Parado"
         valor={disp.pctParada === null ? '—' : `${nf1.format(disp.pctParada)}%`}
-        detalle={critDetalle(`${hs(disp.horasParada)} de parada · críticas`)}
-        tip={'Horas de parada de las máquinas críticas ÷ horas disponibles de esas máquinas.\nHoras de parada = horas corridas entre la detección del problema y la reparación (Odoo › Mantenimiento › Solicitudes, campo Duración). Incluye preventivas y correctivas.'}
+        detalle={`${hs(disp.horasParada)} de parada · ${ambito === 'todas' ? 'todas' : 'críticas'}`}
+        tip={`Horas de parada de ${quien} ÷ horas disponibles de esas máquinas.\nHoras de parada = horas corridas entre la detección del problema y la reparación (Odoo › Mantenimiento › Solicitudes, campo Duración). Incluye preventivas y correctivas.`}
       />
       <Kpi
         titulo="Horas disponibles"
         valor={disp.horasDisponibles > 0 ? hs(disp.horasDisponibles) : '—'}
-        detalle={critDetalle(`${disp.maquinas} máq. × ${diasHabiles} días hábiles × ${nf1.format(jornada)} hs`)}
-        tip={'Máquinas críticas × días hábiles del período × horas de la jornada.\nLos días hábiles salen del calendario laboral de Odoo (feriados incluidos); en el mes en curso cuentan hasta hoy. La jornada se cambia más abajo, en «Parada de máquinas críticas».'}
+        detalle={`${disp.maquinas} máq. × ${diasHabiles} días hábiles × ${nf1.format(jornada)} hs`}
+        tip={'Cantidad de máquinas × días hábiles del período × horas de la jornada.\nLos días hábiles salen del calendario laboral de Odoo (feriados incluidos); en el mes en curso cuentan hasta hoy. La jornada se cambia más abajo, en «Parada de máquinas críticas». Con «Todas las máquinas» se cuentan todas las activas de Odoo (muchas no paran nunca), por eso la disponibilidad sale más alta que la de las críticas.'}
       />
       <Kpi
         titulo="Paradas"

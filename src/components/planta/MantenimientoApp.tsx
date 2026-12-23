@@ -8,7 +8,7 @@ import { ThOrden, ordenarFilas, useOrden } from '@/components/rrhh/ordenar';
 import { agrupar, agruparMotivos, disponibilidadCriticas, indicadorCriticas, preventivoVsCorrectivo, resumir, ultimoDiaDeMes, ventanaMeses, HORAS_SOSPECHOSAS, JORNADA_POR_DEFECTO, type FilaGrupo, type MaquinaCritica, type ParadaMant, type TipoMant } from '@/lib/mantenimiento';
 import { leerPeriodoDeUrl } from '@/lib/mes-desde-url';
 import { etiquetaPeriodo, mesesDelPeriodo, type Periodo } from '@/lib/tablero-central/periodo';
-import { MantenimientoCabecera, MantenimientoResumen, type PuntoSerie } from './MantenimientoCabecera';
+import { MantenimientoCabecera, MantenimientoResumen, type Ambito, type PuntoSerie } from './MantenimientoCabecera';
 import type { EquipoMant, MantenimientoResult } from '@/lib/odoo/mantenimiento';
 
 interface Props {
@@ -309,6 +309,11 @@ function criticasDe(resp: CriticasResp | undefined): MaquinaCritica[] {
   return (resp?.equipos ?? []).filter((e) => ids.has(e.id)).map((e) => ({ equipoId: e.id, nombre: e.nombre, codigo: e.codigo, sector: sectorDe(e) }));
 }
 
+/** Todas las máquinas activas de Odoo (para calcular disponible/parado sin tener que marcar críticas). */
+function todasDe(resp: CriticasResp | undefined): MaquinaCritica[] {
+  return (resp?.equipos ?? []).map((e) => ({ equipoId: e.id, nombre: e.nombre, codigo: e.codigo, sector: sectorDe(e) }));
+}
+
 /** Horas de la jornada de las máquinas (se guarda en este navegador). */
 function useJornada(): [number, (v: number) => void] {
   const [jornada, setJornada] = useState(JORNADA_POR_DEFECTO);
@@ -501,6 +506,10 @@ function MantenimientoInner({ hoy }: Props) {
   const query = useApiQuery<MantenimientoResult>(['mantenimiento', desde, hasta], `/api/mantenimiento?desde=${desde}&hasta=${hasta}`);
   const equipos = useApiQuery<CriticasResp>(['mantenimiento-criticas'], '/api/mantenimiento-criticas');
   const criticas = useMemo(() => criticasDe(equipos.data), [equipos.data]);
+  const todasMaq = useMemo(() => todasDe(equipos.data), [equipos.data]);
+  const [ambitoElegido, setAmbito] = useState<Ambito>('todas');
+  const ambito: Ambito = ambitoElegido === 'criticas' && criticas.length > 0 ? 'criticas' : 'todas';
+  const base = ambito === 'criticas' ? criticas : todasMaq;
 
   const data = query.data;
   const todas = data?.paradas ?? [];
@@ -510,10 +519,10 @@ function MantenimientoInner({ hoy }: Props) {
   const primerMes = todas.reduce<string | null>((min, p) => (p.fecha && (min === null || p.fecha.slice(0, 7) < min) ? p.fecha.slice(0, 7) : min), null);
   const conDatos = (m: string) => primerMes !== null && m >= primerMes;
   const diasPeriodo = mesesPeriodo.filter(conDatos).reduce((s, m) => s + (data?.diasHabilesPorMes[m] ?? 0), 0);
-  const disp = disponibilidadCriticas(enPeriodo, criticas, diasPeriodo, jornada);
+  const disp = disponibilidadCriticas(enPeriodo, base, diasPeriodo, jornada);
   const serie: PuntoSerie[] = ventana.map((m) => ({
     mes: m,
-    disponibilidad: conDatos(m) ? disponibilidadCriticas(todas.filter((p) => p.fecha.slice(0, 7) === m), criticas, data?.diasHabilesPorMes[m] ?? 0, jornada).disponibilidad : null,
+    disponibilidad: conDatos(m) ? disponibilidadCriticas(todas.filter((p) => p.fecha.slice(0, 7) === m), base, data?.diasHabilesPorMes[m] ?? 0, jornada).disponibilidad : null,
     parcial: m === hoy.slice(0, 7),
   }));
   const nombrePeriodo = tipoPeriodo === 'mes' ? `${mayus(MESES[Number(mes.slice(5)) - 1]!)} ${mes.slice(0, 4)}` : (etiquetaPeriodo(tipoPeriodo, mes) ?? mes);
@@ -542,6 +551,10 @@ function MantenimientoInner({ hoy }: Props) {
         colores={colores}
         tipo={tipo}
         onTipo={setTipo}
+        ambito={ambito}
+        onAmbito={setAmbito}
+        nTodas={todasMaq.length}
+        nCriticas={criticas.length}
         onPeriodo={(m, t) => {
           setMes(m);
           setTipoPeriodo(t);
@@ -561,6 +574,7 @@ function MantenimientoInner({ hoy }: Props) {
           paradasPrev={enPeriodo.filter((p) => p.tipo === 'preventivo').length}
           paradasCorr={enPeriodo.filter((p) => p.tipo === 'correctivo').length}
           periodo={nombrePeriodo}
+          ambito={ambito}
         />
       )}
 
