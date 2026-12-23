@@ -212,3 +212,93 @@ export function agruparMotivos(paradas: ParadaMant[]): FilaMotivo[] {
   }
   return [...m.values()].map((f) => ({ ...f, horas: r2(f.horas) })).sort((a, b) => b.horas - a.horas || a.motivo.localeCompare(b.motivo, 'es'));
 }
+
+/** Los n meses ('YYYY-MM') que terminan en `mes`, del más viejo al más nuevo. */
+export function ventanaMeses(mes: string, n = 12): string[] {
+  const [y, m] = mes.split('-').map(Number) as [number, number];
+  return Array.from({ length: n }, (_, i) => {
+    const t = y * 12 + (m - 1) - (n - 1 - i);
+    return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+  });
+}
+
+/** El mes que sigue a 'YYYY-MM'. */
+export function mesSiguiente(mes: string): string {
+  const [y, m] = mes.split('-').map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+}
+
+/** Último día ('YYYY-MM-DD') de un mes 'YYYY-MM'. */
+export function ultimoDiaDeMes(mes: string): string {
+  const [y, m] = mes.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+
+/** Meses ('YYYY-MM') con paradas detectadas entre `desde` y `hasta`, con los días hábiles de cada uno (recortados al rango). */
+export function diasHabilesPorMes(desde: string, hasta: string, esHabil: (iso: string) => boolean): Record<string, number> {
+  const out: Record<string, number> = {};
+  let mes = desde.slice(0, 7);
+  while (mes <= hasta.slice(0, 7)) {
+    const ini = mes === desde.slice(0, 7) ? desde : `${mes}-01`;
+    const fin = mes === hasta.slice(0, 7) ? hasta : ultimoDiaDeMes(mes);
+    out[mes] = contarDiasHabiles(ini, fin, esHabil);
+    mes = mesSiguiente(mes);
+  }
+  return out;
+}
+
+export interface PrevVsCorr {
+  horasPreventivo: number;
+  horasCorrectivo: number;
+  horasTotal: number;
+  /** Horas de preventivo ÷ horas totales de mantenimiento × 100; null si no hubo horas. */
+  pctPreventivo: number | null;
+}
+
+/**
+ * Indicador «Preventivo vs correctivo» del Tablero central: horas de parada de las solicitudes preventivas ÷ horas de parada
+ * de todas (preventivas + correctivas) × 100. Es el mismo cálculo para todas las máquinas, críticas o no.
+ */
+export function preventivoVsCorrectivo(paradas: ParadaMant[]): PrevVsCorr {
+  const suma = (t: TipoMant) => r2(paradas.filter((p) => p.tipo === t).reduce((s, p) => s + p.horasParada, 0));
+  const horasPreventivo = suma('preventivo');
+  const horasCorrectivo = suma('correctivo');
+  const horasTotal = r2(horasPreventivo + horasCorrectivo);
+  return { horasPreventivo, horasCorrectivo, horasTotal, pctPreventivo: horasTotal > 0 ? r2((horasPreventivo / horasTotal) * 100) : null };
+}
+
+export interface DisponibilidadCriticas {
+  maquinas: number;
+  horasDisponibles: number;
+  horasParada: number;
+  horasPreventivo: number;
+  horasCorrectivo: number;
+  /** 100 − % de parada, entre 0 y 100; null si no hay máquinas críticas o días hábiles. */
+  disponibilidad: number | null;
+  pctParada: number | null;
+}
+
+/** Disponible vs parado de las máquinas críticas en un período: horas disponibles = críticas × días hábiles × jornada. */
+export function disponibilidadCriticas(paradas: ParadaMant[], criticas: MaquinaCritica[], diasHabiles: number, jornada: number): DisponibilidadCriticas {
+  const ids = new Set(criticas.map((c) => c.equipoId));
+  const propias = paradas.filter((p) => ids.has(p.equipoId));
+  const horasDisponibles = r2(Math.max(0, diasHabiles) * Math.max(0, jornada) * criticas.length);
+  const horasPreventivo = r2(propias.filter((p) => p.tipo === 'preventivo').reduce((s, p) => s + p.horasParada, 0));
+  const horasCorrectivo = r2(propias.filter((p) => p.tipo === 'correctivo').reduce((s, p) => s + p.horasParada, 0));
+  const horasParada = r2(horasPreventivo + horasCorrectivo);
+  const pctParada = horasDisponibles > 0 ? r2((horasParada / horasDisponibles) * 100) : null;
+  return {
+    maquinas: criticas.length,
+    horasDisponibles,
+    horasParada,
+    horasPreventivo,
+    horasCorrectivo,
+    pctParada,
+    disponibilidad: pctParada === null ? null : Math.min(100, Math.max(0, r2(100 - pctParada))),
+  };
+}
+
+/** Objetivo de disponibilidad de las máquinas críticas (%): la pestaña ya marcaba alerta con más de 5 % de parada. */
+export const OBJETIVO_DISPONIBILIDAD = 95;
+/** Margen de «alerta» (amarillo) por debajo del objetivo, en puntos: 90–95 % es alerta, menos de 90 % no cumple. */
+export const ALERTA_DISPONIBILIDAD = 5;

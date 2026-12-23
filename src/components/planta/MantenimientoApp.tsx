@@ -5,7 +5,10 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { ThOrden, ordenarFilas, useOrden } from '@/components/rrhh/ordenar';
-import { agrupar, agruparMotivos, indicadorCriticas, resumir, HORAS_SOSPECHOSAS, JORNADA_POR_DEFECTO, type FilaGrupo, type ParadaMant, type TipoMant } from '@/lib/mantenimiento';
+import { agrupar, agruparMotivos, disponibilidadCriticas, indicadorCriticas, preventivoVsCorrectivo, resumir, ultimoDiaDeMes, ventanaMeses, HORAS_SOSPECHOSAS, JORNADA_POR_DEFECTO, type FilaGrupo, type MaquinaCritica, type ParadaMant, type TipoMant } from '@/lib/mantenimiento';
+import { leerPeriodoDeUrl } from '@/lib/mes-desde-url';
+import { etiquetaPeriodo, mesesDelPeriodo, type Periodo } from '@/lib/tablero-central/periodo';
+import { MantenimientoCabecera, MantenimientoResumen, type PuntoSerie } from './MantenimientoCabecera';
 import type { EquipoMant, MantenimientoResult } from '@/lib/odoo/mantenimiento';
 
 interface Props {
@@ -59,18 +62,6 @@ const nf1 = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 1, maximumFr
 const hs = (v: number) => `${nf1.format(v)} hs`;
 const pct = (v: number, t: number) => (t > 0 ? `${Math.round((v / t) * 100)}%` : '—');
 
-function sumarDias(iso: string, n: number): string {
-  const [y, m, d] = iso.split('-').map(Number);
-  return new Date(Date.UTC(y!, m! - 1, d! + n)).toISOString().slice(0, 10);
-}
-function finDeMes(mes: string): string {
-  const [y, m] = mes.split('-').map(Number);
-  return new Date(Date.UTC(y!, m!, 0)).toISOString().slice(0, 10);
-}
-function mesAnterior(mes: string): string {
-  const [y, m] = mes.split('-').map(Number);
-  return m === 1 ? `${y! - 1}-12` : `${y}-${String(m! - 1).padStart(2, '0')}`;
-}
 /** "2026-12-17 13:30:00" (UTC) → "17/12 10:30" en hora argentina. */
 function fechaHora(utc: string | null): string {
   if (!utc) return '—';
@@ -310,15 +301,17 @@ function Detalle({ paradas, colores }: { paradas: ParadaMant[]; colores: Record<
   );
 }
 
-function MaquinasCriticas({ data, todas }: { data: MantenimientoResult; todas: ParadaMant[] }) {
-  const queryClient = useQueryClient();
-  const equipos = useApiQuery<CriticasResp>(['mantenimiento-criticas'], '/api/mantenimiento-criticas');
-  const [jornada, setJornada] = useState(JORNADA_POR_DEFECTO);
-  const [abierto, setAbierto] = useState(false);
-  const [busca, setBusca] = useState('');
-  const [guardando, setGuardando] = useState(false);
-  const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
+const sectorDe = (e: EquipoMant) => e.categoria || 'Sin sector';
 
+/** Máquinas críticas elegidas (con su sector) a partir de la respuesta de /api/mantenimiento-criticas. */
+function criticasDe(resp: CriticasResp | undefined): MaquinaCritica[] {
+  const ids = new Set((resp?.criticas ?? []).map((c) => c.equipoId));
+  return (resp?.equipos ?? []).filter((e) => ids.has(e.id)).map((e) => ({ equipoId: e.id, nombre: e.nombre, codigo: e.codigo, sector: sectorDe(e) }));
+}
+
+/** Horas de la jornada de las máquinas (se guarda en este navegador). */
+function useJornada(): [number, (v: number) => void] {
+  const [jornada, setJornada] = useState(JORNADA_POR_DEFECTO);
   useEffect(() => {
     try {
       const v = Number(localStorage.getItem('mant-jornada'));
@@ -327,7 +320,7 @@ function MaquinasCriticas({ data, todas }: { data: MantenimientoResult; todas: P
       /* sin localStorage */
     }
   }, []);
-  const cambiarJornada = (v: number) => {
+  const cambiar = (v: number) => {
     setJornada(v);
     try {
       localStorage.setItem('mant-jornada', String(v));
@@ -335,11 +328,20 @@ function MaquinasCriticas({ data, todas }: { data: MantenimientoResult; todas: P
       /* sin localStorage */
     }
   };
+  return [jornada, cambiar];
+}
 
-  const sectorDe = (e: EquipoMant) => e.categoria || 'Sin sector';
+function MaquinasCriticas({ paradas: todas, diasHabiles, periodo, jornada, onJornada }: { paradas: ParadaMant[]; diasHabiles: number; periodo: string; jornada: number; onJornada: (v: number) => void }) {
+  const queryClient = useQueryClient();
+  const equipos = useApiQuery<CriticasResp>(['mantenimiento-criticas'], '/api/mantenimiento-criticas');
+  const [abierto, setAbierto] = useState(false);
+  const [busca, setBusca] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
+
   const idsCriticos = new Set((equipos.data?.criticas ?? []).map((c) => c.equipoId));
-  const listaCriticas = (equipos.data?.equipos ?? []).filter((e) => idsCriticos.has(e.id)).map((e) => ({ equipoId: e.id, nombre: e.nombre, codigo: e.codigo, sector: sectorDe(e) }));
-  const ind = indicadorCriticas(todas, listaCriticas, data.diasHabiles, jornada);
+  const listaCriticas = criticasDe(equipos.data);
+  const ind = indicadorCriticas(todas, listaCriticas, diasHabiles, jornada);
   const paradasCriticas = todas.filter((p) => idsCriticos.has(p.equipoId));
   const motivos = agruparMotivos(paradasCriticas);
 
@@ -368,18 +370,17 @@ function MaquinasCriticas({ data, todas }: { data: MantenimientoResult; todas: P
     porSector.set(sectorDe(e), [...(porSector.get(sectorDe(e)) ?? []), e]);
   }
   const sectores = [...porSector.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es'));
-  const periodo = `${fechaCorta(data.desde)} al ${fechaCorta(data.hasta)}`;
 
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-slate-800 bg-slate-900/50 p-4" aria-label="Máquinas críticas">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h3 className="text-sm font-semibold text-slate-200">Parada de máquinas críticas</h3>
+        <h3 className="text-sm font-semibold text-slate-200">Parada de máquinas críticas <span className="font-normal text-slate-500">· {periodo}</span></h3>
         <div className="flex flex-wrap items-end gap-3 text-sm">
           <label className="flex flex-col gap-1">
             <Tip text={G.jornada} className="cursor-help text-xs uppercase tracking-wide text-slate-500">
               Jornada (hs/día) <span className="opacity-60">ⓘ</span>
             </Tip>
-            <input type="number" min={1} max={24} step={0.5} value={jornada} onChange={(e) => cambiarJornada(Math.min(24, Math.max(1, Number(e.target.value) || JORNADA_POR_DEFECTO)))} className={`${inputClass} w-24`} />
+            <input type="number" min={1} max={24} step={0.5} value={jornada} onChange={(e) => onJornada(Math.min(24, Math.max(1, Number(e.target.value) || JORNADA_POR_DEFECTO)))} className={`${inputClass} w-24`} />
           </label>
           <button type="button" onClick={() => setAbierto((a) => !a)} className="rounded border border-slate-700 px-2.5 py-1.5 text-slate-300 hover:border-slate-500">
             {abierto ? 'Cerrar selección' : `Elegir máquinas críticas (${idsCriticos.size})`}
@@ -395,12 +396,6 @@ function MaquinasCriticas({ data, todas }: { data: MantenimientoResult; todas: P
         <p className="rounded border border-slate-800 bg-slate-900 p-3 text-sm text-slate-300">Marcá las máquinas críticas para calcularlo.</p>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Kpi titulo="Parada de críticas" valor={ind.pctParada === null ? '—' : `${nf1.format(ind.pctParada)}%`} detalle={`horas de parada ÷ horas disponibles · ${periodo}`} tip={G.criticoPct} alerta={(ind.pctParada ?? 0) > 5} />
-            <Kpi titulo="Horas de parada" valor={hs(ind.horasParada)} detalle={`${ind.maquinas} ${ind.maquinas === 1 ? 'máquina crítica' : 'máquinas críticas'}`} tip={G.criticoParada} />
-            <Kpi titulo="Horas disponibles" valor={hs(ind.horasDisponibles)} detalle={`${ind.maquinas} máq. × ${data.diasHabiles} días hábiles × ${nf1.format(jornada)} hs`} tip={G.criticoDisp} />
-            <Kpi titulo="Días hábiles" valor={String(data.diasHabiles)} detalle="calendario laboral de Odoo" tip="Lunes a viernes del período menos los feriados del calendario laboral de la compañía en Odoo." />
-          </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="overflow-x-auto rounded-lg border border-slate-800">
               <table className="w-full text-left text-sm">
@@ -482,27 +477,49 @@ function MaquinasCriticas({ data, todas }: { data: MantenimientoResult; todas: P
 
 function MantenimientoInner({ hoy }: Props) {
   const colores = usarColores();
-  const mesActual = hoy.slice(0, 7);
-  const presets = useMemo(
-    () => [
-      { id: 'mes', nombre: `${mayus(MESES[Number(mesActual.slice(5)) - 1]!)} (este mes)`, desde: `${mesActual}-01`, hasta: hoy },
-      { id: 'anterior', nombre: mayus(MESES[Number(mesAnterior(mesActual).slice(5)) - 1]!), desde: `${mesAnterior(mesActual)}-01`, hasta: finDeMes(mesAnterior(mesActual)) },
-      { id: '30', nombre: 'Últimos 30 días', desde: sumarDias(hoy, -29), hasta: hoy },
-      { id: '90', nombre: 'Últimos 90 días', desde: sumarDias(hoy, -89), hasta: hoy },
-    ],
-    [hoy, mesActual],
-  );
-  const [desde, setDesde] = useState(presets[0]!.desde);
-  const [hasta, setHasta] = useState(presets[0]!.hasta);
+  const [mes, setMes] = useState(hoy.slice(0, 7));
+  const [tipoPeriodo, setTipoPeriodo] = useState<Periodo>('mes');
   const [tipo, setTipo] = useState<'' | TipoMant>('');
   const [filtro, setFiltro] = useState<Filtro>(null);
   const [soloRevisar, setSoloRevisar] = useState(false);
+  const [jornada, setJornada] = useJornada();
 
-  const error = !desde || !hasta ? 'Elegí las dos fechas.' : hasta < desde ? 'La fecha "hasta" es anterior a "desde".' : null;
-  const query = useApiQuery<MantenimientoResult>(['mantenimiento', desde, hasta], `/api/mantenimiento?desde=${desde}&hasta=${hasta}`, { enabled: !error });
+  // El Tablero central abre este detalle con ?mes=YYYY-MM (y &periodo=trimestre|acumulado).
+  useEffect(() => {
+    const p = leerPeriodoDeUrl();
+    if (!p) return;
+    setMes(p.mes > hoy.slice(0, 7) ? hoy.slice(0, 7) : p.mes);
+    setTipoPeriodo(p.tipo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const todas = query.data?.paradas ?? [];
-  const delTipo = tipo ? todas.filter((p) => p.tipo === tipo) : todas;
+  // Una sola consulta con los 12 meses que terminan en el mes elegido: alcanza para el período y para las barras de la cabecera.
+  const ventana = ventanaMeses(mes, 12);
+  const desde = `${ventana[0]}-01`;
+  const finMes = ultimoDiaDeMes(mes);
+  const hasta = finMes < hoy ? finMes : hoy;
+  const query = useApiQuery<MantenimientoResult>(['mantenimiento', desde, hasta], `/api/mantenimiento?desde=${desde}&hasta=${hasta}`);
+  const equipos = useApiQuery<CriticasResp>(['mantenimiento-criticas'], '/api/mantenimiento-criticas');
+  const criticas = useMemo(() => criticasDe(equipos.data), [equipos.data]);
+
+  const data = query.data;
+  const todas = data?.paradas ?? [];
+  const mesesPeriodo = mesesDelPeriodo(tipoPeriodo, mes);
+  const enPeriodo = todas.filter((p) => mesesPeriodo.includes(p.fecha.slice(0, 7)));
+  // Antes de la primera solicitud cargada en Odoo no hay dato: esos meses no cuentan como «disponibles».
+  const primerMes = todas.reduce<string | null>((min, p) => (p.fecha && (min === null || p.fecha.slice(0, 7) < min) ? p.fecha.slice(0, 7) : min), null);
+  const conDatos = (m: string) => primerMes !== null && m >= primerMes;
+  const diasPeriodo = mesesPeriodo.filter(conDatos).reduce((s, m) => s + (data?.diasHabilesPorMes[m] ?? 0), 0);
+  const disp = disponibilidadCriticas(enPeriodo, criticas, diasPeriodo, jornada);
+  const serie: PuntoSerie[] = ventana.map((m) => ({
+    mes: m,
+    disponibilidad: conDatos(m) ? disponibilidadCriticas(todas.filter((p) => p.fecha.slice(0, 7) === m), criticas, data?.diasHabilesPorMes[m] ?? 0, jornada).disponibilidad : null,
+    parcial: m === hoy.slice(0, 7),
+  }));
+  const nombrePeriodo = tipoPeriodo === 'mes' ? `${mayus(MESES[Number(mes.slice(5)) - 1]!)} ${mes.slice(0, 4)}` : (etiquetaPeriodo(tipoPeriodo, mes) ?? mes);
+  const prevCorr = preventivoVsCorrectivo(enPeriodo);
+
+  const delTipo = tipo ? enPeriodo.filter((p) => p.tipo === tipo) : enPeriodo;
   const resumen = resumir(delTipo);
   const porEquipo = agrupar(delTipo, 'equipo');
   const porTecnico = agrupar(delTipo, 'tecnico');
@@ -512,59 +529,50 @@ function MantenimientoInner({ hoy }: Props) {
       (!soloRevisar || p.alertas.length > 0),
   );
   const elegir = (por: 'equipo' | 'tecnico') => (v: string) => setFiltro((f) => (f?.tipo === por && f.valor === v ? null : { tipo: por, valor: v }));
-  const presetActivo = presets.find((p) => p.desde === desde && p.hasta === hasta)?.id;
+  const rangoTxt = `${fechaCorta(`${mesesPeriodo[0]}-01`)} al ${fechaCorta(mesesPeriodo[mesesPeriodo.length - 1] === hoy.slice(0, 7) ? hoy : ultimoDiaDeMes(mesesPeriodo[mesesPeriodo.length - 1]!))}`;
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 text-sm text-slate-300">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-wrap gap-1.5">
-            {presets.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  setDesde(p.desde);
-                  setHasta(p.hasta);
-                }}
-                className={`rounded border px-2.5 py-1.5 ${presetActivo === p.id ? 'border-brand-500 bg-brand-500/10 text-brand-400' : 'border-slate-700 text-slate-300 hover:border-slate-500'}`}
-              >
-                {p.nombre}
-              </button>
-            ))}
-          </div>
-          <label className="flex flex-col gap-1" title="Cuenta las solicitudes cuya detección del problema cae entre estas fechas.">
-            <span className="text-xs uppercase tracking-wide text-slate-500">Desde</span>
-            <input type="date" value={desde} max={hoy} onChange={(e) => setDesde(e.target.value)} className={inputClass} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-wide text-slate-500">Hasta</span>
-            <input type="date" value={hasta} max={hoy} onChange={(e) => setHasta(e.target.value)} className={inputClass} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-wide text-slate-500">Tipo</span>
-            <select value={tipo} onChange={(e) => setTipo(e.target.value as '' | TipoMant)} className={inputClass}>
-              <option value="">Todos</option>
-              <option value="preventivo">Preventivo</option>
-              <option value="correctivo">Correctivo</option>
-            </select>
-          </label>
-        </div>
-        <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
-      </div>
+      <MantenimientoCabecera
+        mes={mes}
+        tipoPeriodo={tipoPeriodo}
+        hoy={hoy}
+        serie={serie}
+        disp={disp}
+        colores={colores}
+        tipo={tipo}
+        onTipo={setTipo}
+        onPeriodo={(m, t) => {
+          setMes(m);
+          setTipoPeriodo(t);
+          setFiltro(null);
+        }}
+        actualizado={<LastUpdated dataUpdatedAt={query.dataUpdatedAt} />}
+      />
 
-      {error && <p className="rounded border border-amber-900 bg-amber-950/40 p-3 text-sm text-amber-300">{error}</p>}
-      {query.isError && !error && <p className="rounded border border-rose-900 bg-rose-950/40 p-3 text-sm text-rose-300">No se pudieron cargar las solicitudes de mantenimiento. Probá de nuevo en un momento.</p>}
+      {query.isError && <p className="rounded border border-rose-900 bg-rose-950/40 p-3 text-sm text-rose-300">No se pudieron cargar las solicitudes de mantenimiento. Probá de nuevo en un momento.</p>}
 
-      {query.data && !error && <MaquinasCriticas data={query.data} todas={todas} />}
+      {data && (
+        <MantenimientoResumen
+          disp={disp}
+          diasHabiles={diasPeriodo}
+          jornada={jornada}
+          prev={prevCorr}
+          paradasPrev={enPeriodo.filter((p) => p.tipo === 'preventivo').length}
+          paradasCorr={enPeriodo.filter((p) => p.tipo === 'correctivo').length}
+          periodo={nombrePeriodo}
+        />
+      )}
 
-      {query.isLoading && !error ? (
+      {data && <MaquinasCriticas paradas={enPeriodo} diasHabiles={diasPeriodo} periodo={rangoTxt} jornada={jornada} onJornada={setJornada} />}
+
+      {query.isLoading ? (
         <p className="text-sm text-slate-400">Cargando solicitudes de Odoo…</p>
-      ) : query.data && todas.length === 0 ? (
+      ) : data && enPeriodo.length === 0 ? (
         <p className="rounded-lg border border-slate-800 bg-slate-900 p-4 text-sm text-slate-400">
-          No hay solicitudes de mantenimiento detectadas entre el {fechaCorta(desde)} y el {fechaCorta(hasta)}.
+          No hay solicitudes de mantenimiento detectadas en {nombrePeriodo} ({rangoTxt}).
         </p>
-      ) : query.data ? (
+      ) : data ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Kpi titulo="Horas de parada" valor={hs(resumen.horas)} detalle={`${resumen.paradas} ${resumen.paradas === 1 ? 'solicitud' : 'solicitudes'}`} tip={G.total} />
@@ -587,7 +595,11 @@ function MantenimientoInner({ hoy }: Props) {
           </div>
 
           {resumen.horas > 0 && (
-            <section aria-label="Preventivo contra correctivo" className="flex flex-wrap items-center gap-x-8 gap-y-3">
+            <section aria-label="Preventivo contra correctivo" className="flex flex-col gap-3">
+              <h3 className="text-sm font-semibold text-slate-200">
+                Preventivo vs correctivo <span className="font-normal text-slate-500">· objetivo ≥ 70% de las horas en preventivo (indicador del Tablero central)</span>
+              </h3>
+              <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
               {/* Torta: cuánto de las horas de parada es preventivo y cuánto correctivo. */}
               <svg viewBox="0 0 42 42" className="h-36 w-36 shrink-0 -rotate-90" role="img" aria-label={`Preventivo ${pct(resumen.preventivo.horas, resumen.horas)}, correctivo ${pct(resumen.correctivo.horas, resumen.horas)} de las horas de parada`}>
                 {(() => {
@@ -623,6 +635,7 @@ function MantenimientoInner({ hoy }: Props) {
                     {t === 'preventivo' ? 'Preventivo' : 'Correctivo'} {hs(resumen[t].horas)} · <b className="text-slate-100">{pct(resumen[t].horas, resumen.horas)}</b>
                   </span>
                 ))}
+              </div>
               </div>
             </section>
           )}

@@ -1,5 +1,5 @@
 import { searchReadAll } from './client';
-import { alertasDe, contarDiasHabiles, fechaArgentina, horasEntre, type ParadaMant } from '../mantenimiento';
+import { alertasDe, contarDiasHabiles, diasHabilesPorMes, fechaArgentina, horasEntre, type ParadaMant } from '../mantenimiento';
 import { getBusinessDayChecker } from './business-calendar';
 
 /**
@@ -13,6 +13,8 @@ export interface MantenimientoResult {
   paradas: ParadaMant[];
   /** Días hábiles del período según el calendario laboral de Odoo (feriados incluidos). */
   diasHabiles: number;
+  /** Días hábiles de cada mes ('YYYY-MM') del rango, recortados al rango (el mes en curso cuenta hasta `hasta`). */
+  diasHabilesPorMes: Record<string, number>;
 }
 
 export interface EquipoMant {
@@ -114,7 +116,7 @@ export async function getMantenimiento(desde: string, hasta: string): Promise<Ma
   });
 
   const esHabil = await getBusinessDayChecker();
-  return { desde, hasta, paradas, diasHabiles: contarDiasHabiles(desde, hasta, esHabil) };
+  return { desde, hasta, paradas, diasHabiles: contarDiasHabiles(desde, hasta, esHabil), diasHabilesPorMes: diasHabilesPorMes(desde, hasta, esHabil) };
 }
 
 /** Máquinas activas de `maintenance.equipment`, para elegir cuáles son críticas (solo lectura). */

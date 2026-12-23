@@ -13,6 +13,7 @@ export const ANCLAS: Record<string, string> = {
   'facturacion-objetivo': 'Total facturado $',
   'dif-inventario-pf-monto': 'Objetivo',
   'dif-inventario-mp': 'Objetivo',
+  'prev-vs-correctivo': 'Preventivo vs correctivo',
   'costo-logistico': 'Costo logístico ·',
   'costo-m3': 'Índice ·',
   'stock-rotacion': 'Stock con ',

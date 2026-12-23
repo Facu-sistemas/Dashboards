@@ -30,6 +30,7 @@ import { stockRotacion } from './stockRotacion';
 import { auditoria5s3s, auditoria5s4s, auditoria5sAlmacen, auditoria5sDeposito } from './auditoria5s';
 import { productividadMo } from './productividadMo';
 import { scrap } from './scrap';
+import { prevVsCorrectivo } from './prevVsCorrectivo';
 import { ncAbiertasDe } from './ncAbiertas';
 
 /**
@@ -75,6 +76,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   auditoria5sAlmacen,
   productividadMo,
   scrap,
+  prevVsCorrectivo,
   ncAbiertasProduccion: ncAbiertasDe('produccion'),
   ncAbiertasComercial: ncAbiertasDe('comercial'),
   ncAbiertasLogistica: ncAbiertasDe('logistica'),
