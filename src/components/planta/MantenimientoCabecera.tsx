@@ -78,7 +78,7 @@ export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colo
     : 'rgb(var(--slate-500) / 0.25)';
 
   return (
-    <header className="grid items-center gap-x-8 gap-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-5 py-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+    <header className="grid items-center gap-x-8 gap-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-5 py-4 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)_auto]">
       <div className="space-y-2">
         <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">Mantenimiento · {titulo}</div>
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
@@ -128,9 +128,9 @@ export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colo
         <div className="text-xs text-slate-500">{actualizado}</div>
       </div>
 
-      <div className="flex min-w-0 flex-col items-center gap-1">
+      <div className="flex min-w-0 flex-col items-center gap-1 text-center">
         <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">% de disponibilidad · {textoAmbito(ambito)} · últimos 12 meses</span>
-        <div className="flex max-w-full items-end gap-1 overflow-x-auto pt-1">
+        <div className="flex w-full max-w-xl items-end justify-between gap-0.5 pt-1">
           {serie.map((t) => {
             const p = t.disponibilidad;
             const e = estadoDisponibilidad(p);
@@ -143,11 +143,11 @@ export function MantenimientoCabecera({ mes, tipoPeriodo, hoy, serie, disp, colo
                 onClick={() => elegir(Number(t.mes.slice(0, 4)), Number(t.mes.slice(5, 7)), 'mes')}
                 title={titulo}
                 aria-label={titulo}
-                className={`flex w-9 shrink-0 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${t.mes === mes ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}
+                className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${t.mes === mes ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}
               >
                 <span className="text-[10px] font-bold tabular-nums text-slate-400">{p === null ? '—' : `${Math.round(p)}%`}</span>
                 <i
-                  className="block w-4 rounded-sm"
+                  className="block w-3 rounded-sm"
                   style={{
                     // La escala empieza en 80 %: entre 95 y 100 % casi no se vería diferencia.
                     height: p === null ? 8 : 8 + (Math.min(1, Math.max(0, (p - 80) / 20))) * 48,
