@@ -209,6 +209,14 @@ async function despachoValorizado(start: string, endExclusive: string): Promise<
 
 /* ───────────────────────── 3) Índice de costo por m³ (ideal / real) ───────────────────────── */
 
+/** Lo despachado a un cliente dentro de una carga (de los movimientos del remito). El costo ideal y el km ideal son exactos; el costo real y los km se reparten por m³ (ver `logistica-zonas.ts`). */
+export interface ClienteCarga {
+  cliente: string;
+  m3: number;
+  kmIdeal: number;
+  costoIdeal: number;
+}
+
 export interface CargaCosto {
   id: string;
   fecha: string;
@@ -225,6 +233,10 @@ export interface CargaCosto {
   kmIdeal: number;
   /** m³ de clientes sin región en Odoo: no tienen km ideal. */
   m3SinRegion: number;
+  /** m³ despachados en los remitos de la carga (con o sin región). */
+  m3: number;
+  /** Desglose por cliente de los remitos de la carga; vacío si no se encontraron remitos en Odoo. */
+  clientes: ClienteCarga[];
   costoIdeal: number;
   /** (costo ideal + ajuste) ÷ (costo real + flete a clientes) × 100. */
   indice: number | null;
@@ -275,7 +287,7 @@ interface MoveCosto extends Record<string, unknown> {
 }
 
 export function getCostoM3Mes(mes: string): Promise<CostoM3Mes> {
-  return conCachePersistente('costo-m3b', mes, ttl(mes), () => computeCostoM3(mes));
+  return conCachePersistente('costo-m3c', mes, ttl(mes), () => computeCostoM3(mes));
 }
 
 async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
@@ -332,11 +344,18 @@ async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
   const costoIdealPorCarga: Record<string, number> = {};
   let m3SinRegion = 0;
   const sinRegionPorCarga: Record<string, number> = {};
+  const m3PorCarga: Record<string, number> = {};
+  const clientesPorCarga: Record<string, Map<string, ClienteCarga>> = {};
   for (const m of moves) {
     const pk = pickingPorId.get(m.picking_id[0]);
     const carga = pk ? cargaDeRemito.get(pk.name) : undefined;
     if (!pk || !carga) continue;
     const m3 = m.quantity * (volumen.get(m.product_id[0]) ?? 0);
+    sumar(m3PorCarga, carga, m3);
+    const cliente = (m.partner_id || pk.partner_id || [0, 'Sin cliente'])[1] || 'Sin cliente';
+    const fila = ((clientesPorCarga[carga] ??= new Map()).get(cliente) ?? { cliente, m3: 0, kmIdeal: 0, costoIdeal: 0 });
+    fila.m3 += m3;
+    clientesPorCarga[carga]!.set(cliente, fila);
     const region = regionDe.get((m.partner_id || pk.partner_id || [0])[0]) ?? null;
     const pct = region ? /-\s*([\d.,]+)\s*%/.exec(region)?.[1]?.replace(',', '.') : undefined;
     const tope = pct === undefined ? undefined : KM_TOPE_BANDA[String(Number(pct))];
@@ -346,8 +365,11 @@ async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
       continue;
     }
     const kmIdeal = (m3 / CAPACIDAD_CAMION_M3) * tope * 2;
+    const costo = kmIdeal * tarifaVigente(tarifas, 'BENETTI', pk.date_done ? fechaArgentina(pk.date_done) : start);
     sumar(kmIdealPorCarga, carga, kmIdeal);
-    sumar(costoIdealPorCarga, carga, kmIdeal * tarifaVigente(tarifas, 'BENETTI', pk.date_done ? fechaArgentina(pk.date_done) : start));
+    sumar(costoIdealPorCarga, carga, costo);
+    fila.kmIdeal += kmIdeal;
+    fila.costoIdeal += costo;
   }
 
   const sinTarifa = new Set<string>();
@@ -360,7 +382,7 @@ async function computeCostoM3(mes: string): Promise<CostoM3Mes> {
       const fleteClientes = fletePorCarga[c.id] ?? 0;
       const ajuste = ajustePorCarga[c.id] ?? 0;
       const costoIdeal = costoIdealPorCarga[c.id] ?? 0;
-      return { id: c.id, fecha: c.fecha, zona: c.zona, patente: c.patente, proveedor, km: c.km, tarifa, costoReal, fleteClientes, ajuste, kmIdeal: kmIdealPorCarga[c.id] ?? 0, m3SinRegion: sinRegionPorCarga[c.id] ?? 0, costoIdeal, indice: costoReal + fleteClientes > 0 ? ((costoIdeal + ajuste) / (costoReal + fleteClientes)) * 100 : null };
+      return { id: c.id, fecha: c.fecha, zona: c.zona, patente: c.patente, proveedor, km: c.km, tarifa, costoReal, fleteClientes, ajuste, kmIdeal: kmIdealPorCarga[c.id] ?? 0, m3SinRegion: sinRegionPorCarga[c.id] ?? 0, m3: m3PorCarga[c.id] ?? 0, clientes: [...(clientesPorCarga[c.id]?.values() ?? [])], costoIdeal, indice: costoReal + fleteClientes > 0 ? ((costoIdeal + ajuste) / (costoReal + fleteClientes)) * 100 : null };
     })
     .sort((a, b) => (a.fecha === b.fecha ? a.id.localeCompare(b.id) : a.fecha.localeCompare(b.fecha)));
 
