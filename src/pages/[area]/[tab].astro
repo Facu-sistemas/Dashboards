@@ -77,6 +77,7 @@ import AvisoQuiebreTab from '@/components/compras/aviso-quiebre/AvisoQuiebreTab.
 import InventarioInmovilizadoTab from '@/components/compras/inventario-inmovilizado/InventarioInmovilizadoTab.astro';
 import CumplimientoProveedoresTab from '@/components/compras/cumplimiento-proveedores/CumplimientoProveedoresTab.astro';
 import PlanComprasMpTab from '@/components/comercial/PlanComprasMpTab.astro';
+import ReabastecimientoTab from '@/components/comercial/ReabastecimientoTab.astro';
 import ComprasUrgentesTab from '@/components/compras/compras-urgentes/ComprasUrgentesTab.astro';
 import FacturacionTestTab from '@/components/finanzas-test/FacturacionTestTab.astro';
 import TiemposNuevosTab from '@/components/tiempos-nuevos/TiemposNuevosTab.astro';
@@ -138,7 +139,8 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'compras' && tabSlug === 'compras-urgentes' && <ComprasUrgentesTab />}
   {area.slug === 'comercial' && tabSlug === 'tendencia-precios' && <TendenciaPreciosTab />}
   {area.slug === 'comercial' && tabSlug === 'costos' && <CostosTab />}
-  {area.slug === 'comercial' && tabSlug === 'plan-compras-mp' && <PlanComprasMpTab />}
+  {area.slug === 'compras' && tabSlug === 'plan-compras-mp' && <PlanComprasMpTab />}
+  {area.slug === 'compras' && tabSlug === 'reabastecimiento-odoo' && <ReabastecimientoTab />}
   {area.slug === 'comercial' && tabSlug === 'salud-cartera' && <CarteraClientesTab />}
   {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <MasDetallesTab />}
   {area.slug === 'manufactura' && tabSlug === 'seguimiento-mo' && <SeguimientoMoTab />}

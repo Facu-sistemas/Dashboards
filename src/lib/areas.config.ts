@@ -12,7 +12,7 @@ export interface TabConfig {
   slug: string;
   name: string;
   /** Pestaña restringida: solo la ven y abren quienes cumplan la regla (ver tab-acceso.ts). Sin esto, la ve todo el que tenga el área. */
-  acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras' | 'planta-general';
+  acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras' | 'planta-general' | 'editor-plan-compras';
   /** Subdivisión dentro del área: la barra de pestañas muestra una fila por grupo, con su nombre a la izquierda. */
   grupo?: string;
   /** Desplegable: las pestañas con el mismo `menu` se juntan en un solo botón de la barra que abre la lista. */
@@ -93,6 +93,8 @@ export const AREAS: AreaConfig[] = [
       { slug: 'cumplimiento-proveedores', name: 'Cumplimiento proveedores' },
       { slug: 'compras-urgentes', name: 'Compras urgentes' },
       { slug: 'rotacion-gasto', name: 'Descargas' },
+      { slug: 'plan-compras-mp', name: 'Plan de ventas y compras MP' },
+      { slug: 'reabastecimiento-odoo', name: 'Mín/máx a Odoo', acceso: 'editor-plan-compras' },
     ],
   },
   {
@@ -213,7 +215,6 @@ export const AREAS: AreaConfig[] = [
       { slug: 'costos', name: 'Costos' },
       { slug: 'tendencia-precios', name: 'Tendencia de Precios' },
       { slug: 'detalle-produccion', name: 'Detalle de Producción' },
-      { slug: 'plan-compras-mp', name: 'Plan de ventas y compras MP' },
     ],
   },
   {

@@ -1,5 +1,6 @@
 import type { TabConfig } from './areas.config';
 import { puedeAdministrarRrhh, puedeRegistrarCaras, puedeVerSolicitudes } from './rrhh-permisos';
+import { editarPlanCompras } from './compras-editores';
 
 /** Cuentas de puesto (piso de planta): en Planta solo ven Calculadora Carpintería y Embalaje. */
 const CUENTAS_SOLO_PUESTO = new Set(['embaladora', 'produccion']);
@@ -15,6 +16,7 @@ export function tabVisible(tab: TabConfig, usuario: UsuarioMin): boolean {
   if (tab.acceso === 'admin-rrhh') return puedeAdministrarRrhh(usuario);
   if (tab.acceso === 'solicitudes') return puedeVerSolicitudes(usuario);
   if (tab.acceso === 'registrar-caras') return puedeRegistrarCaras(usuario);
+  if (tab.acceso === 'editor-plan-compras') return editarPlanCompras(usuario);
   if (tab.acceso === 'planta-general') return !(usuario && usuario.rol !== 'dev' && CUENTAS_SOLO_PUESTO.has(usuario.username.trim().toLowerCase()));
   return false;
 }

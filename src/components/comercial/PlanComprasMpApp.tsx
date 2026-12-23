@@ -6,6 +6,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { descargarCsv } from '@/components/finanzas-test/ui';
 import { ESTADOS, type CompraTipo, type Estado, type FilaInsumo, type PlanComprasMp } from '@/lib/plan-compras-mp-tipos';
+import PlanComprasPolitica, { COLOR_FUENTE, ConFuente, ExcepcionForm } from './PlanComprasPolitica';
 
 const M = (x: number) => (x / 1e6).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const N = (x: number) => Math.round(x).toLocaleString('es-AR');
@@ -50,11 +51,11 @@ type Vista = (typeof VISTAS)[number][0];
 const TIP = {
   plan: 'Hoja del año del tablero «Reunión de equipo de gestión» de Odoo (Gerencia General): producción consensuada de colchones (unidades) y de sillones (unidades equivalentes), y ventas consensuadas de colchones. El mes en curso cuenta solo la parte que falta (días hábiles restantes ÷ días hábiles del mes). Si la hoja del año no existe todavía, ese mes queda en 0.',
   consumo: 'Consumo proyectado = coeficiente × driver del mes (producción de colchones, de sillones, sommier, pocket, EPS, tela living o «Mes»). Coeficiente = consumo de los últimos 4 meses cerrados en las órdenes de fabricación ÷ el driver de esos meses (o el coeficiente manual que cargó Compras). Reventa: salidas a clientes. Con método «Agotar stock» nunca supera lo que hay más lo que viene en camino.',
-  clase: 'Clase ABC por consumo proyectado en pesos de todo el horizonte (consumo × costo), sobre materia prima y reventa juntas: A = el primer 80 %, B = hasta el 95 %, C = el resto. Sin consumo = no tiene consumo proyectado.',
+  clase: 'Clase ABC por consumo proyectado en pesos de todo el horizonte (consumo × costo), sobre materia prima y reventa juntas: A = el primer tramo del total acumulado, B el siguiente, C el resto (cortes en «Política de inventario»). Sin consumo = no tiene consumo proyectado. Se recalcula sola cuando cierra un mes o cambia el plan. Pasá el mouse por la clase de cada insumo para ver su % acumulado.',
   origen: 'Origen cargado en la política de Compras (Local, Brasil o China); un insumo nuevo toma el país de su primer proveedor en Odoo. «China c/ respaldo local» tiene seguridad propia.',
-  seg: 'Semanas de seguridad según abastecimiento y clase (matriz de la política): Local 1/2/4, Brasil 4/4/4, China 6/6/6, China con respaldo local 2/2/4 semanas para A/B/C. En cero si el insumo no se repone o no tiene consumo. Seguridad en unidades = semanas × consumo semanal (consumo de ene ÷ 4,33).',
-  pp: 'Punto de pedido = (lead time en semanas + seguridad en semanas) × consumo semanal. Lead time: el propio del insumo o el de su origen (Local 14 días, Brasil 40, China 90).',
-  minmax: 'Para la regla de reabastecimiento de Odoo (Inventario › Configuración › Reglas de reabastecimiento). Mínimo = punto de pedido. Máximo = punto de pedido + 1 mes de consumo. En unidades del producto.',
+  seg: 'Semanas de seguridad según abastecimiento y clase (matriz de «Política de inventario»), o las de la excepción del insumo. En cero si el insumo no se repone o no tiene consumo. Seguridad en unidades = semanas × consumo semanal (consumo del mes que viene ÷ 4,33). Pasá el mouse por cada número para ver la cuenta.',
+  pp: 'Punto de pedido = (lead time en semanas + seguridad en semanas) × consumo semanal. Lead time: excepción, si no el plazo de entrega del proveedor en Odoo, si no el de la planilla, si no el de la política por origen.',
+  minmax: 'Para la regla de reabastecimiento de Odoo (pestaña «Mín/máx a Odoo»). Mínimo = punto de pedido. Máximo = punto de pedido + 1 mes de consumo (o los fijos de la excepción). En unidades del producto.',
   stock: 'Cantidad disponible para uso en Odoo (free_qty), la misma columna de la descarga Base de insumos. Stock en $ = unidades × costo (el manual de la política, o el estándar de Odoo).',
   oc: 'Unidades pendientes de recibir en órdenes de compra confirmadas, la misma lectura de la descarga de OC pendientes. Se reparten en los 4 primeros meses según su fecha prevista; lo vencido cuenta en el segundo mes.',
   estado: 'Se compara el stock con la seguridad y el punto de pedido, sumando las OC en camino. Exceso = supera el punto de pedido + 1 mes de consumo y el stock supera la seguridad.',
@@ -110,6 +111,8 @@ function Contenido() {
   const [arancelPct, setArancelPct] = useState(() => (typeof window === 'undefined' ? '' : window.localStorage.getItem('plan-mp-arancel') ?? ''));
   const aranc = Math.max(0, Number(arancelPct.replace(',', '.')) || 0) / 100;
   const [abierto, setAbierto] = useState<number | null>(null);
+  const [excepcionDe, setExcepcionDe] = useState<number | null>(null);
+  const recalcular = () => { void qc.invalidateQueries({ queryKey: ['plan-compras-mp'] }); };
 
   const forzar = async () => {
     setForzando(true);
@@ -243,6 +246,8 @@ function Contenido() {
         </div>
         <p className="mt-1 text-xs text-slate-500">* {hoy.etiqueta} cuenta solo la parte que falta del mes (días hábiles restantes). Historia para el coeficiente: {data.historia.meses.join(', ')}.</p>
       </section>
+
+      <PlanComprasPolitica data={data} onGuardado={recalcular} />
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <Kpi label="Insumos" value={N(filas.length)} nota={`${N(conPolitica.length)} con consumo proyectado`} tip="Insumos de materia prima y reventa que cumplen los filtros de arriba (los mismos de Compras › Descargas: activos y archivados con stock)." />
@@ -504,16 +509,16 @@ function Contenido() {
                 return (
                   <Fragment key={f.productId}>
                     <tr onClick={() => setAbierto(abierto === f.productId ? null : f.productId)} className="cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40" title="Clic para ver de dónde sale su consumo y su compra">
-                      <td className="max-w-[22rem] truncate px-2 py-1.5 text-slate-200" title={f.nombre}>{f.nombre}{!f.enPolitica && <span className="ml-1 text-fuchsia-400" title="No está en la política cargada por Compras: entra como nuevo">●</span>}</td>
+                      <td className="max-w-[22rem] truncate px-2 py-1.5 text-slate-200" title={f.nombre}>{f.nombre}{!f.enPolitica && <span className="ml-1 text-fuchsia-400" title="No está en la política cargada por Compras: entra como nuevo">●</span>}{f.excepcion && <Tip text={`Excepción: ${f.excepcion.motivo} (${f.excepcion.actualizadoPor ?? ''})`} className="ml-1 cursor-help rounded bg-amber-500/20 px-1 text-[10px] font-semibold text-accent-orange">E</Tip>}{f.leadTimeReal?.masLento && <Tip text={f.fuentes.leadTime.detalle} className="ml-1 cursor-help rounded bg-rose-500/20 px-1 text-[10px] font-semibold text-accent-rose">llega tarde</Tip>}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-slate-400">{f.categoria}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-slate-400">{f.abastecimiento}</td>
-                      <td className="px-2 py-1.5 text-center text-slate-300">{f.clase === 'Sin consumo' ? '—' : f.clase}</td>
+                      <td className="px-2 py-1.5 text-center text-slate-300"><ConFuente f={f.fuentes.clase}>{f.clase === 'Sin consumo' ? '—' : f.clase}</ConFuente></td>
                       <td className="px-2 py-1.5 text-right">{D(f.stock)}</td>
                       <td className="px-2 py-1.5 text-right">{f.ocEnCamino > 0 ? D(f.ocEnCamino) : '—'}</td>
                       {s ? s.map((v, i) => <td key={i} className="px-2 py-1.5 text-right text-slate-300">{v > 0 ? (enPesos ? N(v) : D(v)) : '—'}</td>) : <td className="px-2 py-1.5 text-right">{mensual > 0 ? D(mensual) : '—'}</td>}
-                      <td className="px-2 py-1.5 text-right">{f.seguridadSemanas || '—'}</td>
-                      <td className="px-2 py-1.5 text-right">{f.puntoPedidoU > 0 ? D(f.puntoPedidoU) : '—'}</td>
-                      <td className="whitespace-nowrap px-2 py-1.5 text-right">{f.puntoPedidoU > 0 ? `${D(f.minimo)} / ${D(f.maximo)}` : '—'}</td>
+                      <td className="px-2 py-1.5 text-right"><ConFuente f={f.fuentes.seguridad}>{f.seguridadSemanas ? D(f.seguridadSemanas) : '—'}</ConFuente></td>
+                      <td className="px-2 py-1.5 text-right">{f.puntoPedidoU > 0 ? <ConFuente f={{ de: 'Calculado', detalle: `${f.fuentes.minMax.detalle}\n\nLead time: ${f.fuentes.leadTime.detalle}` }}>{D(f.puntoPedidoU)}</ConFuente> : '—'}</td>
+                      <td className="whitespace-nowrap px-2 py-1.5 text-right">{f.maximo > 0 ? <ConFuente f={f.fuentes.minMax}>{`${D(f.minimo)} / ${D(f.maximo)}`}</ConFuente> : '—'}</td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-slate-200"><span className={`mr-2 inline-block h-2.5 w-2.5 rounded-sm ${COLOR_ESTADO[f.estado]}`} />{f.estado}</td>
                       <td className="px-2 py-1.5 text-right">{f.faltaPesos > 0 ? `$${N(f.faltaPesos)}` : '—'}</td>
                       <td className="px-2 py-1.5 text-right">{f.sobraPesos > 0 ? `$${N(f.sobraPesos)}` : '—'}</td>
@@ -525,7 +530,27 @@ function Contenido() {
                             <p>
                               <b>Consumo histórico</b> ({data.historia.meses.length} meses cerrados): {D(f.consumoHistorico)} u · driver <b>{f.driver || '—'}</b> · método <b>{f.metodo || '—'}</b> · coeficiente <b>{f.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })}</b> por unidad del driver.
                             </p>
-                            <p><b>Costo</b> ${N(f.costo)} · <b>Proveedor</b> {f.proveedor || 'sin proveedor'} ({f.compraTipo}) · <b>Lead time</b> {f.leadTimeDias} días ({f.abastecimiento}) · <b>OC que llegan en los 4 primeros meses</b> {f.ocLlegan.map((x) => D(x)).join(' / ')}</p>
+                            <p><b>Costo</b> ${N(f.costo)} · <b>Proveedor</b> {f.proveedor || 'sin proveedor'} ({f.compraTipo}) · <b>OC que llegan en los 4 primeros meses</b> {f.ocLlegan.map((x) => D(x)).join(' / ')}</p>
+                            <div className="grid gap-1 rounded border border-slate-800 p-2 sm:grid-cols-2">
+                              <b className="sm:col-span-2 text-slate-200">De dónde sale cada dato de su política <span className="font-normal text-slate-500">(color: <span className={COLOR_FUENTE.Excepción}>excepción</span> · <span className={COLOR_FUENTE.Odoo}>Odoo</span> · <span className={COLOR_FUENTE.Planilla}>planilla</span> · <span className={COLOR_FUENTE.Política}>política</span> · <span className={COLOR_FUENTE.Calculado}>calculado</span>)</span></b>
+                              {([
+                                ['Lead time', `${N(f.leadTimeDias)} días${f.leadTimeReal ? ` · real: mediana ${f.leadTimeReal.mediana}, 8 de 10 en ≤ ${f.leadTimeReal.p80}` : ''}`, f.fuentes.leadTime],
+                                ['Clase', f.clase, f.fuentes.clase],
+                                ['Seguridad', `${D(f.seguridadSemanas)} sem = ${D(f.seguridadU)} u`, f.fuentes.seguridad],
+                                ['Se compra de a', f.multiplo > 0 ? D(f.multiplo) : 'sin múltiplo', f.fuentes.multiplo],
+                                ['Mínimo por compra', f.minimoCompra > 0 ? D(f.minimoCompra) : 'sin mínimo', f.fuentes.minimoCompra],
+                                ['Coeficiente', f.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 }), f.fuentes.coeficiente],
+                                ['Mín / Máx para Odoo', `${D(f.minimo)} / ${D(f.maximo)}`, f.fuentes.minMax],
+                                ['Regla en Odoo hoy', f.reglaOdoo ? `${D(f.reglaOdoo.min)} / ${D(f.reglaOdoo.max)} · múlt. ${D(f.reglaOdoo.multiplo)}` : 'no tiene', { de: 'Odoo', detalle: f.reglaOdoo ? `Regla de reabastecimiento ${f.reglaOdoo.ubicacion}, disparo ${f.reglaOdoo.trigger}. Última modificación: ${f.reglaOdoo.modificadoPor} el ${f.reglaOdoo.modificadoEn}.` : 'El producto no tiene regla de reabastecimiento en Odoo.' }],
+                              ] as const).map(([l, v, fu]) => (
+                                <p key={l}><span className="text-slate-500">{l}:</span> <ConFuente f={fu}><span className={COLOR_FUENTE[fu.de]}>{v}</span></ConFuente> <span className="text-slate-600">({fu.de})</span></p>
+                              ))}
+                              {!f.exportable && <p className="sm:col-span-2 text-slate-500">No se propone para Odoo: {f.motivoNoExportable}</p>}
+                              {data.puedeEditar && data.politicaOrigen.tablaDisponible && (
+                                <p className="sm:col-span-2"><button type="button" className="text-sky-400 hover:underline" onClick={(e) => { e.stopPropagation(); setExcepcionDe(excepcionDe === f.productId ? null : f.productId); }}>{f.excepcion ? 'Editar excepción' : 'Cargar excepción (no sigue la regla general)'}</button></p>
+                              )}
+                            </div>
+                            {excepcionDe === f.productId && <ExcepcionForm key={f.productId} fila={f} onCerrar={() => setExcepcionDe(null)} onGuardado={() => { setExcepcionDe(null); recalcular(); }} />}
                             <div className="overflow-x-auto"><table className="text-xs"><thead><tr><th className="pr-3 text-left font-medium text-slate-500">Mes</th>{meses.map((m) => <th key={m.mes} className="px-2 text-right font-medium text-slate-500">{m.etiqueta}</th>)}</tr></thead>
                               <tbody>
                                 {([['Consumo (u)', f.consumo], ['Compra al llegar (u)', f.compra], ['OC a emitir (u)', f.ocEmitir], ['Stock al cierre (u)', f.stockCierre]] as const).map(([l, v]) => (

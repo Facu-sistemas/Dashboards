@@ -27,6 +27,8 @@ export interface PoliticaInsumo {
   mi?: number; // mínimo por compra
   pr?: number; // % por respaldo
   p?: string; // proveedor (para el plazo de pago y si la compra es en +, − o importación)
+  sg?: number; // semanas de seguridad fijas (excepción cargada por Compras en la web)
+  cf?: 'A' | 'B' | 'C'; // clase ABC fija (excepción cargada por Compras en la web)
 }
 
 /** Fila de la hoja Proveedores: tipo de compra, plazo de pago y % que se paga al emitir (los dos últimos vacíos = el del origen). */
@@ -177,14 +179,14 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     if (v <= 0) return 'Sin consumo';
     const acum = horizontePesos.reduce((s, w) => (w >= v ? s + w : s), 0) / total;
     return acum <= prm.claseAHasta ? 'A' : acum <= prm.claseBHasta ? 'B' : 'C';
-  });
+  }).map((c, i) => (c !== 'Sin consumo' && entradas[i]!.pol.cf ? entradas[i]!.pol.cf! : c));
 
   return entradas.map((e, i): SalidaInsumo => {
     const pol = e.pol;
     const abast = abastecimientoDe(pol);
     const leadDias = num(pol.lt) > 0 ? pol.lt! : prm.leadTimeDias[abast];
     const clase = clases[i]!;
-    const seguridadSem = pol.h === 'No' || clase === 'Sin consumo' ? 0 : prm.seguridadSemanas[abast][clase];
+    const seguridadSem = pol.h === 'No' || clase === 'Sin consumo' ? 0 : typeof pol.sg === 'number' && pol.sg >= 0 ? pol.sg : prm.seguridadSemanas[abast][clase];
     const cons = consumos[i]!;
     const D4 = prm.semanasPorMes;
     const dias = prm.diasQuedan;

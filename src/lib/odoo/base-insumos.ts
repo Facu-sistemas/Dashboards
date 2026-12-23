@@ -19,7 +19,7 @@ export interface InsumoBase {
   activo: boolean;
   referencia: string;
   /** Proveedores en el orden de `seller_ids`; un producto sin proveedores trae la lista vacía. */
-  proveedores: { nombre: string; pais: string }[];
+  proveedores: { nombre: string; pais: string; /** «Plazo de entrega» (días) y «Cantidad mínima» de la ficha del proveedor. */ delay: number; minQty: number }[];
 }
 
 export interface BaseInsumos {
@@ -45,7 +45,7 @@ type Producto = {
   default_code: string | false;
 };
 
-type Seller = { id: number; partner_id: [number, string]; product_tmpl_id: [number, string] | false; product_id: [number, string] | false; sequence: number };
+type Seller = { id: number; partner_id: [number, string]; product_tmpl_id: [number, string] | false; product_id: [number, string] | false; sequence: number; delay: number; min_qty: number };
 
 export async function getBaseInsumos(ambito: 'mp' | 'reventa' | 'todo' = 'mp'): Promise<BaseInsumos> {
   return withTtlCache(ambito === 'mp' ? 'base-insumos' : `base-insumos:${ambito}`, CACHE_TTL_MS, async () => {
@@ -68,7 +68,7 @@ export async function getBaseInsumos(ambito: 'mp' | 'reventa' | 'todo' = 'mp'): 
           ...(await searchReadAll<Seller>({
             model: 'product.supplierinfo',
             domain: [['product_tmpl_id', 'in', tmplIds.slice(i, i + 500)]],
-            fields: ['partner_id', 'product_tmpl_id', 'product_id', 'sequence'],
+            fields: ['partner_id', 'product_tmpl_id', 'product_id', 'sequence', 'delay', 'min_qty'],
             order: 'sequence asc, id asc',
           }))
         );
@@ -106,7 +106,7 @@ export async function getBaseInsumos(ambito: 'mp' | 'reventa' | 'todo' = 'mp'): 
         // Un proveedor atado a otra variante no corresponde a este producto.
         proveedores: (sellers.get(p.product_tmpl_id[0]) ?? [])
           .filter((s) => !s.product_id || s.product_id[0] === p.id)
-          .map((s) => ({ nombre: s.partner_id[1].trim(), pais: paises.get(s.partner_id[0]) ?? '' })),
+          .map((s) => ({ nombre: s.partner_id[1].trim(), pais: paises.get(s.partner_id[0]) ?? '', delay: Number(s.delay) || 0, minQty: Number(s.min_qty) || 0 })),
       }))
       .sort((a, b) => a.categoria.localeCompare(b.categoria, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
 

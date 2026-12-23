@@ -16,20 +16,86 @@ export const ESTADOS = [
 export type Estado = (typeof ESTADOS)[number];
 export type CompraTipo = '+' | '−' | 'Importación';
 
-/** Parámetros de la política (los mismos de la hoja ABC de la planilla, sección 2). */
-export const POLITICA = {
-  leadTimeDias: { Local: 14, Brasil: 40, China: 90, 'China c/ respaldo local': 90 } as Record<string, number>,
+export type Abast = 'Local' | 'Brasil' | 'China' | 'China c/ respaldo local';
+export const ABASTECIMIENTOS: Abast[] = ['Local', 'Brasil', 'China', 'China c/ respaldo local'];
+
+/** Parámetros de la política de inventario. Los edita Marly o dev desde la web; los demás los ven en solo lectura. */
+export interface ParametrosPolitica {
+  leadTimeDias: Record<Abast, number>;
+  seguridadSemanas: Record<Abast, Record<'A' | 'B' | 'C', number>>;
+  claseAHasta: number;
+  claseBHasta: number;
+  /** Meses cerrados de historia con los que se calcula el coeficiente de consumo. */
+  mesesHistoria: number;
+  /** true: el lead time de cada insumo sin uno propio en la planilla es el «Plazo de entrega» de su proveedor en Odoo (si es > 0). Arranca apagado: con él, 480 insumos cambian de lead time respecto de la planilla. */
+  leadTimeDesdeOdoo: boolean;
+}
+
+/** Valores de arranque: los mismos de la hoja ABC de la planilla Presupuesto_MP_Compras (sección 2). */
+export const POLITICA: ParametrosPolitica = {
+  leadTimeDias: { Local: 14, Brasil: 40, China: 90, 'China c/ respaldo local': 90 },
   seguridadSemanas: {
     Local: { A: 1, B: 2, C: 4 },
     Brasil: { A: 4, B: 4, C: 4 },
     China: { A: 6, B: 6, C: 6 },
     'China c/ respaldo local': { A: 2, B: 2, C: 4 },
-  } as Record<string, Record<'A' | 'B' | 'C', number>>,
+  },
   claseAHasta: 0.8,
   claseBHasta: 0.95,
-  /** Meses de historia con los que se calcula el coeficiente de consumo. */
   mesesHistoria: 4,
+  leadTimeDesdeOdoo: false,
 };
+
+/** Excepción de un insumo (ej. MDF): cada campo cargado le gana a Odoo, a la planilla y a la política. */
+export interface ExcepcionInsumo {
+  productId: number;
+  nombre: string;
+  leadTimeDias: number | null;
+  seguridadSemanas: number | null;
+  claseFija: 'A' | 'B' | 'C' | null;
+  multiplo: number | null;
+  minimoCompra: number | null;
+  coeficiente: number | null;
+  minFijo: number | null;
+  maxFijo: number | null;
+  noExportar: boolean;
+  motivo: string;
+  actualizadoPor: string | null;
+  actualizadoEn: string | null;
+}
+
+export type DeDonde = 'Excepción' | 'Odoo' | 'Planilla' | 'Política' | 'Calculado';
+/** De dónde sale un dato del insumo, con el detalle de qué se cruzó con qué (para el hover). */
+export interface Fuente {
+  de: DeDonde;
+  detalle: string;
+}
+
+export interface LeadTimeReal {
+  /** OC recibidas en el período. */
+  n: number;
+  mediana: number;
+  /** 8 de cada 10 OC llegaron en estos días o menos. */
+  p80: number;
+  max: number;
+  /** OC que tardaron más que el lead time que usa el plan. */
+  tarde: number;
+  /** true si el p80 supera en más de 20 % (y 3 días) al lead time que usa el plan: conviene revisarlo. */
+  masLento: boolean;
+  desde: string;
+}
+
+/** Regla de reabastecimiento del producto en Odoo hoy (stock.warehouse.orderpoint). */
+export interface ReglaOdoo {
+  id: number;
+  ubicacion: string;
+  min: number;
+  max: number;
+  multiplo: number;
+  trigger: string;
+  modificadoPor: string;
+  modificadoEn: string;
+}
 
 export interface PlanMes {
   mes: string; // AAAA-MM
@@ -91,6 +157,18 @@ export interface FilaInsumo {
   /** Mínimo y máximo para la regla de reabastecimiento de Odoo (máximo = punto de pedido + 1 mes de consumo). */
   minimo: number;
   maximo: number;
+  /** Múltiplo y mínimo por compra que usó el motor (0 = sin múltiplo / sin mínimo). */
+  multiplo: number;
+  minimoCompra: number;
+  /** De dónde sale cada dato de la política del insumo. */
+  fuentes: { leadTime: Fuente; seguridad: Fuente; clase: Fuente; multiplo: Fuente; minimoCompra: Fuente; coeficiente: Fuente; minMax: Fuente };
+  excepcion: ExcepcionInsumo | null;
+  reglaOdoo: ReglaOdoo | null;
+  /** Plazo real de entrega medido en Odoo (confirmación de la OC → primer remito), últimos 12 meses. null si no hubo compras. */
+  leadTimeReal: LeadTimeReal | null;
+  /** Si su mín/máx se propone para mandar a Odoo (y por qué no, si no). */
+  exportable: boolean;
+  motivoNoExportable: string;
   stockPesos: number;
   /** Lo que falta para llegar a la seguridad ($) y el capital inmovilizado: lo que sobra ($). */
   faltaPesos: number;
@@ -115,6 +193,14 @@ export interface PlanComprasMp {
   historia: { meses: string[]; produccionColchones: number; produccionSillones: number };
   filas: FilaInsumo[];
   ocImportacion: OcImportacion[];
-  politica: typeof POLITICA;
+  politica: ParametrosPolitica;
+  /** De dónde salen los parámetros: la tabla de Supabase (editada) o los valores de la planilla. */
+  politicaOrigen: { editada: boolean; actualizadoPor: string | null; actualizadoEn: string | null; tablaDisponible: boolean };
+  excepciones: ExcepcionInsumo[];
   avisos: string[];
+  /** Lo agrega la API según quién mira: Marly o dev editan la política. */
+  puedeEditar?: boolean;
 }
+
+/** Lo que necesita el formulario de excepción (sirve tanto desde el plan como desde Mín/máx a Odoo). */
+export type FilaExcepcion = Pick<FilaInsumo, 'productId' | 'nombre' | 'clase' | 'excepcion' | 'leadTimeDias' | 'seguridadSemanas' | 'multiplo' | 'minimoCompra' | 'coeficiente' | 'minimo' | 'maximo' | 'fuentes' | 'leadTimeReal' | 'reglaOdoo'>;
