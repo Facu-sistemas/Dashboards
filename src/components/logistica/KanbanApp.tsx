@@ -5,6 +5,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import type { EstadoKanban, KanbanData, KanbanOp, KanbanProducto } from '@/lib/odoo/kanban';
+import { desvioKanban } from '@/lib/odoo/kanban-desvio';
 
 /** Mismos colores que la medida "Color Kanban (Cap)" del Power BI. */
 const COLOR_ESTADO: Record<EstadoKanban, string> = { Rojo: '#FF0000', Amarillo: '#FFD700', Verde: '#32CD32', Lila: '#800080' };
@@ -18,6 +19,8 @@ const ESTADO_OP: Record<string, string> = { draft: 'Borrador', confirmed: 'Confi
 
 const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const pesos = (v: number) => `$${n0.format(v)}`;
+const pesosM = (v: number) => `$${n1.format(v / 1_000_000)} M`;
 const fmtFecha = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') : 'Sin planificar');
 
 const th = 'px-2 py-2 text-left font-semibold';
@@ -92,6 +95,7 @@ function Inner() {
   const nombresVisibles = useMemo(() => new Set(productos.map((p) => p.nombre)), [productos]);
   const opsKanban = useMemo(() => (d ? d.opsKanban.filter((o) => sel.length === 0 || nombresVisibles.has(o.producto)) : []), [d, sel, nombresVisibles]);
 
+  const desvio = useMemo(() => desvioKanban(productos), [productos]);
   const cuenta = (e: EstadoKanban) => productos.filter((p) => p.estado === e).length;
   const alt = Math.max(360, 300 + 0 * productos.length);
 
@@ -194,6 +198,74 @@ function Inner() {
                   <Line dataKey="nivelMaximo" name="Nivel máximo (Cap)" type="stepAfter" stroke="#32CD32" strokeWidth={2} strokeDasharray="2 3" dot={false} isAnimationActive={false} />
                 </ComposedChart>
               </ResponsiveContainer>
+            </div>
+          </section>
+
+          <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+            <h3 className="mb-1 text-sm font-medium text-slate-200">Desvío económico del Kanban</h3>
+            <p className="mb-3 text-xs text-slate-500">
+              Mide el equilibrio del inventario y la planificación, no solo a Logística. Sobrestock = unidades sobre el máximo × costo; faltante = unidades bajo el punto de pedido × costo. Se suman los dos,
+              sin compensar entre productos: entre el punto de pedido y el máximo el desvío es cero. El faltante a costo no es venta perdida. Los niveles son los vigentes del tablero (ya escalados por el factor de capacidad).
+              Se respeta el filtro de color.
+            </p>
+            <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Kpi label="Desvío total · stock físico" valor={pesosM(desvio.fisica.total)} color={desvio.fisica.total > 0 ? COLOR_ESTADO.Rojo : undefined} hint={`Foto del stock a mano: sobrestock ${pesos(desvio.fisica.sobre)} + faltante ${pesos(desvio.fisica.falta)}. Es capital y espacio realmente ocupados, y faltante frente al rango. Objetivo: acercarse a cero.`} />
+              <Kpi label="Sobrestock físico" valor={pesosM(desvio.fisica.sobre)} hint={`${n0.format(desvio.fisica.sobreU)} unidades por encima del nivel máximo, a costo unitario.`} />
+              <Kpi label="Faltante físico" valor={pesosM(desvio.fisica.falta)} hint={`${n0.format(desvio.fisica.faltaU)} unidades por debajo del punto de pedido, a costo unitario. No equivale a venta perdida.`} />
+              <Kpi label="Desvío total · proyectado" valor={pesosM(desvio.proyectada.total)} hint={`Con la posición (stock + producción planificada − pendiente de entrega): exceso ${pesos(desvio.proyectada.sobre)} + falta ${pesos(desvio.proyectada.falta)}. Es lo anticipado por órdenes y demanda, no dinero ya invertido. Las OP con fecha vencida figuran en la tabla.`} />
+            </div>
+            {(desvio.sinCosto.productos > 0 || desvio.aproximados > 0) && (
+              <p className="mb-3 text-xs text-status-yellow">
+                {desvio.sinCosto.productos > 0 && <>{n0.format(desvio.sinCosto.productos)} producto(s) con desvío no tienen costo en Odoo y no entran en los pesos ({n0.format(desvio.sinCosto.unidades)} u. físicas). </>}
+                {desvio.aproximados > 0 && <>{n0.format(desvio.aproximados)} producto(s) usan el costo estándar de la ficha (aproximado) porque no tienen capas de valoración con stock. </>}
+              </p>
+            )}
+            <p className="mb-3 text-xs text-slate-500">El costo es el actual (promedio de las capas de valoración con stock), no el de una fecha pasada: la evolución diaria y el cierre mensual todavía no están.</p>
+            <div className="max-h-[26rem] overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-slate-900 text-xs text-slate-400">
+                  <tr className="border-b border-slate-800">
+                    <th className={th}>Producto</th>
+                    <th className={thR} title="Costo unitario: promedio de las capas de valoración con stock. (≈) = costo estándar de la ficha.">Costo unit.</th>
+                    <th className={thR}>Stock</th>
+                    <th className={thR} title="Stock + planificado − pendiente de entrega.">Posición</th>
+                    <th className={thR}>P. de pedido</th>
+                    <th className={thR}>Máximo</th>
+                    <th className={thR} title="MAX(0, stock − máximo) × costo unitario">Sobrestock $</th>
+                    <th className={thR} title="MAX(0, punto de pedido − stock) × costo unitario">Faltante $</th>
+                    <th className={thR} title="Sobrestock + faltante con el stock a mano.">Desvío físico</th>
+                    <th className={thR} title="Lo mismo con la posición proyectada (incluye producción planificada y pendiente de entrega).">Desvío proyectado</th>
+                    <th className={thR} title="Unidades de OP planificadas con fecha ya vencida: no son disponibilidad inmediata ni una fecha confiable.">OP atrasadas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {desvio.productos.filter((f) => f.fisica.sobreU + f.fisica.faltaU + f.proyectada.sobreU + f.proyectada.faltaU > 0).map((f) => (
+                    <tr key={f.id} className="border-b border-slate-800/60 text-slate-300">
+                      <td className={td}>{f.nombre}</td>
+                      <td className={tdR}>{f.costoUnitario === null ? <span className="text-status-red">sin dato</span> : `${pesos(f.costoUnitario)}${f.costoOrigen === 'capas de valoración' ? '' : ' ≈'}`}</td>
+                      <td className={tdR}>{n0.format(f.stock)}</td>
+                      <td className={tdR}>{n0.format(f.posicion)}</td>
+                      <td className={tdR}>{n0.format(f.puntoPedido)}</td>
+                      <td className={tdR}>{n0.format(f.nivelMaximo)}</td>
+                      <td className={tdR}>{f.fisica.sobreU > 0 ? pesos(f.fisica.sobre) : '—'}</td>
+                      <td className={tdR}>{f.fisica.faltaU > 0 ? pesos(f.fisica.falta) : '—'}</td>
+                      <td className={`${tdR} font-semibold`}>{f.fisica.total > 0 ? pesos(f.fisica.total) : '—'}</td>
+                      <td className={tdR}>{f.proyectada.total > 0 ? pesos(f.proyectada.total) : '—'}</td>
+                      <td className={tdR}>{f.planificadaAtrasada > 0 ? n0.format(f.planificadaAtrasada) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-slate-700 font-semibold text-slate-100">
+                    <td className={td} colSpan={6}>Total (productos filtrados)</td>
+                    <td className={tdR}>{pesos(desvio.fisica.sobre)}</td>
+                    <td className={tdR}>{pesos(desvio.fisica.falta)}</td>
+                    <td className={tdR}>{pesos(desvio.fisica.total)}</td>
+                    <td className={tdR}>{pesos(desvio.proyectada.total)}</td>
+                    <td className={tdR} />
+                  </tr>
+                </tfoot>
+              </table>
             </div>
           </section>
 

@@ -1,4 +1,4 @@
-import { searchReadAll, searchReadPorLotes } from './client';
+import { readGroup, searchReadAll, searchReadPorLotes } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { addDaysIso } from '@/lib/date';
 import { COLCHONES_CATEG_IDS, getArgentinaTodayIso } from './oee';
@@ -51,7 +51,12 @@ export interface KanbanProducto {
   stock: number;
   saliente: number;
   planificada: number;
+  /** Parte de `planificada` con fecha ya vencida (OP atrasada): no es disponibilidad inmediata ni fecha confiable. */
+  planificadaAtrasada: number;
   pronostico: number;
+  /** Costo unitario a costo contable (promedio de las capas de valoración con stock; si no hay, el costo estándar de la ficha). null = sin dato. */
+  costoUnitario: number | null;
+  costoOrigen: 'capas de valoración' | 'costo estándar (aproximado)' | 'sin dato';
   demanda90: number;
   demandaDiaria: number;
   desvio: number | null;
@@ -115,6 +120,7 @@ interface ProdRow extends Record<string, unknown> {
   route_ids: number[];
   qty_available: number;
   outgoing_qty: number;
+  standard_price: number;
   product_tmpl_id: [number, string];
   sale_ok: boolean;
 }
@@ -289,7 +295,7 @@ async function cargarKanban(): Promise<KanbanData> {
     searchReadAll<ProdRow>({
       model: 'product.product',
       domain: [['categ_id', 'in', COLCHONES_CATEG_IDS], ['sale_ok', '=', true]],
-      fields: ['display_name', 'categ_id', 'route_ids', 'qty_available', 'outgoing_qty', 'product_tmpl_id', 'sale_ok'],
+      fields: ['display_name', 'categ_id', 'route_ids', 'qty_available', 'outgoing_qty', 'standard_price', 'product_tmpl_id', 'sale_ok'],
     }),
     searchReadAll<MoRow>({
       model: 'mrp.production',
@@ -323,7 +329,16 @@ async function cargarKanban(): Promise<KanbanData> {
     for (const o of await searchReadPorLotes<{ id: number; date_order: string } & Record<string, unknown>>({ model: 'sale.order', fields: ['date_order'] }, 'id', [...new Set(ordenDeLinea.values())], 800)) fechaOrden.set(o.id, arDia(o.date_order));
     return { entregas, ordenDeLinea, fechaOrden };
   };
-  const [porLista, mosHechas, { entregas, ordenDeLinea, fechaOrden }] = await Promise.all([
+  // Costo contable actual: promedio de las capas de valoración con stock (mismo corte de capas corruptas que Rotación de stock).
+  const capasDe = readGroup({
+    model: 'stock.valuation.layer',
+    domain: [['product_id', 'in', ids], ['value', '<', 1e12], ['value', '>', -1e12]],
+    fields: ['quantity', 'value'],
+    groupBy: ['product_id'],
+    lazy: false,
+  });
+  const [capas, porLista, mosHechas, { entregas, ordenDeLinea, fechaOrden }] = await Promise.all([
+    capasDe,
     colorPorLista(prods.filter((p) => p.categ_id[1].includes('Espuma') || p.categ_id[1].endsWith('Colchones'))),
     searchReadAll<MoRow>({
       model: 'mrp.production',
@@ -335,9 +350,15 @@ async function cargarKanban(): Promise<KanbanData> {
 
   // 5) Agrupar por producto.
   const planificada = new Map<number, number>();
+  const planificadaAtrasada = new Map<number, number>();
   for (const m of mosPend) {
     if (!m.planning_date || m.planning_date.slice(0, 10) === SIN_AGENDAR) continue;
     planificada.set(m.product_id[0], (planificada.get(m.product_id[0]) ?? 0) + m.product_qty);
+    if (arDia(m.planning_date) < hoy) planificadaAtrasada.set(m.product_id[0], (planificadaAtrasada.get(m.product_id[0]) ?? 0) + m.product_qty);
+  }
+  const costoCapas = new Map<number, number>();
+  for (const g of capas as unknown as { product_id: [number, string] | false; quantity: number; value: number }[]) {
+    if (g.product_id && Number(g.quantity) > 0.0001 && Number(g.value) > 0) costoCapas.set(g.product_id[0], Number(g.value) / Number(g.quantity));
   }
   const leadProdPorProd = new Map<number, number[]>();
   for (const m of mosHechas) {
@@ -425,6 +446,9 @@ async function cargarKanban(): Promise<KanbanData> {
     const pp = D * L + ss;
     const max = pp + D * L;
     const plan = planificada.get(p.id) ?? 0;
+    const delCapas = costoCapas.get(p.id);
+    const costoUnitario = delCapas ?? (p.standard_price > 0 ? p.standard_price : null);
+    const costoOrigen: KanbanProducto['costoOrigen'] = delCapas !== undefined ? 'capas de valoración' : costoUnitario !== null ? 'costo estándar (aproximado)' : 'sin dato';
     const pronostico = p.qty_available + plan - p.outgoing_qty;
     const ssCap = ss * factor;
     const ppCap = pp * factor;
@@ -441,7 +465,10 @@ async function cargarKanban(): Promise<KanbanData> {
       stock: r1(p.qty_available),
       saliente: r1(p.outgoing_qty),
       planificada: r1(plan),
+      planificadaAtrasada: r1(planificadaAtrasada.get(p.id) ?? 0),
       pronostico: r1(pronostico),
+      costoUnitario,
+      costoOrigen,
       demanda90: r1(demanda90),
       demandaDiaria: Math.round(D * 100) / 100,
       desvio: desvio === null ? null : Math.round(desvio * 100) / 100,
@@ -513,4 +540,4 @@ async function cargarKanban(): Promise<KanbanData> {
   };
 }
 
-export const getKanbanData = () => withTtlCache('logistica-kanban-v3', TTL_MS, cargarKanban);
+export const getKanbanData = () => withTtlCache('logistica-kanban-v4', TTL_MS, cargarKanban);
