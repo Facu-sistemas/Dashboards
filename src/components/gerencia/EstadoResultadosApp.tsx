@@ -10,16 +10,19 @@ import type { DetalleCosto, DetalleVenta, EstadoResultados } from '@/lib/odoo/es
 type Modo = 'mes' | 'acumulado';
 type Detalle = NonNullable<LineaEr['detalle']>;
 
+const MESES_LARGO = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).slice(0, 7);
 const nombreMes = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
-
-/** Últimos 24 meses, el más nuevo primero. */
-function mesesElegibles(): string[] {
+/** Meses del año que ya empezaron (12 si es un año pasado). */
+function mesesConDatos(anio: number): number {
   const [y, m] = hoy().split('-').map(Number) as [number, number];
-  return Array.from({ length: 24 }, (_, i) => {
-    const d = new Date(Date.UTC(y, m - 1 - i, 1));
-    return d.toISOString().slice(0, 7);
-  });
+  return anio < y ? 12 : anio > y ? 0 : m;
+}
+function tituloDe(d: Pick<EstadoResultados, 'anio' | 'clave' | 'meses'>): string {
+  if (d.clave.startsWith('M')) return `${MESES_LARGO[Number(d.clave.slice(1))]} ${d.anio}`;
+  const corto = (x: string) => MESES[Number(x.slice(5, 7)) - 1];
+  const rango = d.meses.length > 1 ? `${corto(d.meses[0]!)} a ${corto(d.meses.at(-1)!)}` : corto(d.meses[0]!);
+  return `${d.clave === 'ACU' ? 'Acumulado' : d.clave} ${d.anio} (${rango})`;
 }
 
 const plataSigno = (v: number) => (Math.round(v) === 0 ? '—' : `${v < 0 ? '−' : ''}$${n0.format(Math.abs(v))}`);
@@ -121,11 +124,11 @@ function TablaCostos({ filas }: { filas: DetalleCosto[] }) {
 }
 
 function exportar(d: EstadoResultados): DocumentoExport {
-  const titulo = d.modo === 'mes' ? nombreMes(d.periodo) : `Acumulado ${nombreMes(d.meses[0]!)} a ${nombreMes(d.periodo)}`;
+  const titulo = tituloDe(d);
   const ganancia = d.lineas.find((l) => l.clave === 'ganancia')!;
   const rent = d.lineas.find((l) => l.clave === 'pct_rent')!;
   return {
-    archivo: `estado-resultados-${d.periodo}${d.modo === 'acumulado' ? '-acumulado' : ''}`,
+    archivo: `estado-resultados-${d.anio}-${d.clave}`,
     titulo: `Estado de resultados · ${titulo}`,
     subtitulo: 'Dato real de Odoo (ambas empresas). Sin previstos.',
     resumen: [
@@ -159,7 +162,7 @@ function Tabla({ d }: { d: EstadoResultados }) {
   const contrib = d.lineas.find((l) => l.clave === 'pct_contrib')!.valores.total ?? 0;
   const ventas = d.lineas.find((l) => l.clave === 'ventas')!.valores.total ?? 0;
   const pctTxt = (r: Record<string, number>) => UNS4.map((u) => `${NOMBRE_UN[u]} ${n1.format((r[u] ?? 0) * 100)}%`).join(' · ');
-  const titulo = d.modo === 'mes' ? nombreMes(d.periodo) : `Acumulado ${nombreMes(d.meses[0]!)} a ${nombreMes(d.periodo)}`;
+  const titulo = tituloDe(d);
   return (
     <Objetivo numero="Estado de resultados" titulo={titulo} subtitulo="Por unidad de negocio · ambas empresas · dato real de Odoo" exportar={() => exportar(d)}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -261,55 +264,183 @@ function Excluidas({ d }: { d: EstadoResultados }) {
   );
 }
 
+/** Umbrales de % de rentabilidad (los de la Configuración de la web de Anto: objetivo 10%, amarillo desde 5%). */
+const RENT_VERDE = 10;
+const RENT_AMARILLO = 5;
+const colorRent = (p: number | null) =>
+  p === null ? 'rgb(var(--slate-500) / 0.35)' : p >= RENT_VERDE ? 'rgb(var(--status-green))' : p >= RENT_AMARILLO ? 'rgb(var(--status-yellow))' : 'rgb(var(--status-red))';
+const TRIMESTRES: [string, number[]][] = [
+  ['Q1', [0, 1, 2]],
+  ['Q2', [3, 4, 5]],
+  ['Q3', [6, 7, 8]],
+  ['Q4', [9, 10, 11]],
+];
+
+interface Serie {
+  anio: number;
+  meses: { mes: string; enCurso: boolean; ventas: number; pctContrib: number | null; ganancia: number; pctRent: number | null }[];
+  acumulado: { hasta: number; ventas: number; pctContrib: number | null; ganancia: number; pctRent: number | null };
+}
+
+/** Cabecera igual a la del Tablero central: período, % de rentabilidad mes a mes y anillo del acumulado del año. */
+function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio: number; onAnio: (a: number) => void; periodo: string; onPeriodo: (p: string) => void; serie: Serie | undefined; cargando: boolean }) {
+  const nMeses = mesesConDatos(anio);
+  const anioHoy = Number(hoy().slice(0, 4));
+  const anios = Array.from({ length: anioHoy - 2025 + 1 }, (_, i) => 2025 + i);
+  const trimestre = TRIMESTRES.findIndex(([k]) => k === periodo);
+  const esMes = periodo.startsWith('M');
+  const mesSel = Math.max(0, esMes ? Number(periodo.slice(1)) : trimestre >= 0 ? Math.min(trimestre * 3 + 2, nMeses - 1) : nMeses - 1);
+  const nombrePeriodo = esMes ? `${MESES_LARGO[mesSel]} ${anio}` : trimestre >= 0 ? `Q${trimestre + 1} ${anio}` : `Acumulado ${anio}`;
+  const enCurso = (i: number) => anio === anioHoy && i === nMeses - 1;
+  const boton = (activo: boolean) => `px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${activo ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`;
+  const acu = serie?.acumulado;
+  const pctAnillo = acu?.pctRent ?? null;
+  // El anillo llega a lleno con el doble del objetivo (20%): así un 10% se ve a la mitad.
+  const grados = Math.max(0, Math.min((pctAnillo ?? 0) / (RENT_VERDE * 2), 1)) * 360;
+  const txt = (p: number | null | undefined) => (p === null || p === undefined ? '—' : `${n1.format(p)}%`);
+
+  return (
+    <header className="grid items-center gap-x-8 gap-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-5 py-4 xl:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <div className="space-y-2">
+        <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">Estado de resultados · {nombrePeriodo}</div>
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
+          <span>Período</span>
+          <select aria-label="Año" value={anio} onChange={(e) => onAnio(Number(e.target.value))} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100">
+            {anios.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Mes" value={mesSel} onChange={(e) => onPeriodo(`M${e.target.value}`)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-100">
+            {MESES_LARGO.map((m, i) => (
+              <option key={m} value={i} disabled={i >= nMeses}>
+                {m}
+                {enCurso(i) ? ' (en curso)' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+        <span role="group" aria-label="Tipo de período" className="inline-flex overflow-hidden rounded border border-slate-700">
+          <button type="button" aria-pressed={esMes} className={boton(esMes)} onClick={() => onPeriodo(`M${mesSel}`)}>
+            Mes
+          </button>
+          {TRIMESTRES.map(([k, idxs], n) => (
+            <button key={k} type="button" aria-pressed={periodo === k} disabled={idxs[0]! >= nMeses} className={boton(periodo === k)} onClick={() => onPeriodo(k)}>
+              Q{n + 1}
+            </button>
+          ))}
+          <button type="button" aria-pressed={periodo === 'ACU'} className={boton(periodo === 'ACU')} onClick={() => onPeriodo('ACU')}>
+            Acumulado
+          </button>
+        </span>
+      </div>
+
+      <div className="flex min-w-0 flex-col items-center gap-1">
+        <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">% de rentabilidad · {anio}</span>
+        <div className="flex max-w-full items-end gap-1 overflow-x-auto pt-1">
+          {MESES_LARGO.map((m, i) => {
+            const s = serie?.meses[i];
+            const p = s?.pctRent ?? null;
+            const col = colorRent(p);
+            const rayado = enCurso(i) && p !== null;
+            const texto = `${m} ${anio}: ${p === null ? 'sin dato' : `rentabilidad ${txt(p)} · ganancia ${plataSigno(s!.ganancia)}`}${enCurso(i) ? '. Mes en curso: faltan gastos por cargar en Odoo.' : ''}`;
+            return (
+              <button
+                key={m}
+                type="button"
+                disabled={i >= nMeses}
+                onClick={() => onPeriodo(`M${i}`)}
+                title={texto}
+                aria-label={texto}
+                className={`flex w-10 shrink-0 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${periodo === `M${i}` ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
+              >
+                <span className="text-[10px] font-bold tabular-nums text-slate-400">{p === null ? '—' : `${p.toFixed(0)}%`}</span>
+                <i
+                  className="block w-4 rounded-sm"
+                  style={{
+                    // La escala llega hasta 40%: por encima la barra queda al tope y manda el número.
+                    height: p === null ? 8 : 8 + (Math.max(0, Math.min(p, 40)) / 40) * 48,
+                    background: rayado ? `repeating-linear-gradient(45deg, ${col} 0 4px, transparent 4px 7px)` : col,
+                    border: rayado ? `1px solid ${col}` : undefined,
+                  }}
+                />
+                <span className="text-[10px] font-bold text-slate-500">{MESES_LARGO[i]!.slice(0, 3)}</span>
+              </button>
+            );
+          })}
+        </div>
+        <span className="text-[10px] text-slate-500">{cargando && !serie ? 'Cargando la historia…' : `Verde ≥${RENT_VERDE}% · amarillo ${RENT_AMARILLO}–${RENT_VERDE}% · rojo <${RENT_AMARILLO}% · rayado = mes en curso`}</span>
+      </div>
+
+      <div className="flex items-center justify-start gap-4 xl:justify-end">
+        <div className="flex flex-col items-center gap-1">
+          <span className="relative inline-flex h-[96px] w-[96px] shrink-0 rounded-full" style={{ background: `conic-gradient(${colorRent(pctAnillo)} 0deg ${grados}deg, rgb(var(--slate-500) / 0.3) ${grados}deg 360deg)` }}>
+            <span className="absolute inset-[11px] flex flex-col items-center justify-center rounded-full bg-slate-950 text-xl font-extrabold tabular-nums text-slate-100">{txt(pctAnillo)}</span>
+          </span>
+          <span className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+            Rentab. {acu && acu.hasta > 0 ? `Ene–${MESES_LARGO[acu.hasta]!.slice(0, 3)}` : 'Ene'}
+          </span>
+        </div>
+        <div className="flex flex-col gap-1 text-[13px] font-bold">
+          {(
+            [
+              ['% contribución', txt(acu?.pctContrib), colorRent(null)],
+              ['% rentabilidad', txt(acu?.pctRent), colorRent(acu?.pctRent ?? null)],
+              ['ganancia', acu ? `$${n1.format(acu.ganancia / 1e6)} M` : '—', colorRent(null)],
+              ['ventas netas', acu ? `$${n1.format(acu.ventas / 1e6)} M` : '—', colorRent(null)],
+            ] as const
+          ).map(([label, valor, col]) => (
+            <span key={label} className="flex items-center gap-2">
+              <i className="h-2.5 w-2.5 rounded-full" style={{ background: col }} />
+              <b className="min-w-[4.5rem] text-right text-base tabular-nums text-slate-100">{valor}</b>
+              <span className="text-slate-500">{label}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+    </header>
+  );
+}
+
 function Inner() {
-  const meses = mesesElegibles();
-  const [periodo, setPeriodo] = useState(meses[0]!);
-  const [modo, setModo] = useState<Modo>('mes');
-  const key = ['estado-resultados', periodo, modo];
-  const q = useApiQuery<EstadoResultados>(key, `/api/estado-resultados?periodo=${periodo}&modo=${modo}`);
-  const { sincronizando, errorSync, forzarSync } = useForzarSync<EstadoResultados>(key, `/api/estado-resultados?periodo=${periodo}&modo=${modo}&refresh=1`);
+  const [y, m] = hoy().split('-').map(Number) as [number, number];
+  const [anio, setAnio] = useState(y);
+  const [periodo, setPeriodo] = useState(`M${m - 1}`);
+  const key = ['estado-resultados', anio, periodo];
+  const url = `/api/estado-resultados?anio=${anio}&periodo=${periodo}`;
+  const q = useApiQuery<EstadoResultados>(key, url);
+  const sq = useApiQuery<Serie>(['estado-resultados-serie', anio], `/api/estado-resultados?anio=${anio}&serie=1`);
+  const { sincronizando, errorSync, forzarSync } = useForzarSync<EstadoResultados>(key, `${url}&refresh=1`);
   const d = q.data;
-  const boton = (activo: boolean) =>
-    `h-9 rounded px-3 text-sm transition-colors ${activo ? 'bg-brand-500/20 font-medium text-brand-400' : 'text-slate-400 hover:text-slate-200'}`;
+  const cambiarAnio = (a: number) => {
+    setAnio(a);
+    // En otro año, si el mes elegido no existe todavía, se va al último con datos.
+    const n = mesesConDatos(a);
+    if (periodo.startsWith('M') && Number(periodo.slice(1)) >= n) setPeriodo(`M${Math.max(n - 1, 0)}`);
+  };
+  const enCurso = anio === y && periodo === `M${m - 1}`;
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-xs text-slate-400">
-            Mes
-            <select value={periodo} onChange={(e) => setPeriodo(e.target.value)} className="h-9 rounded border border-slate-700 bg-slate-900 px-2 text-sm text-slate-200">
-              {meses.map((m) => (
-                <option key={m} value={m}>
-                  {nombreMes(m)}
-                  {m === meses[0] ? ' (en curso)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="flex gap-1 rounded border border-slate-700 p-0.5" role="group" aria-label="Mes o acumulado">
-            <button type="button" className={boton(modo === 'mes')} aria-pressed={modo === 'mes'} onClick={() => setModo('mes')}>
-              Mes
-            </button>
-            <button type="button" className={boton(modo === 'acumulado')} aria-pressed={modo === 'acumulado'} onClick={() => setModo('acumulado')} title="De enero al mes elegido: suma los pesos y recalcula los % (no promedia %).">
-              Acumulado del año
-            </button>
-          </div>
-        </div>
+      <Cabecera anio={anio} onAnio={cambiarAnio} periodo={periodo} onPeriodo={setPeriodo} serie={sq.data} cargando={sq.isLoading} />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        {enCurso ? (
+          <p className="max-w-3xl text-sm text-slate-400">
+            Mes en curso: muestra solo lo que ya está cargado en Odoo (sueldos, cargas y varios gastos se contabilizan a fin de mes). Para proyectar el cierre está el simulador.
+          </p>
+        ) : (
+          <span />
+        )}
         <div className="flex flex-col items-end gap-2">
           <BotonSync sincronizando={sincronizando} onClick={forzarSync} title="Vuelve a leer de Odoo facturas, costos y líneas analíticas sin esperar la caché." />
           <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
         </div>
       </div>
-      {periodo === meses[0] && (
-        <p className="rounded border border-slate-800 bg-slate-900/60 p-3 text-sm text-slate-400">
-          Mes en curso: muestra solo lo que ya está cargado en Odoo (sueldos, cargas y varios gastos se contabilizan a fin de mes). Para proyectar el cierre está el simulador.
-        </p>
-      )}
       {errorSync && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{errorSync}</p>}
       {q.isError && !d && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
       {q.isLoading && !d && (
         <div className="flex flex-col gap-3">
-          <p className="text-xs text-slate-400">{modo === 'acumulado' ? 'Leyendo de Odoo mes por mes (puede tardar un minuto la primera vez)…' : 'Leyendo facturas, costos y líneas analíticas de Odoo…'}</p>
+          <p className="text-xs text-slate-400">{periodo.startsWith('M') ? 'Leyendo facturas, costos y líneas analíticas de Odoo…' : 'Leyendo de Odoo mes por mes (puede tardar un minuto la primera vez)…'}</p>
           <div className="h-96 w-full animate-pulse-slow rounded-xl bg-slate-800/60" />
         </div>
       )}

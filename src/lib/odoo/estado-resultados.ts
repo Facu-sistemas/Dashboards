@@ -80,8 +80,9 @@ export interface MesEr {
 }
 
 export interface EstadoResultados {
-  periodo: string;
-  modo: 'mes' | 'acumulado';
+  anio: number;
+  /** «M0»…«M11», «Q1»…«Q4» o «ACU». */
+  clave: string;
   meses: string[];
   lineas: LineaEr[];
   ventas: DetalleVenta[];
@@ -285,25 +286,76 @@ function agruparVentas(v: DetalleVenta[]): DetalleVenta[] {
   return [...m.values()];
 }
 
-/** ER de un mes, o acumulado de enero a ese mes (suma pesos y recalcula los %: no promedia %). */
-export async function getEstadoResultados(periodo: string, modo: 'mes' | 'acumulado'): Promise<EstadoResultados> {
-  const [anio, mes] = periodo.split('-').map(Number) as [number, number];
-  const meses = modo === 'mes' ? [periodo] : Array.from({ length: mes }, (_, i) => `${anio}-${String(i + 1).padStart(2, '0')}`);
+/** Clave de período como en Gerencia: «M0»…«M11» (un mes), «Q1»…«Q4» (trimestre) o «ACU» (enero al último mes con datos). */
+export type ClavePeriodo = string;
+export const esClavePeriodo = (p: string) => /^(M([0-9]|1[01])|Q[1-4]|ACU)$/.test(p);
+
+/** Meses del año que ya empezaron (todo el año si es pasado). */
+export function mesesConDatos(anio: number): number {
+  const hoy = getArgentinaTodayIso();
+  const y = Number(hoy.slice(0, 4));
+  return anio < y ? 12 : anio > y ? 0 : Number(hoy.slice(5, 7));
+}
+
+const mesIso = (anio: number, i: number) => `${anio}-${String(i + 1).padStart(2, '0')}`;
+
+function mesesDeClave(anio: number, clave: ClavePeriodo): number[] {
+  const n = mesesConDatos(anio);
+  if (clave.startsWith('M')) return [Number(clave.slice(1))];
+  if (clave === 'ACU') return Array.from({ length: Math.max(n, 1) }, (_, i) => i);
+  const q = Number(clave.slice(1)) - 1;
+  return [q * 3, q * 3 + 1, q * 3 + 2].filter((i) => i < Math.max(n, 1));
+}
+
+async function leerMeses(meses: string[]): Promise<MesEr[]> {
   // De a tres meses a la vez: cada mes ya pide varias consultas en paralelo a Odoo.
   const datos: MesEr[] = [];
   for (let i = 0; i < meses.length; i += 3) datos.push(...(await Promise.all(meses.slice(i, i + 3).map(getMesEr))));
+  return datos;
+}
+
+/** ER de un mes, un trimestre o el acumulado del año (suma pesos y recalcula los %: no promedia %). */
+export async function getEstadoResultados(anio: number, clave: ClavePeriodo): Promise<EstadoResultados> {
+  const meses = mesesDeClave(anio, clave).map((i) => mesIso(anio, i));
+  const datos = await leerMeses(meses);
   const sumas = datos.reduce((a, d) => sumarSumas(a, d.sumas), sumasVacias());
-  const ultimo = datos.at(-1)!;
+  const uno = datos.length === 1;
   return {
-    periodo,
-    modo,
+    anio,
+    clave,
     meses,
     lineas: armarLineas(sumas),
     ventas: agruparVentas(datos.flatMap((d) => d.ventas)).sort((a, b) => UNS.indexOf(a.un) - UNS.indexOf(b.un) || b.ventas - a.ventas),
     costos: agruparCostos(datos.flatMap((d) => d.costos)).sort((a, b) => b.importe - a.importe),
-    pctFacturacion: modo === 'mes' ? ultimo.pctFacturacion : porcentajes4(sumas.ventas),
-    pctM3: modo === 'mes' ? ultimo.pctM3 : porcentajes4(sumas.m3),
-    avisos: [...new Set(datos.flatMap((d) => (modo === 'mes' ? d.avisos : d.avisos.map((a) => `${d.periodo}: ${a}`))))],
+    pctFacturacion: uno ? datos[0]!.pctFacturacion : porcentajes4(sumas.ventas),
+    pctM3: uno ? datos[0]!.pctM3 : porcentajes4(sumas.m3),
+    avisos: [...new Set(datos.flatMap((d) => (uno ? d.avisos : d.avisos.map((a) => `${d.periodo}: ${a}`))))],
     generado: new Date().toISOString(),
+  };
+}
+
+export interface MesSerie {
+  mes: string;
+  enCurso: boolean;
+  ventas: number;
+  pctContrib: number | null;
+  ganancia: number;
+  pctRent: number | null;
+}
+
+/** Resumen de cada mes del año que ya empezó (para las barras de la cabecera) y el acumulado. */
+export async function getSerieEr(anio: number): Promise<{ anio: number; meses: MesSerie[]; acumulado: Omit<MesSerie, 'mes' | 'enCurso'> & { hasta: number } }> {
+  const n = mesesConDatos(anio);
+  const actual = getArgentinaTodayIso().slice(0, 7);
+  const datos = await leerMeses(Array.from({ length: n }, (_, i) => mesIso(anio, i)));
+  const resumen = (s: SumasEr) => {
+    const l = Object.fromEntries(armarLineas(s).map((x) => [x.clave, x.valores.total]));
+    const ventas = l.ventas ?? 0;
+    return { ventas, pctContrib: ventas ? (l.pct_contrib ?? null) : null, ganancia: l.ganancia ?? 0, pctRent: ventas ? (l.pct_rent ?? null) : null };
+  };
+  return {
+    anio,
+    meses: datos.map((d) => ({ mes: d.periodo, enCurso: d.periodo === actual, ...resumen(d.sumas) })),
+    acumulado: { hasta: Math.max(n - 1, 0), ...resumen(datos.reduce((a, d) => sumarSumas(a, d.sumas), sumasVacias())) },
   };
 }
