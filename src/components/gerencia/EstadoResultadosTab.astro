@@ -1,0 +1,16 @@
+---
+import EstadoResultadosApp from './EstadoResultadosApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Estado de resultados</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Resultado del mes por unidad de negocio (Colchones, Living, Block, Reventa y Otros), con el dato real de Odoo: ventas de las facturas,
+      materia prima de cada producto vendido y gastos de las líneas analíticas. No usa previstos ni el simulador. Solo lectura de Odoo.
+      Tocá una fila con ▸ para ver de qué cuentas sale, y pasá el mouse por lo subrayado con puntos para ver cómo se calcula.
+    </p>
+  </header>
+
+  <EstadoResultadosApp client:load />
+</div>
