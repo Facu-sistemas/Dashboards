@@ -12,7 +12,8 @@ import { resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicad
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
 import { estadoDe } from '@/lib/tablero-central/semaforo';
-import type { RangoFechas } from '@/lib/odoo/logistica-costos';
+import type { CargaCosto, RangoFechas } from '@/lib/odoo/logistica-costos';
+import { desgloseZonas, type FilaDesglose } from '@/lib/odoo/logistica-zonas';
 
 interface PuntoGastos {
   mes: string;
@@ -36,21 +37,6 @@ interface CostosResp {
     apuntes: ApunteLogistica[];
     despacho: { facturacion: number; recupero: number; pctRecupero: number | null };
   };
-}
-interface CargaCosto {
-  id: string;
-  fecha: string;
-  zona: string;
-  patente: string;
-  proveedor: string | null;
-  km: number;
-  tarifa: number;
-  costoReal: number;
-  fleteClientes: number;
-  ajuste: number;
-  kmIdeal: number;
-  costoIdeal: number;
-  indice: number | null;
 }
 interface CostoM3Resp {
   year: number;
@@ -126,6 +112,116 @@ function Carga({ cargando, error }: { cargando: boolean; error: Error | null }) 
 
 const th = 'px-2 py-2 text-left font-semibold';
 const td = 'px-2 py-1.5';
+
+const colorDif = (v: number) => (v > 0 ? 'rgb(var(--status-green))' : v < 0 ? 'rgb(var(--status-red))' : undefined);
+const dif = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${pesos(Math.abs(v))}`;
+const ratio = (v: number | null, d = 0) => (v === null ? '—' : v.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d }));
+
+/** Celdas numéricas de una fila del desglose (las mismas columnas en zona, cliente, carga y total). */
+function CeldasDesglose({ f }: { f: FilaDesglose }) {
+  return (
+    <>
+      <td className={`${td} text-right`}>{n1.format(f.m3)}</td>
+      <td className={`${td} text-right`}>{n0.format(f.km)}</td>
+      <td className={`${td} text-right`}>{pesos(f.costoReal)}</td>
+      <td className={`${td} text-right`}>{f.costoRealPorM3 === null ? '—' : pesos(f.costoRealPorM3)}</td>
+      <td className={`${td} text-right`}>{ratio(f.kmPorM3, 2)}</td>
+      <td className={`${td} text-right`}>{pesos(f.costoIdeal)}</td>
+      <td className={`${td} text-right`}>{f.costoIdealPorM3 === null ? '—' : pesos(f.costoIdealPorM3)}</td>
+      <td className={`${td} text-right`} style={{ color: colorEstado(estadoDe(LOG03, f.indice, LOG03.objetivo)) }}>{pctTxt(f.indice)}</td>
+      <td className={`${td} text-right font-semibold`} style={{ color: colorDif(f.diferencia) }}>{dif(f.diferencia)}</td>
+    </>
+  );
+}
+
+/** LOG-03: desglose por zona, desplegable por cliente y por carga. Mismo índice y mismas cargas que la tabla de arriba; solo reparte. */
+function TablaZonas({ cargas, etiqueta }: { cargas: CargaCosto[]; etiqueta: string }) {
+  const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
+  const { zonas, total } = desgloseZonas(cargas);
+  const alternar = (z: string) => setAbiertas((p) => { const n = new Set(p); if (!n.delete(z)) n.add(z); return n; });
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+      <h4 className="text-sm font-semibold text-slate-100">Desglose por zona · {etiqueta}</h4>
+      <p className="mb-3 text-xs text-slate-400">
+        Una fila por zona de la planilla de cargas; tocá una zona para ver sus clientes y sus cargas. Los $/m³ y km/m³ del total dividen sumas (no promedian las zonas). La diferencia es costo ideal − costo real:
+        verde = ahorro frente al ideal, rojo = sobrecosto. No es rentabilidad comercial: el índice también depende del volumen y la dispersión de las ventas, de la capacidad del depósito y de la necesidad de liberar espacio, así que un desvío no es automáticamente responsabilidad de Logística.
+      </p>
+      {zonas.length === 0 ? (
+        <p className="text-sm text-slate-400">Todavía no hay cargas en la planilla para este período.</p>
+      ) : (
+        <div className="overflow-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+              <tr>
+                <th className={th}>Zona</th>
+                <th className={`${th} text-right`} title="m³ despachados en los remitos de las cargas (volumen del producto × cantidad)">m³</th>
+                <th className={`${th} text-right`} title="Kilómetros recorridos cargados en la planilla">Km</th>
+                <th className={`${th} text-right`} title="Km × tarifa por km del proveedor de cada camión">Costo real</th>
+                <th className={`${th} text-right`} title="Costo real ÷ m³">$/m³ real</th>
+                <th className={`${th} text-right`} title="Km ÷ m³">Km/m³</th>
+                <th className={`${th} text-right`} title="Σ de cada línea despachada: m³ ÷ 95 × km tope de la banda × 2 × tarifa de BENETTI">Costo ideal</th>
+                <th className={`${th} text-right`} title="Costo ideal ÷ m³">$/m³ ideal</th>
+                <th className={`${th} text-right`} title="(Costo ideal + ajustes) ÷ (costo real + flete a clientes): el índice vigente de LOG-03">Índice</th>
+                <th className={`${th} text-right`} title="Costo ideal − costo real. Positivo: ahorro frente al ideal. Negativo: sobrecosto.">Diferencia</th>
+              </tr>
+            </thead>
+            <tbody>
+              {zonas.map((z) => {
+                const abierta = abiertas.has(z.zona);
+                return (
+                  <ZonaFilas key={z.zona} z={z} abierta={abierta} alternar={() => alternar(z.zona)} />
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-slate-700 font-semibold text-slate-100">
+                <td className={td}>Total · {cargas.length} cargas</td>
+                <CeldasDesglose f={total} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <p className="mt-3 text-xs text-slate-500">
+        Por cliente, el costo ideal es exacto (sale de cada línea despachada); el costo real, los km, el flete a clientes y el ajuste son del camión entero y se reparten en proporción a los m³ del cliente en la carga (aproximación, no hay distancia por cliente).
+        Una carga compartida suma una sola vez. Las cargas sin remitos en Odoo quedan en «Sin remitos en Odoo».
+      </p>
+    </div>
+  );
+}
+
+function ZonaFilas({ z, abierta, alternar }: { z: ReturnType<typeof desgloseZonas>['zonas'][number]; abierta: boolean; alternar: () => void }) {
+  const sub = 'border-t border-slate-800/60 bg-slate-950/40 text-slate-300';
+  return (
+    <>
+      <tr className="cursor-pointer border-t border-slate-800 text-slate-200 hover:bg-slate-800/40" onClick={alternar}>
+        <td className={`${td} font-medium`}>
+          <span className="mr-1 inline-block w-3 text-slate-500">{abierta ? '▾' : '▸'}</span>
+          {z.zona}
+        </td>
+        <CeldasDesglose f={z} />
+      </tr>
+      {abierta && (
+        <>
+          <tr className={sub}><td className={`${td} pl-8 text-xs uppercase tracking-wide text-slate-500`} colSpan={10}>Por cliente (repartido por m³)</td></tr>
+          {z.clientes.map((c) => (
+            <tr key={`cl-${c.cliente}`} className={sub}>
+              <td className={`${td} pl-8`}>{c.cliente}</td>
+              <CeldasDesglose f={c} />
+            </tr>
+          ))}
+          <tr className={sub}><td className={`${td} pl-8 text-xs uppercase tracking-wide text-slate-500`} colSpan={10}>Por carga</td></tr>
+          {z.cargas.map((c) => (
+            <tr key={`ca-${c.id}`} className={sub}>
+              <td className={`${td} pl-8`}>{c.id} · {fmtFecha(c.fecha)} · {c.patente}</td>
+              <CeldasDesglose f={c} />
+            </tr>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
 
 /* ───────────────────────────── LOG-02 ───────────────────────────── */
 
@@ -420,6 +516,8 @@ function SeccionCostoM3({ q, per, year, desde, hasta, rango }: { q: ReturnType<t
               </div>
             )}
           </div>
+
+          <TablaZonas cargas={d.porCarga} etiqueta={etiqueta} />
         </>
       )}
     </section>
