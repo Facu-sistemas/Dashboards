@@ -32,7 +32,6 @@ export const ANCLAS: Record<string, string> = {
   'costo-financiero': 'Optimización del costo financiero',
   'cumpl-planificacion': 'Living',
   'avance-sgc': 'SGC general',
-  'compras-urgentes': 'Compras urgentes',
   // Los tres abren Finanzas > Presupuestos con el área ya marcada: bajan al porcentaje usado.
   'presupuesto-comercial': 'del presupuesto usado',
   'presupuesto-produccion': 'del presupuesto usado',
