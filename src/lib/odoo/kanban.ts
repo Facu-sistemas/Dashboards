@@ -17,7 +17,7 @@ import { COLCHONES_CATEG_IDS, getArgentinaTodayIso } from './oee';
  *  - Lead time total = producción (días de la fecha planificada al fin de las MO terminadas) + logístico (días del pedido a la entrega).
  *  - Stock de seguridad = 1,65 × desvío de la demanda diaria × √lead time.
  *  - Punto de pedido = demanda diaria × lead time + stock de seguridad. Nivel máximo = punto de pedido + demanda diaria × lead time.
- *  - Las tres se escalan por el factor de capacidad: 1.280 (80 % de 1.600 lugares) ÷ nivel máximo de TODO el Kanban junto.
+ *  - Los niveles NO se escalan: se muestran los reales. La capacidad (2.000 físicas = 1.800 Kanban + 200 reserva No Kanban) se compara aparte en kanban-capacidad.ts.
  *  - Estado: pronóstico ≤ seguridad rojo, ≤ punto de pedido amarillo, ≤ máximo verde, más que eso lila.
  */
 
@@ -29,8 +29,6 @@ const VENTANA_DEMANDA = 90;
 /** El Power BI promedia todo el historial; acá se acota para no traer años de movimientos. */
 const VENTANA_LEAD = 365;
 const Z_SERVICIO = 1.65;
-const CAPACIDAD_DEPOSITO = 1600;
-const PORCENTAJE_KANBAN = 0.8;
 const TTL_MS = 5 * 60_000;
 const ARG_UTC_OFFSET_H = 3;
 
@@ -63,7 +61,7 @@ export interface KanbanProducto {
   leadProduccion: number | null;
   leadLogistico: number | null;
   leadTotal: number;
-  /** Ya multiplicados por el factor de capacidad (los "(Cap)" del Power BI). */
+  /** Niveles reales, sin factor de capacidad. */
   stockSeguridad: number;
   puntoPedido: number;
   nivelMaximo: number;
@@ -103,10 +101,6 @@ export interface KanbanData {
   kanbanSegunOdoo: number;
   comparacion: KanbanDiferencia[];
   hoy: string;
-  factorCapacidad: number;
-  capacidadKanban: number;
-  /** Nivel máximo de todo el Kanban junto, sin escalar (el divisor del factor). */
-  nivelMaximoTotal: number;
   colores: string[];
   productos: KanbanProducto[];
   opsKanban: KanbanOp[];
@@ -382,16 +376,6 @@ async function cargarKanban(): Promise<KanbanData> {
     if (fo) leadLogPorProd.set(pid, [...(leadLogPorProd.get(pid) ?? []), diasEntre(fo, dia)]);
   }
 
-  // 6) Parámetros del conjunto completo (para el factor de capacidad: el Power BI evalúa el nivel máximo sobre todo el Kanban junto).
-  const diasTotal = new Map<string, number>();
-  for (const mapa of porDia.values()) for (const [d, q] of mapa) diasTotal.set(d, (diasTotal.get(d) ?? 0) + q);
-  const Dtot = [...diasTotal.values()].reduce((a, b) => a + b, 0) / VENTANA_DEMANDA;
-  const sigmaTot = desvioPoblacional([...diasTotal.values()]) ?? 0;
-  const Ltot = (mediaDe([...leadProdPorProd.values()].flat()) ?? 0) + (mediaDe([...leadLogPorProd.values()].flat()) ?? 0);
-  const ssTot = Z_SERVICIO * sigmaTot * Math.sqrt(Ltot);
-  const nivelMaximoTotal = 2 * Dtot * Ltot + ssTot;
-  const factor = nivelMaximoTotal > 0 ? (CAPACIDAD_DEPOSITO * PORCENTAJE_KANBAN) / nivelMaximoTotal : 0;
-
   // 7) Color: lista de materiales → mismo modelo → categoría.
   const modelo = (n: string) => sinCodigo(n).split(' ')[1] ?? '';
   const coloresPorModelo = new Map<string, Map<string, number>>();
@@ -450,10 +434,7 @@ async function cargarKanban(): Promise<KanbanData> {
     const costoUnitario = delCapas ?? (p.standard_price > 0 ? p.standard_price : null);
     const costoOrigen: KanbanProducto['costoOrigen'] = delCapas !== undefined ? 'capas de valoración' : costoUnitario !== null ? 'costo estándar (aproximado)' : 'sin dato';
     const pronostico = p.qty_available + plan - p.outgoing_qty;
-    const ssCap = ss * factor;
-    const ppCap = pp * factor;
-    const maxCap = max * factor;
-    const estado: EstadoKanban = pronostico <= ssCap ? 'Rojo' : pronostico <= ppCap ? 'Amarillo' : pronostico <= maxCap ? 'Verde' : 'Lila';
+    const estado: EstadoKanban = pronostico <= ss ? 'Rojo' : pronostico <= pp ? 'Amarillo' : pronostico <= max ? 'Verde' : 'Lila';
     return {
       id: p.id,
       nombre: sinCodigo(p.display_name),
@@ -475,9 +456,9 @@ async function cargarKanban(): Promise<KanbanData> {
       leadProduccion: leadProduccion === null ? null : r1(leadProduccion),
       leadLogistico: leadLogistico === null ? null : r1(leadLogistico),
       leadTotal: r1(L),
-      stockSeguridad: r1(ssCap),
-      puntoPedido: r1(ppCap),
-      nivelMaximo: r1(maxCap),
+      stockSeguridad: r1(ss),
+      puntoPedido: r1(pp),
+      nivelMaximo: r1(max),
       estado,
     };
   });
@@ -530,9 +511,6 @@ async function cargarKanban(): Promise<KanbanData> {
     kanbanSegunOdoo: candidatos.filter((p) => !tieneMto(p)).length,
     comparacion,
     hoy,
-    factorCapacidad: Math.round(factor * 1000) / 1000,
-    capacidadKanban: CAPACIDAD_DEPOSITO * PORCENTAJE_KANBAN,
-    nivelMaximoTotal: r1(nivelMaximoTotal),
     colores: [...new Set(productos.map((p) => p.color))].filter((c) => c !== '-' && c !== 'EPS').sort(),
     productos,
     opsKanban,
@@ -540,4 +518,4 @@ async function cargarKanban(): Promise<KanbanData> {
   };
 }
 
-export const getKanbanData = () => withTtlCache('logistica-kanban-v4', TTL_MS, cargarKanban);
+export const getKanbanData = () => withTtlCache('logistica-kanban-v5', TTL_MS, cargarKanban);

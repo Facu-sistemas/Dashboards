@@ -6,6 +6,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import type { EstadoKanban, KanbanData, KanbanOp, KanbanProducto } from '@/lib/odoo/kanban';
 import { desvioKanban } from '@/lib/odoo/kanban-desvio';
+import { CAPACIDAD_FISICA, RESERVA_NO_KANBAN, capacidadKanban, escenario } from '@/lib/odoo/kanban-capacidad';
 
 /** Mismos colores que la medida "Color Kanban (Cap)" del Power BI. */
 const COLOR_ESTADO: Record<EstadoKanban, string> = { Rojo: '#FF0000', Amarillo: '#FFD700', Verde: '#32CD32', Lila: '#800080' };
@@ -96,6 +97,13 @@ function Inner() {
   const opsKanban = useMemo(() => (d ? d.opsKanban.filter((o) => sel.length === 0 || nombresVisibles.has(o.producto)) : []), [d, sel, nombresVisibles]);
 
   const desvio = useMemo(() => desvioKanban(productos), [productos]);
+  // Capacidad: colchones y resortes (las bases se validan aparte: no comparten plazas). No cambia con el filtro de color.
+  const [fisicaAlt, setFisicaAlt] = useState<string>('');
+  const colchones = useMemo(() => (d ? d.productos.filter((p) => p.color !== 'BASE') : []), [d]);
+  const capActual = useMemo(() => capacidadKanban(colchones, escenario(CAPACIDAD_FISICA).cupo), [colchones]);
+  const altNum = Number(fisicaAlt.replace(',', '.'));
+  const esc = useMemo(() => escenario(altNum), [altNum]);
+  const capAlt = useMemo(() => (altNum > 0 ? capacidadKanban(colchones, esc.cupo) : null), [colchones, altNum, esc]);
   const cuenta = (e: EstadoKanban) => productos.filter((p) => p.estado === e).length;
   const alt = Math.max(360, 300 + 0 * productos.length);
 
@@ -141,16 +149,82 @@ function Inner() {
             <Kpi label="Verde" valor={n0.format(cuenta('Verde'))} color={COLOR_ESTADO.Verde} hint={TEXTO_ESTADO.Verde} />
             <Kpi label="Lila" valor={n0.format(cuenta('Lila'))} color={COLOR_ESTADO.Lila} hint={TEXTO_ESTADO.Lila} />
             <Kpi
-              label="Factor de capacidad"
-              valor={d.factorCapacidad.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })}
-              hint={`Escala los niveles para que todo el Kanban entre en ${n0.format(d.capacidadKanban)} lugares (80 % de 1.600 del depósito): ${n0.format(d.capacidadKanban)} ÷ nivel máximo de todo el Kanban junto (${n1.format(d.nivelMaximoTotal)}). No cambia con el filtro de color.`}
+              label="Uso del cupo Kanban"
+              valor={`${n0.format(capActual.usoPct)} %`}
+              color={capActual.entra ? undefined : COLOR_ESTADO.Rojo}
+              hint={`Suma de niveles máximos de colchones y resortes (${n0.format(capActual.sumaMaximos)}) ÷ cupo Kanban (${n0.format(capActual.cupo)} = ${n0.format(CAPACIDAD_FISICA)} físicas − ${n0.format(RESERVA_NO_KANBAN)} de reserva No Kanban). Niveles reales, sin factor de escala. No cambia con el filtro de color.`}
             />
+          </section>
+
+          <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+            <h3 className="mb-1 text-sm font-medium text-slate-200">Capacidad del Kanban</h3>
+            <p className="mb-3 text-xs text-slate-500">
+              Física {n0.format(CAPACIDAD_FISICA)} colchones = cupo Kanban {n0.format(capActual.cupo)} + reserva No Kanban / exclusivos {n0.format(RESERVA_NO_KANBAN)} (la reserva no cuenta como stock objetivo). Se suman los niveles máximos reales de colchones y resortes;
+              las bases se validan aparte. No se aplica ningún factor de escala: si no entra, se ve la brecha y quién ocupa más lugar.
+            </p>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Kpi label="Suma de máximos" valor={n0.format(capActual.sumaMaximos)} hint="Suma del nivel máximo de cada colchón/resorte Kanban (demanda diaria × lead time × 2 + seguridad), sin escalar." />
+              <Kpi label="Cupo Kanban" valor={n0.format(capActual.cupo)} hint="Capacidad física menos la reserva No Kanban. Es el límite operativo vigente." />
+              <Kpi
+                label={capActual.entra ? 'Margen' : 'Brecha'}
+                valor={n0.format(Math.abs(capActual.brecha))}
+                color={capActual.entra ? COLOR_ESTADO.Verde : COLOR_ESTADO.Rojo}
+                hint={capActual.entra ? 'Lugares libres del cupo con los máximos actuales.' : 'Lugares que faltan para cubrir los máximos calculados. Alternativas: acortar el lead time real, bajar la cobertura de productos de baja rotación o pasarlos a No Kanban; el escalado uniforme esconde el problema.'}
+              />
+              <Kpi label="Uso" valor={`${n0.format(capActual.usoPct)} %`} color={capActual.entra ? undefined : COLOR_ESTADO.Rojo} hint="Suma de máximos ÷ cupo Kanban." />
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-slate-300">
+              <label className="flex items-center gap-2">
+                Escenario Nave 3 (capacidad física total)
+                <input
+                  type="number"
+                  min={0}
+                  value={fisicaAlt}
+                  onChange={(e) => setFisicaAlt(e.target.value)}
+                  placeholder="p. ej. 3000"
+                  className="w-28 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100"
+                />
+              </label>
+              {capAlt ? (
+                <span title="Solo informativo: no cambia el límite operativo hasta autorizar y validar físicamente.">
+                  Cupo {n0.format(esc.cupo)} (reserva {n0.format(esc.reserva)}) · uso {n0.format(capAlt.usoPct)} % ·{' '}
+                  {capAlt.entra ? `sobran ${n0.format(-capAlt.brecha)}` : `faltan ${n0.format(capAlt.brecha)}`}
+                </span>
+              ) : (
+                <span className="text-xs text-slate-500">Cargá la capacidad prevista para ver el escenario. No cambia el límite operativo.</span>
+              )}
+            </div>
+            <details className="mt-4">
+              <summary className="cursor-pointer text-sm text-slate-300">Quién ocupa más lugar ({n0.format(capActual.filas.length)} productos)</summary>
+              <div className="mt-2 max-h-80 overflow-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs uppercase text-slate-400">
+                      <th className="px-2 py-1">Producto</th>
+                      <th className="px-2 py-1 text-right" title="Nivel máximo real del producto.">Máximo</th>
+                      <th className="px-2 py-1 text-right" title="Parte de la suma de máximos.">%</th>
+                      <th className="px-2 py-1 text-right" title="Lugares acumulados de mayor a menor. Cuando pasa el cupo, de ahí para abajo no entra con esta cobertura.">Acumulado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {capActual.filas.map((f) => (
+                      <tr key={f.id} className={`border-t border-slate-800 ${f.acumulado > capActual.cupo ? 'text-red-300' : 'text-slate-200'}`}>
+                        <td className="px-2 py-1">{f.nombre}</td>
+                        <td className="px-2 py-1 text-right">{n0.format(f.nivelMaximo)}</td>
+                        <td className="px-2 py-1 text-right">{n1.format(f.pct)}</td>
+                        <td className="px-2 py-1 text-right">{n0.format(f.acumulado)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
           </section>
 
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200">Pronóstico real vs. nivel máximo</h3>
             <p className="mb-3 text-xs text-slate-500">
-              Barra = stock a mano + producción planificada − pendiente de entrega. Línea punteada = nivel máximo (ajustado por capacidad). Pasá el mouse por una barra
+              Barra = stock a mano + producción planificada − pendiente de entrega. Línea punteada = nivel máximo . Pasá el mouse por una barra
               para ver de dónde sale cada número.
             </p>
             <div style={{ height: alt + 140 }}>
@@ -195,7 +269,7 @@ function Inner() {
                     ))}
                     <LabelList dataKey="pronostico" position="top" fill={t.tooltipText} fontSize={11} formatter={(v: number) => n0.format(v)} />
                   </Bar>
-                  <Line dataKey="nivelMaximo" name="Nivel máximo (Cap)" type="stepAfter" stroke="#32CD32" strokeWidth={2} strokeDasharray="2 3" dot={false} isAnimationActive={false} />
+                  <Line dataKey="nivelMaximo" name="Nivel máximo" type="stepAfter" stroke="#32CD32" strokeWidth={2} strokeDasharray="2 3" dot={false} isAnimationActive={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
@@ -205,7 +279,7 @@ function Inner() {
             <h3 className="mb-1 text-sm font-medium text-slate-200">Desvío económico del Kanban</h3>
             <p className="mb-3 text-xs text-slate-500">
               Mide el equilibrio del inventario y la planificación, no solo a Logística. Sobrestock = unidades sobre el máximo × costo; faltante = unidades bajo el punto de pedido × costo. Se suman los dos,
-              sin compensar entre productos: entre el punto de pedido y el máximo el desvío es cero. El faltante a costo no es venta perdida. Los niveles son los vigentes del tablero (ya escalados por el factor de capacidad).
+              sin compensar entre productos: entre el punto de pedido y el máximo el desvío es cero. El faltante a costo no es venta perdida. Los niveles son los reales (sin factor de capacidad).
               Se respeta el filtro de color.
             </p>
             <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -271,7 +345,7 @@ function Inner() {
 
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200">Detalle por producto</h3>
-            <p className="mb-3 text-xs text-slate-500">Los números que están detrás de cada barra. Los niveles ya están multiplicados por el factor de capacidad.</p>
+            <p className="mb-3 text-xs text-slate-500">Los números que están detrás de cada barra. Los niveles son los reales, sin factor de capacidad.</p>
             <div className="max-h-[32rem] overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-slate-900 text-xs text-slate-400">
@@ -285,9 +359,9 @@ function Inner() {
                     <th className={thR} title="Unidades entregadas a clientes en los últimos 90 días.">Demanda 90 d</th>
                     <th className={thR} title="Demanda 90 d ÷ 90.">Por día</th>
                     <th className={thR} title="Días promedio de la fecha planificada al fin de las órdenes terminadas (últimos 365 días) + días promedio del pedido a la entrega.">Lead time (d)</th>
-                    <th className={thR} title="1,65 × desvío de la demanda diaria × √lead time, por el factor de capacidad.">Seguridad</th>
-                    <th className={thR} title="Demanda diaria × lead time + seguridad, por el factor de capacidad.">P. de pedido</th>
-                    <th className={thR} title="Punto de pedido + demanda diaria × lead time, por el factor de capacidad.">Máximo</th>
+                    <th className={thR} title="1,65 × desvío de la demanda diaria × √lead time.">Seguridad</th>
+                    <th className={thR} title="Demanda diaria × lead time + seguridad.">P. de pedido</th>
+                    <th className={thR} title="Punto de pedido + demanda diaria × lead time.">Máximo</th>
                     <th className={th}>Estado</th>
                   </tr>
                 </thead>
