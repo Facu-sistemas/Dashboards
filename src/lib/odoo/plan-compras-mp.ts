@@ -192,7 +192,24 @@ async function plazosReales(hoy: string, avisos: string[]): Promise<{ desde: str
   return { desde, porNombre };
 }
 
-async function calcular(): Promise<PlanComprasMp> {
+/** Plan editado a mano (escenario): reemplaza producción y ventas de cada mes del horizonte. No se guarda en Odoo. */
+export interface PlanEditado {
+  produccionColchones: number[];
+  produccionSillones: number[];
+  ventasColchones: number[];
+}
+
+/** Lecturas de Odoo que no dependen del plan: se guardan unos minutos para que recalcular un escenario no vuelva a leer todo. Los avisos se guardan con el dato. */
+async function conCache<T>(clave: string, avisos: string[], fn: (av: string[]) => Promise<T>): Promise<T> {
+  const r = await withTtlCache(`${CACHE_PREFIX_PLAN_COMPRAS}:datos:${clave}`, CACHE_TTL_MS, async () => {
+    const av: string[] = [];
+    return { v: await fn(av), av };
+  });
+  avisos.push(...r.av);
+  return r.v;
+}
+
+async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const avisos: string[] = [];
   const hoy = getArgentinaTodayIso();
   const mesesMotor = mesesDelHorizonte(hoy, MESES_MOTOR);
@@ -209,16 +226,27 @@ async function calcular(): Promise<PlanComprasMp> {
   const desde = monthBounds(historiaMeses[0]!).start;
   const hastaExcl = monthBounds(historiaMeses[historiaMeses.length - 1]!).endExclusive;
 
-  const [{ plan: planBase, diasQuedan }, base, consMes, consColch, consLiving, prod, ventasRev, eq] = await Promise.all([
-    cargarPlan(mesesMotor.slice(0, MESES_HORIZONTE), hoy, avisos),
+  const rango = `${hoy}:${desde}:${hastaExcl}`;
+  const [{ plan: planOdoo, diasQuedan }, base, consMes, consColch, consLiving, prod, ventasRev, eq] = await Promise.all([
+    conCache(`plan:${rango}`, avisos, (av) => cargarPlan(mesesMotor.slice(0, MESES_HORIZONTE), hoy, av)),
     getBaseInsumos('todo'),
-    consumoPorProductoYMes(companyId, desde, hastaExcl),
-    consumoPorProducto(companyId, desde, hastaExcl, CONSUMO_COLCHONES_CATEG_IDS),
-    consumoPorProducto(companyId, desde, hastaExcl, CONSUMO_LIVING_CATEG_IDS),
-    produccionHistorica(companyId, desde, hastaExcl),
-    ventasReventaPorMes(companyId, desde, hastaExcl),
+    conCache(`consumo-mes:${rango}`, avisos, () => consumoPorProductoYMes(companyId, desde, hastaExcl)),
+    conCache(`consumo-colch:${rango}`, avisos, () => consumoPorProducto(companyId, desde, hastaExcl, CONSUMO_COLCHONES_CATEG_IDS)),
+    conCache(`consumo-living:${rango}`, avisos, () => consumoPorProducto(companyId, desde, hastaExcl, CONSUMO_LIVING_CATEG_IDS)),
+    conCache(`prod-hist:${rango}`, avisos, () => produccionHistorica(companyId, desde, hastaExcl)),
+    conCache(`ventas-rev:${rango}`, avisos, () => ventasReventaPorMes(companyId, desde, hastaExcl)),
     leerEquivalencias().catch(() => ({ disponible: false, mapa: new Map<string, number>() })),
   ]);
+  // Escenario: el plan editado a mano reemplaza al de Odoo mes a mes (lo que no viene, queda como en Odoo).
+  const planBase: PlanMes[] = editado
+    ? planOdoo.map((m, i) => {
+        const pc = editado.produccionColchones[i] ?? m.produccionColchones;
+        const ps = editado.produccionSillones[i] ?? m.produccionSillones;
+        const vc = editado.ventasColchones[i] ?? m.ventasColchones;
+        return { ...m, produccionColchones: pc, produccionSillones: ps, ventasColchones: vc, conPlan: pc + ps > 0 };
+      })
+    : planOdoo;
+  if (editado) avisos.push('Escenario: estos números usan el plan de producción editado a mano en esta pantalla, no el de Equipo de gestión en Odoo.');
   const sinPlan = planBase.filter((p) => !p.conPlan).map((p) => p.etiqueta);
   if (sinPlan.length) avisos.push(`Sin plan cargado en Odoo para: ${sinPlan.join(', ')}. Esos meses no suman consumo.`);
   // Mes 14 (ene del año siguiente): repite el último, como la planilla.
@@ -251,7 +279,8 @@ async function calcular(): Promise<PlanComprasMp> {
   }
 
   const ids = base.insumos.map((i) => i.productId);
-  const [ocs, reglas, plazos, ocLineas] = await Promise.all([ocsPendientes(ids), leerReglasOdoo(ids).catch((e) => { avisos.push(`No se pudieron leer las reglas de reabastecimiento de Odoo: ${e instanceof Error ? e.message : e}`); return new Map(); }), plazosReales(hoy, avisos), getOcPendientes(undefined, 'todo').catch((e) => { avisos.push(`No se pudo leer el detalle de las OC (plazos de pago): ${e instanceof Error ? e.message : e}`); return []; })]);
+  const idsClave = `${ids.length}:${ids.reduce((x, y) => (x * 31 + y) % 1_000_000_007, 7)}`;
+  const [ocs, reglas, plazos, ocLineas] = await Promise.all([conCache(`ocs:${idsClave}`, avisos, () => ocsPendientes(ids)), leerReglasOdoo(ids).catch((e) => { avisos.push(`No se pudieron leer las reglas de reabastecimiento de Odoo: ${e instanceof Error ? e.message : e}`); return new Map(); }), conCache(`plazos:${hoy}`, avisos, (av) => plazosReales(hoy, av)), getOcPendientes(undefined, 'todo').catch((e) => { avisos.push(`No se pudo leer el detalle de las OC (plazos de pago): ${e instanceof Error ? e.message : e}`); return []; })]);
 
   // Pago de lo que ya está en camino (Datos AC, AD, AE): qué parte está pagada (anticipo), a cuántos días se paga y qué parte lleva IVA.
   const tablaProv = new Map(POL.proveedores.map((p) => [p.n.trim(), p]));
@@ -533,6 +562,8 @@ async function calcular(): Promise<PlanComprasMp> {
   };
 }
 
-export async function getPlanComprasMp(): Promise<PlanComprasMp> {
-  return withTtlCache(CACHE_PREFIX_PLAN_COMPRAS, CACHE_TTL_MS, calcular);
+export async function getPlanComprasMp(editado?: PlanEditado): Promise<PlanComprasMp> {
+  if (!editado) return withTtlCache(CACHE_PREFIX_PLAN_COMPRAS, CACHE_TTL_MS, () => calcular());
+  // Escenario: no se guarda el resultado (cada edición es distinta); las lecturas de Odoo sí salen de la caché.
+  return calcular(editado);
 }

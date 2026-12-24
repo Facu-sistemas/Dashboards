@@ -1,0 +1,360 @@
+import { useEffect, useMemo, useState } from 'react';
+import QueryProvider from '@/components/QueryProvider';
+import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import LastUpdated from '@/components/shared/LastUpdated';
+import Tip from '@/components/shared/Tip';
+import { descargarCsv } from '@/components/finanzas-test/ui';
+import type { FilaInsumo, PlanComprasMp, PlanMes } from '@/lib/plan-compras-mp-tipos';
+import { COLOR_ESTADO, Th } from './PlanComprasMpApp';
+import { ConFuente } from './PlanComprasPolitica';
+
+// Presupuesto de compras: la hoja ABC de la planilla Presupuesto_MP_Compras, dinámica. Una fila por insumo con su identificación,
+// la política y una serie mensual a elección (OC a emitir, compra, consumo, stock, pago), con filtros por clase, categoría y origen.
+// Abajo, el plan de producción del horizonte, editable: al cambiarlo se recalcula todo como escenario (no se guarda en Odoo).
+
+const N = (x: number) => Math.round(x).toLocaleString('es-AR');
+const D = (x: number) => (Math.abs(x) >= 100 ? N(x) : (Math.round(x * 100) / 100).toLocaleString('es-AR'));
+const M = (x: number) => (x / 1e6).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const SELECT = 'w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200';
+const unidadCorta = (u: string) => (u === 'Unidades' ? 'u' : u === 'Unidad de Mil' ? 'mil u' : u === 'Par' ? 'pares' : u);
+const sum = <T,>(xs: T[], fn: (x: T) => number) => xs.reduce((a, x) => a + fn(x), 0);
+
+type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'consumoU' | 'stockCierreU' | 'pagoP' | 'respaldoU';
+const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
+  { v: 'ocEmitirU', label: 'OC a emitir (u)', pesos: false, tip: 'Cantidad a pedir en cada mes: la compra corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el mes en curso.' },
+  { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × costo vigente de Odoo (sin IVA ni arancel).' },
+  { v: 'compraU', label: 'Compra al llegar (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para no bajar de la seguridad: consumo hasta la próxima revisión + seguridad − lo que hay, redondeado al múltiplo y al mínimo por compra.' },
+  { v: 'compraP', label: 'Compra al llegar ($)', pesos: true, tip: 'Compra al llegar × costo vigente de Odoo (sin IVA).' },
+  { v: 'consumoU', label: 'Consumo proyectado (u)', pesos: false, tip: 'Coeficiente del insumo × driver del mes (producción de colchones, sillones, ventas de colchones, etc. según el plan de abajo). El mes en curso cuenta solo lo que falta.' },
+  { v: 'stockCierreU', label: 'Stock al cierre (u)', pesos: false, tip: 'Stock de hoy + OC en camino + compras − consumo, al cierre de cada mes.' },
+  { v: 'pagoP', label: 'Pago ($)', pesos: true, tip: 'Cuándo sale la plata: anticipo al emitir (ej. 30 % China) y el resto a los días de la condición desde la llegada; compras en «+» con 21 % de IVA. Incluye las OC en camino.' },
+  { v: 'respaldoU', label: 'De eso, por respaldo (u)', pesos: false, tip: 'Parte de la compra que se cubre con el respaldo local o de Brasil, porque lo de China todavía no llega a tiempo.' },
+];
+
+const TIP = {
+  respaldo: 'Respaldo: proveedor alternativo (local) para los insumos de China con respaldo, mientras la compra de China no puede llegar.',
+  plazoPago: 'Plazo de pago promedio (días) según el proveedor y la condición de pago de la hoja Proveedores.',
+  costo: 'Costo vigente del producto en Odoo (o el costo fijado en la política). Sin IVA.',
+  lead: 'Lead time: días desde que se emite la OC hasta que llega. Sale de la política por abastecimiento o de una excepción del insumo.',
+  seg: 'Seguridad: semanas de consumo que se quieren tener siempre en stock, según la clase y el abastecimiento.',
+  ppSem: 'Punto de pedido en semanas = lead time (sem) + seguridad (sem).',
+  mult: 'Múltiplo de compra: se compra de a esta cantidad (ej. pallets, rollos). De la planilla, de Odoo o de una excepción.',
+  min: 'Mínimo por compra del proveedor.',
+  pctResp: '% por respaldo = compra por respaldo ÷ compra total del horizonte.',
+  ppU: 'Punto de pedido (u) = consumo del lead time + seguridad. Cuando la posición (stock + OC en camino) lo toca, se emite la OC.',
+  stockU: 'Cantidad disponible hoy en Odoo.',
+  stockP: 'Stock hoy × costo.',
+  estado: 'Estado del stock de hoy contra la política (seguridad, punto de pedido y máximo).',
+  clase: 'Clase ABC: insumos ordenados por consumo valorizado del horizonte. A = el primer 80 %, B = hasta el 95 %, C = el resto.',
+};
+
+const CLAVE_LOCAL = 'presupuesto-compras-plan-editado';
+type FilaPlan = 'produccionColchones' | 'produccionSillones' | 'ventasColchones';
+const FILAS_PLAN: [FilaPlan, string][] = [
+  ['produccionColchones', 'Producción de colchones (u)'],
+  ['produccionSillones', 'Producción de sillones equivalentes (u)'],
+  ['ventasColchones', 'Ventas de colchones (u)'],
+];
+type PlanEdit = Record<FilaPlan, (number | null)[]>;
+
+function serieDe(f: FilaInsumo, s: Serie, nm: number): number[] {
+  const p = (v: number[]) => v.slice(0, nm).map((x) => x * f.costo);
+  switch (s) {
+    case 'ocEmitirU': return f.ocEmitir.slice(0, nm);
+    case 'ocEmitirP': return p(f.ocEmitir);
+    case 'compraU': return f.compra.slice(0, nm);
+    case 'compraP': return p(f.compra);
+    case 'consumoU': return f.consumo.slice(0, nm);
+    case 'stockCierreU': return f.stockCierre.slice(0, nm);
+    case 'pagoP': return f.pago.slice(0, nm);
+    case 'respaldoU': return f.respaldo.slice(0, nm);
+  }
+}
+
+const respaldoDe = (f: FilaInsumo) => (/respaldo/i.test(f.abastecimiento) ? 'Local' : '');
+const pctRespaldo = (f: FilaInsumo, nm: number) => {
+  const c = sum(f.compra.slice(0, nm), (x) => x);
+  return c > 0 ? sum(f.respaldo.slice(0, nm), (x) => x) / c : 0;
+};
+const ORDEN_CLASE: Record<string, number> = { A: 0, B: 1, C: 2, 'Sin consumo': 3 };
+
+function Contenido() {
+  const q = useApiQuery<PlanComprasMp>(['plan-compras-mp'], '/api/plan-compras-mp');
+  const [categoria, setCategoria] = useState('');
+  const [clase, setClase] = useState('');
+  const [origen, setOrigen] = useState('');
+  const [tipo, setTipo] = useState('todo');
+  const [buscar, setBuscar] = useState('');
+  const [serie, setSerie] = useState<Serie>('ocEmitirU');
+  const [soloConValor, setSoloConValor] = useState(false);
+  const [limite, setLimite] = useState(200);
+  const [edit, setEdit] = useState<PlanEdit | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try { return JSON.parse(window.localStorage.getItem(CLAVE_LOCAL) ?? 'null') as PlanEdit | null; } catch { return null; }
+  });
+  const [escenario, setEscenario] = useState<PlanComprasMp | null>(null);
+  const [recalculando, setRecalculando] = useState(false);
+  const [errorEsc, setErrorEsc] = useState('');
+
+  const base = q.data;
+  const data = escenario ?? base;
+  const meses: PlanMes[] = data?.meses ?? [];
+  const nm = meses.length;
+  const planOdoo = base?.meses ?? [];
+
+  useEffect(() => {
+    if (edit) window.localStorage.setItem(CLAVE_LOCAL, JSON.stringify(edit));
+    else window.localStorage.removeItem(CLAVE_LOCAL);
+  }, [edit]);
+
+  const valorPlan = (k: FilaPlan, i: number) => edit?.[k]?.[i] ?? planOdoo[i]?.[k] ?? 0;
+  const hayEdicion = !!edit && FILAS_PLAN.some(([k]) => (edit[k] ?? []).some((v, i) => v != null && v !== planOdoo[i]?.[k]));
+
+  const recalcular = async (e: PlanEdit | null) => {
+    setErrorEsc('');
+    if (!e) { setEscenario(null); return; }
+    setRecalculando(true);
+    try {
+      const plan = Object.fromEntries(FILAS_PLAN.map(([k]) => [k, planOdoo.map((m, i) => e[k]?.[i] ?? m[k])]));
+      const r = await fetch('/api/plan-compras-mp', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ plan }) });
+      const j = (await r.json()) as { ok: boolean; data?: PlanComprasMp; error?: string };
+      if (!r.ok || !j.ok || !j.data) throw new Error(j.error ?? 'No se pudo recalcular');
+      setEscenario(j.data);
+    } catch (err) {
+      setErrorEsc(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRecalculando(false);
+    }
+  };
+
+  // Si quedó un plan editado de otra visita, recalcular el escenario apenas llega el plan de Odoo.
+  useEffect(() => {
+    if (base && edit && !escenario && !recalculando) void recalcular(edit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+
+  const categorias = useMemo(() => [...new Set((data?.filas ?? []).filter((f) => tipo === 'todo' || f.tipo === tipo).map((f) => f.categoria))].sort((a, b) => a.localeCompare(b, 'es')), [data, tipo]);
+  const filas = useMemo(() => {
+    const t = buscar.trim().toLowerCase();
+    return (data?.filas ?? [])
+      .filter((f) => (tipo === 'todo' || f.tipo === tipo) && (!categoria || f.categoria === categoria) && (!clase || f.clase === clase) && (!origen || f.origen === origen) && (!t || f.nombre.toLowerCase().includes(t) || f.proveedor.toLowerCase().includes(t)))
+      .filter((f) => !soloConValor || serieDe(f, serie, nm).some((x) => Math.abs(x) > 0.004))
+      .sort((a, b) => a.categoria.localeCompare(b.categoria, 'es') || (ORDEN_CLASE[a.clase] ?? 9) - (ORDEN_CLASE[b.clase] ?? 9) || b.consumoHorizontePesos - a.consumoHorizontePesos);
+  }, [data, tipo, categoria, clase, origen, buscar, soloConValor, serie, nm]);
+
+  if (q.isLoading && !base) return <p className="text-sm text-slate-400">Leyendo el plan y los insumos de Odoo… puede tardar un minuto la primera vez.</p>;
+  if (q.error && !base) return <p className="text-sm text-red-400">No se pudo leer: {String((q.error as Error).message)}</p>;
+  if (!data) return null;
+
+  const def = SERIES.find((s) => s.v === serie)!;
+  const fmtSerie = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? `$${N(x)}` : D(x));
+  const totalesMes = meses.map((_, i) => sum(filas, (f) => serieDe(f, serie, nm)[i] ?? 0));
+  const visibles = filas.slice(0, limite);
+
+  const exportar = () =>
+    descargarCsv(
+      `presupuesto_compras_${serie}.csv`,
+      ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Respaldo', 'Proveedor', 'Compra + / −', 'Plazo de pago (días)', 'Costo ($)', 'Lead time (días)', 'Seguridad (sem)', 'Punto de pedido (sem)', 'Múltiplo de compra (u)', 'Mínimo por compra (u)', '% por respaldo', 'Punto de pedido (u)', 'Stock hoy (u)', 'Stock hoy ($)', 'Estado del stock', ...meses.map((m) => `${def.label} ${m.etiqueta}`), 'Total'],
+      filas.map((f) => {
+        const v = serieDe(f, serie, nm);
+        return [f.nombre, f.categoria, f.clase, f.unidad, f.origen, respaldoDe(f), f.proveedor, f.compraTipo, Math.round(f.diasPago), f.costo, f.leadTimeDias, f.seguridadSemanas, Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10, f.multiplo, f.minimoCompra, Math.round(pctRespaldo(f, nm) * 1000) / 10, Math.round(f.puntoPedidoU), f.stock, Math.round(f.stockPesos), f.estado, ...v.map((x) => Math.round(x * 100) / 100), Math.round(sum(v, (x) => x) * 100) / 100];
+      }),
+    );
+
+  const cel = 'whitespace-nowrap px-2 py-1 text-right';
+  return (
+    <div className="space-y-6">
+      {escenario && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-amber/50 bg-accent-amber/10 px-3 py-2 text-sm text-slate-200">
+          <span><b>Escenario:</b> estás viendo los números con el plan de producción editado abajo, no con el de Equipo de gestión en Odoo.</span>
+          <button type="button" onClick={() => { setEdit(null); setEscenario(null); }} className="ml-auto rounded border border-slate-600 px-3 py-1 text-xs hover:bg-slate-800">Volver al plan de Odoo</button>
+        </div>
+      )}
+
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <select className={SELECT} value={tipo} onChange={(e) => { setTipo(e.target.value); setCategoria(''); }}>
+          <option value="todo">Materia prima + reventa</option>
+          <option value="Materia Prima">Solo materia prima</option>
+          <option value="Reventa">Solo reventa</option>
+        </select>
+        <select className={SELECT} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+          <option value="">Todas las categorías</option>
+          {categorias.map((c) => <option key={c}>{c}</option>)}
+        </select>
+        <select className={SELECT} value={clase} onChange={(e) => setClase(e.target.value)}>
+          <option value="">Toda clase</option>
+          {['A', 'B', 'C', 'Sin consumo'].map((c) => <option key={c}>{c}</option>)}
+        </select>
+        <select className={SELECT} value={origen} onChange={(e) => setOrigen(e.target.value)}>
+          <option value="">Todo origen</option>
+          {['Local', 'Brasil', 'China'].map((c) => <option key={c}>{c}</option>)}
+        </select>
+        <Tip text={def.tip} className="block">
+          <select className={`${SELECT} border-accent-amber/60`} value={serie} onChange={(e) => setSerie(e.target.value as Serie)}>
+            {SERIES.map((s) => <option key={s.v} value={s.v}>Ver por mes: {s.label}</option>)}
+          </select>
+        </Tip>
+        <input className={SELECT} placeholder="Buscar insumo o proveedor…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={soloConValor} onChange={(e) => setSoloConValor(e.target.checked)} />Solo insumos con «{def.label}» en algún mes</label>
+        <button type="button" onClick={exportar} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Descargar (CSV)</button>
+        <span>{N(filas.length)} insumos</span>
+        <span className="ml-auto"><LastUpdated dataUpdatedAt={q.dataUpdatedAt} /></span>
+      </div>
+
+      <div className="max-h-[75vh] overflow-auto rounded-lg border border-slate-800">
+        <table className="w-full text-xs">
+          <thead className="sticky top-0 z-20 bg-slate-950">
+            <tr className="border-b border-slate-800 bg-slate-900 text-[11px] uppercase tracking-wide text-slate-500">
+              <th colSpan={8} className="sticky left-0 z-30 bg-slate-900 px-2 py-1 text-left">Identificación</th>
+              <th colSpan={12} className="px-2 py-1 text-left">Política y stock</th>
+              <th colSpan={nm + 1} className="bg-accent-amber/10 px-2 py-1 text-left text-slate-300">{def.label} por mes</th>
+            </tr>
+            <tr className="border-b border-slate-800 bg-slate-900">
+              <Th className="sticky left-0 z-30 min-w-56 bg-slate-900 text-left">Insumo</Th>
+              <Th className="text-left">Categoría</Th>
+              <Th tip={TIP.clase}>Clase</Th>
+              <Th className="text-left">Unidad</Th>
+              <Th className="text-left">Origen</Th>
+              <Th tip={TIP.respaldo} className="text-left">Respaldo</Th>
+              <Th className="text-left">Proveedor</Th>
+              <Th tip="+ = compra con factura A (IVA); − = sin IVA; Importación = China/Brasil.">Compra</Th>
+              <Th tip={TIP.plazoPago} className="text-right">Plazo pago (d)</Th>
+              <Th tip={TIP.costo} className="text-right">Costo</Th>
+              <Th tip={TIP.lead} className="text-right">Lead (d)</Th>
+              <Th tip={TIP.seg} className="text-right">Seg. (sem)</Th>
+              <Th tip={TIP.ppSem} className="text-right">P. pedido (sem)</Th>
+              <Th tip={TIP.mult} className="text-right">Múltiplo</Th>
+              <Th tip={TIP.min} className="text-right">Mín. compra</Th>
+              <Th tip={TIP.pctResp} className="text-right">% respaldo</Th>
+              <Th tip={TIP.ppU} className="text-right">P. pedido (u)</Th>
+              <Th tip={TIP.stockU} className="text-right">Stock (u)</Th>
+              <Th tip={TIP.stockP} className="text-right">Stock ($)</Th>
+              <Th tip={TIP.estado} className="text-left">Estado</Th>
+              {meses.map((m, i) => <Th key={m.mes} tip={i === 0 ? `${def.tip} ${m.etiqueta} es el mes en curso.` : def.tip} className="bg-accent-amber/5 text-right">{m.etiqueta}</Th>)}
+              <Th className="bg-accent-amber/5 text-right">Total</Th>
+            </tr>
+            <tr className="border-b border-slate-700 bg-slate-900/80 font-medium text-slate-100">
+              <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filas.length)})</td>
+              <td colSpan={17} />
+              <td className={cel}>${M(sum(filas, (f) => f.stockPesos))}M</td>
+              <td />
+              {totalesMes.map((x, i) => <td key={i} className={cel}>{def.pesos ? `$${M(x)}M` : <span className="text-slate-500" title="Suma de unidades distintas: solo de referencia">{D(x)}</span>}</td>)}
+              <td className={cel}>{def.pesos ? `$${M(sum(totalesMes, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesMes, (x) => x))}</span>}</td>
+            </tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {visibles.map((f) => {
+              const v = serieDe(f, serie, nm);
+              return (
+                <tr key={f.productId} className="border-b border-slate-800/60 hover:bg-slate-800/30">
+                  <td className="sticky left-0 z-10 max-w-72 truncate bg-slate-950 px-2 py-1 text-slate-200" title={f.nombre}>{f.nombre}</td>
+                  <td className="whitespace-nowrap px-2 py-1 text-slate-400">{f.categoria}</td>
+                  <td className="px-2 py-1 text-center"><ConFuente f={f.fuentes.clase}>{f.clase === 'Sin consumo' ? '—' : f.clase}</ConFuente></td>
+                  <td className="whitespace-nowrap px-2 py-1 text-slate-400">{unidadCorta(f.unidad)}</td>
+                  <td className="px-2 py-1 text-slate-400">{f.origen}</td>
+                  <td className="px-2 py-1 text-slate-400">{respaldoDe(f) || '—'}</td>
+                  <td className="max-w-48 truncate px-2 py-1 text-slate-400" title={f.proveedor}>{f.proveedor || '—'}</td>
+                  <td className="px-2 py-1 text-center text-slate-400">{f.compraTipo === 'Importación' ? 'Imp.' : f.compraTipo}</td>
+                  <td className={cel}>{f.diasPago > 0 ? N(f.diasPago) : '—'}</td>
+                  <td className={cel}>${N(f.costo)}</td>
+                  <td className={cel}><ConFuente f={f.fuentes.leadTime}>{N(f.leadTimeDias)}</ConFuente></td>
+                  <td className={cel}><ConFuente f={f.fuentes.seguridad}>{D(f.seguridadSemanas)}</ConFuente></td>
+                  <td className={cel}>{D(Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10)}</td>
+                  <td className={cel}><ConFuente f={f.fuentes.multiplo}>{f.multiplo > 0 ? D(f.multiplo) : '—'}</ConFuente></td>
+                  <td className={cel}><ConFuente f={f.fuentes.minimoCompra}>{f.minimoCompra > 0 ? D(f.minimoCompra) : '—'}</ConFuente></td>
+                  <td className={cel}>{pctRespaldo(f, nm) > 0 ? `${Math.round(pctRespaldo(f, nm) * 100)}%` : '—'}</td>
+                  <td className={cel}>{f.puntoPedidoU > 0 ? D(f.puntoPedidoU) : '—'}</td>
+                  <td className={`${cel} ${f.stock < 0 ? 'text-accent-rose' : ''}`}>{D(f.stock)}</td>
+                  <td className={cel}>{f.stockPesos !== 0 ? `$${N(f.stockPesos)}` : '—'}</td>
+                  <td className="whitespace-nowrap px-2 py-1 text-slate-300"><span className={`mr-1.5 inline-block h-2 w-2 rounded-sm ${COLOR_ESTADO[f.estado]}`} />{f.estado}</td>
+                  {v.map((x, i) => <td key={i} className={`${cel} bg-accent-amber/5 ${Math.abs(x) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtSerie(x)}</td>)}
+                  <td className={`${cel} bg-accent-amber/5 font-medium text-slate-100`}>{fmtSerie(sum(v, (x) => x))}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {filas.length > limite && (
+        <button type="button" onClick={() => setLimite((l) => l + 300)} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Mostrar más ({N(filas.length - limite)} restantes)</button>
+      )}
+
+      <details className="group rounded-lg border border-slate-800" open={hayEdicion || undefined}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-slate-200">
+          <span className="text-slate-500 transition-transform group-open:rotate-90">▸</span>
+          <Tip text="Plan consensuado de producción y ventas de la hoja del año de Equipo de gestión en Odoo, en unidades por mes completo. Podés cambiar cualquier número para ver un escenario: se recalcula toda la tabla de arriba. No se guarda en Odoo; queda guardado solo en este navegador." className="cursor-help border-b border-dotted border-slate-600">1. Plan de producción (unidades por mes completo)</Tip>
+          <span className="text-xs font-normal text-slate-500">editable: cambiá un número y recalculá para ver el escenario</span>
+        </summary>
+        <div className="space-y-3 border-t border-slate-800 p-3">
+          <div className="overflow-x-auto rounded-lg border border-slate-800">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 bg-slate-900/60">
+                  <Th className="text-left">Concepto</Th>
+                  {planOdoo.map((m) => <Th key={m.mes} className="text-right">{m.etiqueta}</Th>)}
+                  <Th className="text-right">Total</Th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {FILAS_PLAN.map(([k, label]) => (
+                  <tr key={k} className="border-b border-slate-800/60">
+                    <td className="whitespace-nowrap px-2 py-1.5 text-slate-300">{label}</td>
+                    {planOdoo.map((m, i) => {
+                      const v = edit?.[k]?.[i];
+                      const cambiado = v != null && v !== m[k];
+                      return (
+                        <td key={m.mes} className="px-1 py-1">
+                          <Tip text={`En Odoo: ${N(m[k])}${cambiado ? ` · editado: ${N(v)}` : ''}`} className="block">
+                            <input
+                              type="number"
+                              min={0}
+                              inputMode="numeric"
+                              value={valorPlan(k, i)}
+                              onChange={(e) => {
+                                const n = e.target.value === '' ? null : Math.max(0, Number(e.target.value));
+                                setEdit((prev) => {
+                                  const nuevo: PlanEdit = prev ? { ...prev } : { produccionColchones: [], produccionSillones: [], ventasColchones: [] };
+                                  const fila = [...(nuevo[k] ?? [])];
+                                  fila[i] = n;
+                                  nuevo[k] = fila;
+                                  return nuevo;
+                                });
+                              }}
+                              className={`w-20 rounded border bg-slate-900 px-1.5 py-1 text-right text-xs ${cambiado ? 'border-accent-amber text-accent-amber' : 'border-slate-700 text-slate-200'}`}
+                            />
+                          </Tip>
+                        </td>
+                      );
+                    })}
+                    <td className="px-2 py-1.5 text-right font-medium text-slate-100">{N(planOdoo.reduce((a, _, i) => a + valorPlan(k, i), 0))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={!hayEdicion || recalculando} onClick={() => void recalcular(edit)} className="rounded border border-accent-amber/70 px-3 py-1.5 text-xs text-slate-100 hover:bg-slate-800 disabled:opacity-50">
+              {recalculando ? 'Recalculando…' : 'Recalcular con este plan'}
+            </button>
+            <button type="button" disabled={!edit} onClick={() => { setEdit(null); setEscenario(null); }} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">Volver al plan de Odoo</button>
+            {errorEsc && <span className="text-xs text-accent-rose">{errorEsc}</span>}
+            <span className="text-xs text-slate-500">{planOdoo[0]?.etiqueta} es el mes en curso: el cálculo toma solo la parte que falta del mes. Los parámetros de pocket, EPS y % de sommier están en la política del Plan de ventas y compras MP.</span>
+          </div>
+        </div>
+      </details>
+      {(data.avisos ?? []).length > 0 && (
+        <ul className="space-y-1 text-xs text-slate-500">{data.avisos.map((a, i) => <li key={i}>• {a}</li>)}</ul>
+      )}
+    </div>
+  );
+}
+
+export default function PresupuestoComprasApp() {
+  return (
+    <QueryProvider>
+      <Contenido />
+    </QueryProvider>
+  );
+}

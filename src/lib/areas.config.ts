@@ -94,6 +94,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'compras-urgentes', name: 'Compras urgentes' },
       { slug: 'rotacion-gasto', name: 'Descargas' },
       { slug: 'plan-compras-mp', name: 'Plan de ventas y compras MP' },
+      { slug: 'presupuesto-compras', name: 'Presupuesto de compras' },
       { slug: 'reabastecimiento-odoo', name: 'Mín/máx a Odoo', acceso: 'editor-plan-compras' },
     ],
   },

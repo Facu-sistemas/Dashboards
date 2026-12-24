@@ -14,7 +14,7 @@ const N = (x: number) => Math.round(x).toLocaleString('es-AR');
 const D = (x: number) => (Math.abs(x) >= 100 ? N(x) : (Math.round(x * 100) / 100).toLocaleString('es-AR'));
 const sum = <T,>(a: T[], f: (r: T) => number) => a.reduce((s, r) => s + (f(r) || 0), 0);
 
-const COLOR_ESTADO: Record<Estado, string> = {
+export const COLOR_ESTADO: Record<Estado, string> = {
   'Bajo seguridad · hay que pedir': 'bg-red-500',
   'Bajo seguridad · cubierto con OC': 'bg-orange-400',
   'Bajo punto de pedido': 'bg-amber-400',
@@ -73,7 +73,7 @@ const TIP = {
   tipo: 'Compras «+» (con IVA, OC en Frontera Living), «−» (OC sin IVA, que se facturan en la compañía Presupuesto) e Importación (China y Brasil). Sale de la hoja Proveedores de la planilla; el proveedor es el primero de Odoo.',
 };
 
-function Th({ tip, children, className = '' }: { tip?: string; children: React.ReactNode; className?: string }) {
+export function Th({ tip, children, className = '' }: { tip?: string; children: React.ReactNode; className?: string }) {
   return (
     <th className={`whitespace-nowrap px-2 py-2 text-xs font-medium text-slate-400 ${className}`}>
       {tip ? <Tip text={tip} className="cursor-help border-b border-dotted border-slate-600">{children}</Tip> : children}
