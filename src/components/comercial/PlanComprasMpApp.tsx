@@ -207,6 +207,19 @@ function Contenido() {
       ['Producto', 'Ubicación', 'Cantidad mínima', 'Cantidad máxima', 'Exportar', 'Clase', 'Estado del stock', 'Proveedor'],
       filas.map((f) => [f.nombre, 'WH/Existencias', Math.round(f.minimo * 100) / 100, Math.round(f.maximo * 100) / 100, ['Bajo', 'En rango', 'Exceso'].some((p) => f.estado.startsWith(p)) ? 'Sí' : 'No', f.clase, f.estado, f.proveedor]),
     );
+  const exportarPdfCompras = async () => {
+    const { generarPdfComprasProyectadas, nombreArchivoComprasProyectadas } = await import('./plan-compras-mp-pdf');
+    const filtros = [
+      tipo === 'todo' ? 'materia prima + reventa' : tipo === 'Materia Prima' ? 'solo materia prima' : 'solo reventa',
+      categoria && `categoría ${categoria}`,
+      clase && `clase ${clase}`,
+      origen && `origen ${origen}`,
+      compraTipo && `compra ${compraTipo}`,
+      estado && `estado ${estado}`,
+      buscar.trim() && `búsqueda «${buscar.trim()}»`,
+    ].filter(Boolean).join(' · ');
+    generarPdfComprasProyectadas(meses, filas, filtros).save(nombreArchivoComprasProyectadas());
+  };
   const exportarPresupuesto = () =>
     descargarCsv(
       'plan_compras_mp_presupuesto.csv',
@@ -249,6 +262,9 @@ function Contenido() {
         <input className={`${SELECT} w-full`} placeholder="Buscar insumo…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <Tip text="PDF para Finanzas: por cada mes, qué OC hay que emitir (insumo, proveedor, cantidad y $ estimado a costo vigente), más un resumen mes a mes con OC a emitir, compra al llegar y pago. Usa los filtros de arriba.">
+          <button type="button" onClick={exportarPdfCompras} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Compras proyectadas (PDF)</button>
+        </Tip>
         <button type="button" onClick={exportarPresupuesto} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Descargar presupuesto (CSV)</button>
         <button type="button" onClick={exportarMinMax} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Descargar mín/máx para Odoo (CSV)</button>
         <button type="button" onClick={forzar} disabled={forzando} title="Las lecturas de Odoo se guardan unos minutos. Este botón las descarta y vuelve a leer." className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">
