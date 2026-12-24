@@ -3,7 +3,7 @@
  * Física total 2.000 colchones = cupo Kanban 1.800 + reserva No Kanban / exclusivos 200.
  * La reserva NO se usa como stock objetivo adicional. Nada se escala: si la suma de máximos no entra
  * en el cupo, se muestra la brecha y qué productos ocupan más lugar (sin esconderla con un factor uniforme).
- * Las bases se validan aparte (no comparten plazas).
+ * Las bases cuentan dentro de las 1.800 plazas Kanban (spec Martín 24/12): no se validan aparte.
  */
 export const CAPACIDAD_FISICA = 2000;
 export const RESERVA_NO_KANBAN = 200;

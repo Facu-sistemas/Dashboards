@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import KanbanCoberturaSection from '@/components/logistica/KanbanCoberturaSection';
+import KanbanPropuestaSection from '@/components/logistica/KanbanPropuestaSection';
+import type { PropuestaKanbanData } from '@/lib/odoo/logistica-kanban-propuesta';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -140,6 +142,7 @@ function Inner() {
   const t = useChartTheme();
   const q = useApiQuery<KanbanData>(['logistica-kanban'], '/api/logistica-kanban');
   const [corte, setCorte] = useState('');
+  const prop = useApiQuery<PropuestaKanbanData>(['logistica-kanban-propuesta'], '/api/logistica-kanban-propuesta');
   const [sel, setSel] = useState<string[]>([]); // vacío = todos los colores
   const d = q.data;
 
@@ -286,11 +289,11 @@ function Inner() {
               Barra = stock a mano + OP factible (con fecha dentro del horizonte de reposición) − pendiente de entrega. Línea punteada = nivel máximo propuesto. Pasá el mouse por una barra
               para ver de dónde sale cada número.
             </p>
-            <div style={{ height: alt + 140 }}>
+            <div style={{ height: alt + 180 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={productos} margin={{ top: 24, right: 16, left: 0, bottom: 8 }}>
                   <CartesianGrid stroke={t.grid} vertical={false} />
-                  <XAxis dataKey="nombre" interval={0} angle={-45} textAnchor="end" height={150} tick={{ fill: t.axisSecondary, fontSize: 10 }} tickFormatter={(v: string) => (v.length > 26 ? `${v.slice(0, 25)}…` : v)} />
+                  <XAxis dataKey="nombre" interval={0} angle={-45} textAnchor="end" height={190} tick={{ fill: t.axisSecondary, fontSize: 10 }} />
                   <YAxis tick={{ fill: t.axisSecondary, fontSize: 11 }} label={{ value: 'Pronóstico real', angle: -90, position: 'insideLeft', fill: t.axisSecondary, fontSize: 11 }} />
                   <ReferenceLine y={0} stroke={t.axis} />
                   <Tooltip
@@ -409,6 +412,8 @@ function Inner() {
             </div>
           </section>
 
+          <KanbanPropuestaSection d={prop.data} cargando={prop.isLoading} error={prop.isError ? (prop.error as Error).message : null} />
+
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200">Detalle por producto</h3>
             <p className="mb-3 text-xs text-slate-500">Los números que están detrás de cada barra. Los niveles son PROPUESTOS (percentil 95 de la demanda pedida, L supuesto) y esperan la aprobación de Planificación; no se escalan por capacidad.</p>
@@ -431,6 +436,7 @@ function Inner() {
                     <th className={thR} title="Propuesto: percentil 95 de la demanda acumulada en ventanas de L días de los últimos 90 (incluye días sin pedidos).">P. de pedido</th>
                     <th className={thR} title="Propuesto: el mayor entre el punto de pedido y el percentil 95 de la demanda acumulada en ventanas de L + 1 días.">Máximo</th>
                     <th className={th}>Estado</th>
+                    <th className={thR} title="Cantidad para llevar la posición al máximo propuesto, solo en rojo o amarillo. Es una sugerencia, no una orden. En sin nivel y en exclusivos de cliente no se sugiere fabricar (se explica en el hover).">Sugerido a fabricar</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -455,6 +461,9 @@ function Inner() {
                       <td className={`${td} whitespace-nowrap`} title={TEXTO_ESTADO[p.estado]}>
                         <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: COLOR_ESTADO[p.estado] }} />
                         {p.estado}
+                      </td>
+                      <td className={`${tdR} font-semibold`} title={prop.data?.sugeridos[p.id]?.restriccion ?? undefined}>
+                        {prop.data?.sugeridos[p.id] ? (prop.data.sugeridos[p.id]!.cantidad > 0 ? n0.format(prop.data.sugeridos[p.id]!.cantidad) : prop.data.sugeridos[p.id]!.restriccion ? 'Revisar' : '—') : prop.isLoading ? '…' : '—'}
                       </td>
                     </tr>
                   ))}

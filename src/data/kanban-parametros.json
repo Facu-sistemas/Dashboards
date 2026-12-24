@@ -4,7 +4,14 @@
   "percentil": 95,
   "leadDefectoDias": 3,
   "leadPorModelo": [
-    { "patron": "COMFORT", "dias": 1 },
-    { "patron": "SELECT", "dias": 2 }
-  ]
+    {
+      "patron": "COMFORT",
+      "dias": 1
+    },
+    {
+      "patron": "SELECT",
+      "dias": 2
+    }
+  ],
+  "coberturaElegibleObjetivo": 80
 }
