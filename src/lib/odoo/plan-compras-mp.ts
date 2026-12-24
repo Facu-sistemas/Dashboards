@@ -398,7 +398,9 @@ async function calcular(): Promise<PlanComprasMp> {
     if (e.stock > 0 && e.costo > 0) {
       if (estado.startsWith('Sin consumo')) sobraPesos = stockPesos;
       else if ((estado.startsWith('Bajo') || estado === 'En rango' || estado === 'Exceso') && consumo3m <= 0) sobraPesos = stockPesos;
-      else if (estado === 'Exceso') sobraPesos = Math.min(e.stock, e.stock + ocTotal - s.stockMaximoU) * e.costo;
+      // Solo el stock físico que ya pasa el máximo. Lo que sobra por OC en camino todavía no está en el depósito: no es capital inmovilizado
+      // (el insumo igual queda en «Exceso» por posición, para que se vea que se pidió de más).
+      else if (estado === 'Exceso') sobraPesos = Math.max(0, e.stock - s.stockMaximoU) * e.costo;
     }
     const consumo12Pesos = s.consumo.slice(1, 13).reduce((a, v) => a + v, 0) * e.costo;
     const exc = excDe.get(i.productId) ?? null;
