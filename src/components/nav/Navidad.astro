@@ -15,9 +15,9 @@
     var saludo = document.getElementById('navidad-saludo');
     var btn = document.getElementById('navidad-toggle');
     if (!luces || !canvas || !btn) return;
-    // Fuera del 24-25/12/2026 la capa no existe: se saca el markup y no corre nada.
+    // Fuera del 24-28/12/2026 la capa no existe: se saca el markup y no corre nada.
     var hoy = new Date();
-    if (hoy.getFullYear() !== 2026 || hoy.getMonth() !== 11 || hoy.getDate() < 24 || hoy.getDate() > 25) {
+    if (hoy.getFullYear() !== 2026 || hoy.getMonth() !== 11 || hoy.getDate() < 24 || hoy.getDate() > 28) {
       [luces, canvas, saludo, btn].forEach(function (el) { if (el) el.remove(); });
       return;
     }

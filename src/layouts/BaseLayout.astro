@@ -63,10 +63,10 @@ const manifest = ruta.startsWith('/fichaje')
     <link rel="preload" href={manropeLatin} as="font" type="font/woff2" crossorigin />
     <title>{title}</title>
     <script is:inline>
-      // Clima navideño: solo el 24 y 25/12/2026 (desde el 26 se apaga solo). Se puede apagar con el botón 🎄.
+      // Clima navideño: solo el 24 al 28/12/2026 (desde el 29 se apaga solo; igual se desactiva a mano antes). Se puede apagar con el botón 🎄.
       (function () {
         var d = new Date();
-        if (d.getFullYear() !== 2026 || d.getMonth() !== 11 || d.getDate() < 24 || d.getDate() > 25) return;
+        if (d.getFullYear() !== 2026 || d.getMonth() !== 11 || d.getDate() < 24 || d.getDate() > 28) return;
         try { if (localStorage.getItem('navidad') === 'off') return; } catch (e) {}
         document.documentElement.setAttribute('data-navidad', '');
       })();
