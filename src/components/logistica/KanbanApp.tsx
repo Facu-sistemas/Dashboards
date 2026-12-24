@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Bar, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import KanbanCoberturaSection from '@/components/logistica/KanbanCoberturaSection';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -87,8 +88,7 @@ function TablaOps({ titulo, hint, ops, vacio }: { titulo: string; hint: string; 
   );
 }
 
-function StockFisicoKanban() {
-  const [corte, setCorte] = useState('');
+function StockFisicoKanban({ corte, setCorte }: { corte: string; setCorte: (v: string) => void }) {
   const url = `/api/logistica-composicion-stock${corte ? `?corte=${corte}` : ''}`;
   const q = useApiQuery<{ corte: string; productos: ProductoStockFisico[] }>(['logistica-composicion-stock', corte || 'hoy'], url);
   const r = useMemo(() => (q.data ? participacionKanban(q.data.productos) : null), [q.data]);
@@ -126,7 +126,7 @@ function StockFisicoKanban() {
             <Kpi label="Objetivo" valor={`≥ ${OBJETIVO_PARTICIPACION_KANBAN} %`} hint="Objetivo inicial de participación física Kanban. No confundir con la cobertura elegible de demanda (~80 %)." />
           </div>
           <p className="mt-2 text-xs text-slate-500">
-            Corte {fecha} · {n0.format(r.kanban)} Kanban / {n0.format(r.total)} unidades de Colchones. Este mix es responsabilidad compartida. La cobertura de demanda a 90 días y el universo elegible todavía no están.
+            Corte {fecha} · {n0.format(r.kanban)} Kanban / {n0.format(r.total)} unidades de Colchones. Este mix es responsabilidad compartida.
           </p>
         </>
       )}
@@ -137,6 +137,7 @@ function StockFisicoKanban() {
 function Inner() {
   const t = useChartTheme();
   const q = useApiQuery<KanbanData>(['logistica-kanban'], '/api/logistica-kanban');
+  const [corte, setCorte] = useState('');
   const [sel, setSel] = useState<string[]>([]); // vacío = todos los colores
   const d = q.data;
 
@@ -159,7 +160,8 @@ function Inner() {
 
   return (
     <div className="flex flex-col gap-6">
-      <StockFisicoKanban />
+      <StockFisicoKanban corte={corte} setCorte={setCorte} />
+      <KanbanCoberturaSection corte={corte} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           className="flex flex-wrap items-center gap-2 text-sm"
