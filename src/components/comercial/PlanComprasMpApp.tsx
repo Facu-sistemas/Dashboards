@@ -115,6 +115,7 @@ function Contenido() {
   const [verCat, setVerCat] = useState<'pesos' | 'unidades' | 'ambos'>('pesos');
   const [catAbiertas, setCatAbiertas] = useState<Set<string>>(new Set());
   const [todasOc, setTodasOc] = useState(false);
+  const [buscarDetalle, setBuscarDetalle] = useState('');
   const recalcular = () => { void qc.invalidateQueries({ queryKey: ['plan-compras-mp'] }); };
 
   const forzar = async () => {
@@ -138,6 +139,11 @@ function Contenido() {
   }, [data, tipo, categoria, clase, origen, compraTipo, buscar]);
   // Los totales por estado se miran sin el filtro de estado: sirven justamente para elegirlo.
   const filas = useMemo(() => (estado ? sinEstado.filter((f) => f.estado === estado) : sinEstado), [sinEstado, estado]);
+  /** Solo para la tabla del detalle: filtra por nombre o categoría sin tocar el resto de la pantalla. */
+  const filasDetalle = useMemo(() => {
+    const t = buscarDetalle.trim().toLowerCase();
+    return t ? filas.filter((f) => f.nombre.toLowerCase().includes(t) || f.categoria.toLowerCase().includes(t)) : filas;
+  }, [filas, buscarDetalle]);
 
   if (q.isLoading && !data) return <p className="text-sm text-slate-400">Leyendo el plan y los insumos de Odoo… puede tardar un minuto la primera vez.</p>;
   if (q.error && !data) return <p className="text-sm text-red-400">No se pudo leer: {String((q.error as Error).message)}</p>;
@@ -425,9 +431,13 @@ function Contenido() {
         )}
       </section>
 
-      <section>
-        <h3 className="mb-2 text-sm font-semibold text-slate-200"><Tip text={TIP.estado} className="cursor-help border-b border-dotted border-slate-600">2. Dónde estamos respecto de la política</Tip></h3>
-        <div className="overflow-x-auto rounded-lg border border-slate-800">
+      <details className="group rounded-lg border border-slate-800">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-900/60">
+          <span className="inline-block transition-transform group-open:rotate-90">▸</span>
+          <Tip text={TIP.estado} className="cursor-help border-b border-dotted border-slate-600">2. Dónde estamos respecto de la política</Tip>
+          <span className="text-xs font-normal text-slate-500">{estado ? `filtrando el detalle por «${estado}»` : 'grupos por estado del stock; clic en uno para filtrar el detalle'}</span>
+        </summary>
+        <div className="overflow-x-auto border-t border-slate-800">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Grupo</Th><Th className="text-right">Insumos</Th><Th className="text-right">Stock ($)</Th><Th className="text-right" tip={TIP.falta}>Falta ($)</Th><Th className="text-right" tip={TIP.sobra}>Inmovilizado ($)</Th><Th className="text-left">Qué hay que hacer</Th></tr></thead>
             <tbody className="tabular-nums">
@@ -448,7 +458,7 @@ function Contenido() {
             </tbody>
           </table>
         </div>
-      </section>
+      </details>
 
       <section>
         <h3 className="mb-2 text-sm font-semibold text-slate-200">Alertas y capital inmovilizado</h3>
@@ -502,8 +512,9 @@ function Contenido() {
 
       <section>
         <div className="mb-2 flex flex-wrap items-center gap-3">
-          <h3 className="text-sm font-semibold text-slate-200">3. Detalle por insumo ({N(filas.length)}){estado ? ` · ${estado}` : ''}</h3>
+          <h3 className="text-sm font-semibold text-slate-200">3. Detalle por insumo ({N(filasDetalle.length)}){estado ? ` · ${estado}` : ''}</h3>
           {estado && <button type="button" onClick={() => setEstado('')} className="text-xs text-sky-400 hover:underline">Quitar filtro de estado</button>}
+          <input type="search" aria-label="Buscar insumo en el detalle" className={`${SELECT} w-64`} placeholder="Buscar insumo o categoría…" value={buscarDetalle} onChange={(e) => { setBuscarDetalle(e.target.value); setLimite(150); }} />
           <label className="ml-auto flex items-center gap-1.5 text-xs text-slate-400">Ver por mes:
             <select className={SELECT} value={vista} onChange={(e) => setVista(e.target.value as Vista)}>
               {VISTAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -537,7 +548,7 @@ function Contenido() {
               </tr>
             </thead>
             <tbody className="tabular-nums">
-              {filas.slice(0, limite).map((f) => {
+              {filasDetalle.slice(0, limite).map((f) => {
                 const s = serie(f);
                 const mensual = f.consumo[hoy.factor < 0.999 ? 1 : 0] ?? 0;
                 return (
@@ -601,8 +612,8 @@ function Contenido() {
             </tbody>
           </table>
         </div>
-        {filas.length > limite && (
-          <button type="button" onClick={() => setLimite((l) => l + 300)} className="mt-2 rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Mostrar más ({N(filas.length - limite)} restantes)</button>
+        {filasDetalle.length > limite && (
+          <button type="button" onClick={() => setLimite((l) => l + 300)} className="mt-2 rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Mostrar más ({N(filasDetalle.length - limite)} restantes)</button>
         )}
         <p className="mt-2 text-xs text-slate-500">
           Mismo motor que la planilla Presupuesto_MP_Escenarios: coeficiente por driver, clase ABC, seguridad, compra mes a mes y OC a emitir un lead time antes. Lo que carga Compras a mano (método, driver, múltiplos, origen) viene de esa planilla; el plan, el stock, el costo, las OC y el consumo son de Odoo de hoy. ● = insumo que la planilla no tiene. El pago en $ usa los plazos y anticipos de la hoja Proveedores y la condición real de las OC en camino; el arancel es un porcentaje que completás en «Comercio exterior».
