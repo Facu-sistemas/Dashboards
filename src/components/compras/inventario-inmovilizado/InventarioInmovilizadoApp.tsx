@@ -238,6 +238,8 @@ function Discontinuados({ data, onCambio }: { data: InventarioInmovilizado; onCa
 function Contenido() {
   const qc = useQueryClient();
   const q = useApiQuery<InventarioInmovilizado>(['inventario-inmovilizado'], '/api/inventario-inmovilizado');
+  // Las tarjetas de arriba usan la misma cuenta del Plan de ventas y compras MP (en vivo con Odoo, materia prima + reventa).
+  const qPlan = useApiQuery<PlanComprasMp>(['plan-compras-mp'], '/api/plan-compras-mp');
   const [det, setDet] = useState<Detalle | null>(null);
   const [forzando, setForzando] = useState(false);
   const detRef = useRef<HTMLElement>(null);
@@ -316,15 +318,32 @@ function Contenido() {
   const act = (e: React.KeyboardEvent, fn: () => void) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
   const trCls = 'cursor-pointer border-t border-slate-800 hover:bg-slate-800/40 focus-visible:outline focus-visible:outline-1 focus-visible:outline-slate-400';
 
-  const reventaFilas = q.data?.reventa ?? [];
-  const totReventa = sum(reventaFilas, (r) => r.valor);
-  const kp: [string, string, string, string][] = [
-    ['Valor del inventario', `$${M(tot + totReventa)}M`, `MP $${M(tot)}M (${a.nSku}) + reventa $${M(totReventa)}M (${reventaFilas.length}) · hoy`, `Stock disponible para uso de Odoo (free_qty) × costo, de Materia Prima ($${M(tot)}M, ${a.nSku} insumos) y Reventa ($${M(totReventa)}M, ${reventaFilas.length} productos con stock), activos y archivados con stock. Es el mismo valor del stock de Compras › Plan de ventas y compras MP. El capital inmovilizado, el ideal y los % de abajo son solo de Materia Prima (la reventa no tiene política todavía).`],
-    ['Ideal según política', `$${M(idl)}M`, 'Seguridad + medio mes de consumo', 'Suma de (seguridad + medio mes de consumo proyectado) × costo de cada insumo.'],
-    ['Capital inmovilizado', `$${M(inm)}M`, `${P(inm / tot)} del inventario`, 'Sin movimiento 3+ meses, discontinuado, y el exceso sobre el punto de pedido + 1 mes de consumo.'],
-    ['Dentro de la política', P(dentro.length / (pol.length || 1)), `${dentro.length} de ${pol.length} con política`, 'Insumos con política cuyo stock + OC en camino está entre el punto de pedido y el punto de pedido + 1 mes (o bajo el punto de pedido pero sobre la seguridad).'],
-    ['Rotación real', `${rot.toLocaleString('es-AR', { maximumFractionDigits: 1 })} veces/año`, 'Consumo 12 meses ÷ stock promedio jul–nov', 'Consumo de 12 meses ($) ÷ stock promedio de jul–nov ($). Consumo y stock promedio salen de la política cargada (escenarios v8); no se recalculan día a día con Odoo.'],
-  ];
+  const plan = qPlan.data;
+  const kp: [string, string, string, string][] = (() => {
+    if (!plan) {
+      const c = qPlan.error ? 'No se pudo leer el plan' : 'Leyendo el plan…';
+      return ['Valor del inventario', 'Ideal según política', 'Capital inmovilizado', 'Dentro de la política', 'Rotación real'].map((l) => [l, '…', c, 'Sale del Plan de ventas y compras MP (en vivo con Odoo). La primera lectura puede tardar un minuto.'] as [string, string, string, string]);
+    }
+    const fs = plan.filas;
+    const mp = fs.filter((f) => f.tipo !== 'Reventa');
+    const stockT = sum(fs, (f) => f.stockPesos), stockMp = sum(mp, (f) => f.stockPesos);
+    const iSig = plan.meses[0] && plan.meses[0].factor < 0.999 ? 1 : 0;
+    const etiqSig = plan.meses[iSig]?.etiqueta ?? '';
+    const ideal = sum(fs, (f) => (f.seguridadU + (f.consumo[iSig] ?? 0) / 2) * f.costo);
+    const inmov = sum(fs, (f) => f.sobraPesos);
+    const conPol = fs.filter((f) => f.clase !== 'Sin consumo');
+    const dentroP = conPol.filter((f) => f.estado === 'En rango' || f.estado === 'Bajo punto de pedido').length;
+    const nHist = plan.historia.meses.length || 4;
+    const consAnual = sum(fs, (f) => f.consumoHistorico * f.costo) * (12 / nHist);
+    const rotP = stockT > 0 ? consAnual / stockT : 0;
+    return [
+      ['Valor del inventario', `$${M(stockT)}M`, `MP $${M(stockMp)}M + reventa $${M(stockT - stockMp)}M · ${fs.length} insumos`, `Stock disponible para uso de Odoo (free_qty) × costo de cada insumo de Materia Prima y Reventa (activos y archivados con stock). La misma cuenta del Plan de ventas y compras MP y de la tabla Inventario por categoría.`],
+      ['Ideal según política', `$${M(ideal)}M`, `Seguridad + medio mes de consumo (${etiqSig})`, `Suma de (stock de seguridad + medio mes del consumo proyectado de ${etiqSig}) × costo de cada insumo. Seguridad = semanas de la política (origen y clase) × consumo semanal.`],
+      ['Capital inmovilizado', `$${M(inmov)}M`, `${P(stockT ? inmov / stockT : 0)} del inventario`, 'Todo el stock de lo que no tiene consumo o no se movió en 3 meses, más el stock físico que supera el máximo (punto de pedido + 1 mes) en los que están en exceso. Las OC en camino no cuentan. Es el mismo total de la columna Inmovilizado de la tabla por categoría.'],
+      ['Dentro de la política', P(conPol.length ? dentroP / conPol.length : 0), `${dentroP} de ${conPol.length} con consumo`, 'Insumos con consumo proyectado cuyo estado es «En rango» o «Bajo punto de pedido» (stock + OC en camino sobre la seguridad y sin pasar el máximo). Igual que en el Plan de ventas y compras MP.'],
+      ['Rotación real', `${rotP.toLocaleString('es-AR', { maximumFractionDigits: 1 })} veces/año`, `Consumo ${plan.historia.meses[0] ?? ''} a ${plan.historia.meses[nHist - 1] ?? ''} anualizado ÷ stock de hoy`, `Consumo real en Odoo de los últimos ${nHist} meses cerrados × costo, llevado a 12 meses (× ${12 / nHist}), dividido por el valor del stock de hoy.`],
+    ];
+  })();
 
   const detalle = det && (() => {
     if (cat) {
