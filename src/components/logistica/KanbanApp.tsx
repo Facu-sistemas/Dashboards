@@ -11,17 +11,19 @@ import { OBJETIVO_PARTICIPACION_KANBAN, participacionKanban, type ProductoStockF
 import { CAPACIDAD_FISICA, RESERVA_NO_KANBAN, capacidadKanban, escenario } from '@/lib/odoo/kanban-capacidad';
 
 /** Mismos colores que la medida "Color Kanban (Cap)" del Power BI. */
-const COLOR_ESTADO: Record<EstadoKanban, string> = { Rojo: '#FF0000', Amarillo: '#FFD700', Verde: '#32CD32', Lila: '#800080' };
+const COLOR_ESTADO: Record<EstadoKanban, string> = { Rojo: '#FF0000', Amarillo: '#FFD700', Verde: '#32CD32', Lila: '#800080', 'Sin nivel': '#94a3b8' };
 const TEXTO_ESTADO: Record<EstadoKanban, string> = {
   Rojo: 'Fabricar ya: el pronóstico está en el stock de seguridad o por debajo',
   Amarillo: 'Pedir: el pronóstico llegó al punto de pedido',
   Verde: 'En rango: entre el punto de pedido y el nivel máximo',
   Lila: 'Sobrestock: por encima del nivel máximo',
+  'Sin nivel': 'Sin demanda en los últimos 90 días: no hay nivel que proponer. No se fabrica sobre una señal inventada',
 };
 const ESTADO_OP: Record<string, string> = { draft: 'Borrador', confirmed: 'Confirmado', progress: 'En progreso', to_close: 'Para cerrar' };
 
 const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const n2 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const pesos = (v: number) => `$${n0.format(v)}`;
 const pesosM = (v: number) => `$${n1.format(v / 1_000_000)} M`;
 const fmtFecha = (iso: string | null) => (iso ? iso.split('-').reverse().join('/') : 'Sin planificar');
@@ -145,10 +147,12 @@ function Inner() {
   const nombresVisibles = useMemo(() => new Set(productos.map((p) => p.nombre)), [productos]);
   const opsKanban = useMemo(() => (d ? d.opsKanban.filter((o) => sel.length === 0 || nombresVisibles.has(o.producto)) : []), [d, sel, nombresVisibles]);
 
-  const desvio = useMemo(() => desvioKanban(productos), [productos]);
-  // Capacidad: colchones y resortes (las bases se validan aparte: no comparten plazas). No cambia con el filtro de color.
+  const sinNivel = useMemo(() => productos.filter((p) => p.estado === 'Sin nivel'), [productos]);
+  // Un producto sin demanda no tiene nivel: no entra al desvío (su stock no se toma como sobrestock contra un máximo inventado).
+  const desvio = useMemo(() => desvioKanban(productos.filter((p) => p.estado !== 'Sin nivel')), [productos]);
+  // Capacidad: toda la macro Colchones (espuma, EPS, resortes y bases): las bases cuentan dentro de las 1.800 plazas Kanban. No cambia con el filtro de color.
   const [fisicaAlt, setFisicaAlt] = useState<string>('');
-  const colchones = useMemo(() => (d ? d.productos.filter((p) => p.color !== 'BASE') : []), [d]);
+  const colchones = useMemo(() => (d ? d.productos : []), [d]);
   const capActual = useMemo(() => capacidadKanban(colchones, escenario(CAPACIDAD_FISICA).cupo), [colchones]);
   const altNum = Number(fisicaAlt.replace(',', '.'));
   const esc = useMemo(() => escenario(altNum), [altNum]);
@@ -193,28 +197,32 @@ function Inner() {
 
       {d && (
         <>
-          <section className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+          <p className="rounded border border-amber-700/50 bg-amber-950/30 p-3 text-xs text-amber-200">
+            Niveles propuestos, pendientes de aprobación de Planificación: percentil 95 de la demanda pedida de 90 días, con reposición L supuesta (Comfort 1 día, Select 2, otros 3) y las bases dentro del cupo de {n0.format(CAPACIDAD_FISICA - RESERVA_NO_KANBAN)}. No son una orden de fabricar. Los parámetros están en el archivo kanban-parametros.json.
+          </p>
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-7">
             <Kpi label="Productos Kanban" valor={n0.format(productos.length)} hint={`Colchones, bases y resortes activos y vendibles de Odoo SIN la ruta MTO, con el filtro de color aplicado. La hoja ConfigKanban marca ${n0.format(d.kanbanEnHoja)} (solo de apoyo).`} />
             <Kpi label="Rojo" valor={n0.format(cuenta('Rojo'))} color={COLOR_ESTADO.Rojo} hint={TEXTO_ESTADO.Rojo} />
             <Kpi label="Amarillo" valor={n0.format(cuenta('Amarillo'))} color={COLOR_ESTADO.Amarillo} hint={TEXTO_ESTADO.Amarillo} />
             <Kpi label="Verde" valor={n0.format(cuenta('Verde'))} color={COLOR_ESTADO.Verde} hint={TEXTO_ESTADO.Verde} />
             <Kpi label="Lila" valor={n0.format(cuenta('Lila'))} color={COLOR_ESTADO.Lila} hint={TEXTO_ESTADO.Lila} />
+            <Kpi label="Sin nivel" valor={n0.format(cuenta('Sin nivel'))} color={COLOR_ESTADO['Sin nivel']} hint={`${TEXTO_ESTADO['Sin nivel']}. Rojo + amarillo + verde + lila + sin nivel = ${n0.format(productos.length)} productos del filtro.`} />
             <Kpi
               label="Uso del cupo Kanban"
               valor={`${n0.format(capActual.usoPct)} %`}
               color={capActual.entra ? undefined : COLOR_ESTADO.Rojo}
-              hint={`Suma de niveles máximos de colchones y resortes (${n0.format(capActual.sumaMaximos)}) ÷ cupo Kanban (${n0.format(capActual.cupo)} = ${n0.format(CAPACIDAD_FISICA)} físicas − ${n0.format(RESERVA_NO_KANBAN)} de reserva No Kanban). Niveles reales, sin factor de escala. No cambia con el filtro de color.`}
+              hint={`Suma de niveles máximos propuestos de espuma, EPS, resortes y bases (${n0.format(capActual.sumaMaximos)}) ÷ cupo Kanban (${n0.format(capActual.cupo)} = ${n0.format(CAPACIDAD_FISICA)} físicas − ${n0.format(RESERVA_NO_KANBAN)} de reserva No Kanban). Niveles reales, sin factor de escala. No cambia con el filtro de color.`}
             />
           </section>
 
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200">Capacidad del Kanban</h3>
             <p className="mb-3 text-xs text-slate-500">
-              Física {n0.format(CAPACIDAD_FISICA)} colchones = cupo Kanban {n0.format(capActual.cupo)} + reserva No Kanban / exclusivos {n0.format(RESERVA_NO_KANBAN)} (la reserva no cuenta como stock objetivo). Se suman los niveles máximos reales de colchones y resortes;
-              las bases se validan aparte. No se aplica ningún factor de escala: si no entra, se ve la brecha y quién ocupa más lugar.
+              Física {n0.format(CAPACIDAD_FISICA)} colchones = cupo Kanban {n0.format(capActual.cupo)} + reserva No Kanban / exclusivos {n0.format(RESERVA_NO_KANBAN)} (la reserva no cuenta como stock objetivo). Se suman los niveles máximos propuestos de espuma, EPS, resortes y bases (las bases ocupan plazas como cualquier otro Kanban);
+              no se aplica ningún factor de escala: si no entra, se ve la brecha y quién ocupa más lugar. No es obligatorio ocupar todas las plazas.
             </p>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <Kpi label="Suma de máximos" valor={n0.format(capActual.sumaMaximos)} hint="Suma del nivel máximo de cada colchón/resorte Kanban (demanda diaria × lead time × 2 + seguridad), sin escalar." />
+              <Kpi label="Suma de máximos" valor={n0.format(capActual.sumaMaximos)} hint="Suma del nivel máximo propuesto de cada producto Kanban, bases incluidas: máximo de PP y del percentil 95 de la demanda acumulada en L + 1 días. Sin escalar y todavía no aprobado." />
               <Kpi label="Cupo Kanban" valor={n0.format(capActual.cupo)} hint="Capacidad física menos la reserva No Kanban. Es el límite operativo vigente." />
               <Kpi
                 label={capActual.entra ? 'Margen' : 'Brecha'}
@@ -275,7 +283,7 @@ function Inner() {
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200">Pronóstico real vs. nivel máximo</h3>
             <p className="mb-3 text-xs text-slate-500">
-              Barra = stock a mano + producción planificada − pendiente de entrega. Línea punteada = nivel máximo . Pasá el mouse por una barra
+              Barra = stock a mano + OP factible (con fecha dentro del horizonte de reposición) − pendiente de entrega. Línea punteada = nivel máximo propuesto. Pasá el mouse por una barra
               para ver de dónde sale cada número.
             </p>
             <div style={{ height: alt + 140 }}>
@@ -297,11 +305,13 @@ function Inner() {
                             Color de block: <b>{p.color}</b> <span className="opacity-70">({p.origenColor}{p.placa ? ` · ${p.placa}` : ''})</span>
                           </p>
                           <p className="mt-1">
-                            Stock {n0.format(p.stock)} + planificado {n0.format(p.planificada)} − pendiente de entrega {n0.format(p.saliente)} = <b>{n0.format(p.pronostico)}</b>
+                            Stock {n0.format(p.stock)} + OP factible {n0.format(p.opFactible)} − pendiente de entrega {n0.format(p.saliente)} = <b>{n0.format(p.pronostico)}</b>
                           </p>
                           <p>
-                            Demanda: {n1.format(p.demandaDiaria)}/día · lead time {n1.format(p.leadTotal)} d (producción {p.leadProduccion === null ? '—' : n1.format(p.leadProduccion)} + logístico{' '}
-                            {p.leadLogistico === null ? '—' : n1.format(p.leadLogistico)})
+                            Demanda pedida: {n2.format(p.demandaDiaria)}/día · reposición L = {n0.format(p.leadTotal)} d <span className="opacity-70">({p.leadOrigen})</span>
+                          </p>
+                          <p>
+                            OP vencidas {n0.format(p.planificadaAtrasada)} · sin planificar {n0.format(p.opSinPlanificar)} (no suman)
                           </p>
                           <p>
                             Seguridad {n0.format(p.stockSeguridad)} · punto de pedido {n0.format(p.puntoPedido)} · máximo {n0.format(p.nivelMaximo)}
@@ -339,6 +349,11 @@ function Inner() {
               <Kpi label="Faltante físico" valor={pesosM(desvio.fisica.falta)} hint={`${n0.format(desvio.fisica.faltaU)} unidades por debajo del punto de pedido, a costo unitario. No equivale a venta perdida.`} />
               <Kpi label="Desvío total · proyectado" valor={pesosM(desvio.proyectada.total)} hint={`Con la posición (stock + producción planificada − pendiente de entrega): exceso ${pesos(desvio.proyectada.sobre)} + falta ${pesos(desvio.proyectada.falta)}. Es lo anticipado por órdenes y demanda, no dinero ya invertido. Las OP con fecha vencida figuran en la tabla.`} />
             </div>
+            {sinNivel.length > 0 && (
+              <p className="mb-3 text-xs text-status-yellow">
+                {n0.format(sinNivel.length)} producto(s) sin demanda en 90 días no tienen nivel propuesto y quedan fuera del desvío ({n0.format(sinNivel.reduce((a, p) => a + Math.max(0, p.stock), 0))} u. físicas): es una excepción para revisar, no sobrestock calculado.
+              </p>
+            )}
             {(desvio.sinCosto.productos > 0 || desvio.aproximados > 0) && (
               <p className="mb-3 text-xs text-status-yellow">
                 {desvio.sinCosto.productos > 0 && <>{n0.format(desvio.sinCosto.productos)} producto(s) con desvío no tienen costo en Odoo y no entran en los pesos ({n0.format(desvio.sinCosto.unidades)} u. físicas). </>}
@@ -396,7 +411,7 @@ function Inner() {
 
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200">Detalle por producto</h3>
-            <p className="mb-3 text-xs text-slate-500">Los números que están detrás de cada barra. Los niveles son los reales, sin factor de capacidad.</p>
+            <p className="mb-3 text-xs text-slate-500">Los números que están detrás de cada barra. Los niveles son PROPUESTOS (percentil 95 de la demanda pedida, L supuesto) y esperan la aprobación de Planificación; no se escalan por capacidad.</p>
             <div className="max-h-[32rem] overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-slate-900 text-xs text-slate-400">
@@ -404,15 +419,17 @@ function Inner() {
                     <th className={th}>Producto</th>
                     <th className={th} title="Color del block de poliéter, de la columna ColorBlock de la hoja ConfigKanban. Pasá el mouse por el color de cada fila para ver la placa de la lista de materiales.">Color</th>
                     <th className={thR} title="Cantidad a mano en Odoo (qty_available).">Stock</th>
-                    <th className={thR} title="Cantidad en órdenes de fabricación con fecha planificada, no canceladas ni terminadas.">Planificado</th>
+                    <th className={thR} title="Cantidad en órdenes de fabricación con fecha planificada, no canceladas ni terminadas (incluye las vencidas y las posteriores al horizonte de reposición). No es lo que suma al pronóstico.">Planificado</th>
+                    <th className={thR} title="OP con fecha entre hoy y hoy + L (horizonte de reposición): lo único que suma al pronóstico. No cuenta la vencida, la sin planificar (2100), la cancelada ni la terminada.">OP factible</th>
+                    <th className={thR} title="OP pendientes sin planificar (fecha 2100). Se muestran aparte y no suman.">OP sin planificar</th>
                     <th className={thR} title="Cantidad saliente: pedidos confirmados todavía no entregados (outgoing_qty de Odoo).">Pend. entrega</th>
-                    <th className={thR} title="Stock + planificado − pendiente de entrega.">Pronóstico</th>
-                    <th className={thR} title="Unidades entregadas a clientes en los últimos 90 días.">Demanda 90 d</th>
+                    <th className={thR} title="Stock + OP factible − pendiente de entrega.">Pronóstico</th>
+                    <th className={thR} title="Unidades pedidas en pedidos confirmados en los últimos 90 días corridos (incluido hoy). Es lo pedido, no lo despachado.">Demanda 90 d</th>
                     <th className={thR} title="Demanda 90 d ÷ 90.">Por día</th>
-                    <th className={thR} title="Días promedio de la fecha planificada al fin de las órdenes terminadas (últimos 365 días) + días promedio del pedido a la entrega.">Lead time (d)</th>
-                    <th className={thR} title="1,65 × desvío de la demanda diaria × √lead time.">Seguridad</th>
-                    <th className={thR} title="Demanda diaria × lead time + seguridad.">P. de pedido</th>
-                    <th className={thR} title="Punto de pedido + demanda diaria × lead time.">Máximo</th>
+                    <th className={thR} title="L: días de reposición real, de la orden autorizada al ingreso apto a existencia. Hoy es un SUPUESTO de piloto (Comfort 1, Select 2, otros 3) hasta que Planificación lo valide: no es pedido a entrega ni fecha planificada a fin de OP.">L reposición (d)</th>
+                    <th className={thR} title="Propuesto: max(0, punto de pedido − demanda media × L), acotado al punto de pedido.">Seguridad</th>
+                    <th className={thR} title="Propuesto: percentil 95 de la demanda acumulada en ventanas de L días de los últimos 90 (incluye días sin pedidos).">P. de pedido</th>
+                    <th className={thR} title="Propuesto: el mayor entre el punto de pedido y el percentil 95 de la demanda acumulada en ventanas de L + 1 días.">Máximo</th>
                     <th className={th}>Estado</th>
                   </tr>
                 </thead>
@@ -425,11 +442,13 @@ function Inner() {
                       </td>
                       <td className={tdR}>{n0.format(p.stock)}</td>
                       <td className={tdR}>{n0.format(p.planificada)}</td>
+                      <td className={tdR}>{n0.format(p.opFactible)}</td>
+                      <td className={tdR}>{p.opSinPlanificar > 0 ? n0.format(p.opSinPlanificar) : '—'}</td>
                       <td className={tdR}>{n0.format(p.saliente)}</td>
                       <td className={`${tdR} font-semibold`}>{n0.format(p.pronostico)}</td>
                       <td className={tdR}>{n0.format(p.demanda90)}</td>
                       <td className={tdR}>{n1.format(p.demandaDiaria)}</td>
-                      <td className={tdR}>{n1.format(p.leadTotal)}</td>
+                      <td className={tdR}>{n0.format(p.leadTotal)}</td>
                       <td className={tdR}>{n0.format(p.stockSeguridad)}</td>
                       <td className={tdR}>{n0.format(p.puntoPedido)}</td>
                       <td className={tdR}>{n0.format(p.nivelMaximo)}</td>

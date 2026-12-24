@@ -1,0 +1,10 @@
+{
+  "_nota": "Parámetros PROPUESTOS de niveles del Kanban (piloto de Martín, 24/12/2026). No están aprobados: Planificación los valida con datos reales. Cambiarlos acá recalcula los niveles sin tocar código. No modifica ninguna ficha ni ruta de Odoo.",
+  "ventanaDias": 90,
+  "percentil": 95,
+  "leadDefectoDias": 3,
+  "leadPorModelo": [
+    { "patron": "COMFORT", "dias": 1 },
+    { "patron": "SELECT", "dias": 2 }
+  ]
+}
