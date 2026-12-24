@@ -4,6 +4,7 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
+import OcIgnoradasPlegable from './OcIgnoradasPlegable';
 import { descargarCsv } from '@/components/finanzas-test/ui';
 import { ESTADOS, type CompraTipo, type Estado, type FilaInsumo, type PlanComprasMp } from '@/lib/plan-compras-mp-tipos';
 import { COLOR_FUENTE, ConFuente, ExcepcionForm, LeyendaMarcas, Punto } from './PlanComprasPolitica';
@@ -470,6 +471,7 @@ function Contenido() {
           </label>
         </div>
         <div className="mb-2"><LeyendaMarcas nuevo /></div>
+        <div className="mb-2"><OcIgnoradasPlegable datos={data.ocIgnoradas} /></div>
         {data.sinCruce?.length > 0 && (
           <div className="mb-2 rounded border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
             <Tip text="Están en la hoja de la planilla Presupuesto_MP_Compras pero no hay un producto en Odoo con ese nombre (ni con el código anterior). También pasa cuando en Odoo hay dos productos con el mismo nombre: no se puede saber cuál es. Para que entre: corregir el nombre en la planilla, reactivar el producto o dejar uno solo con ese nombre en Odoo." className="cursor-help border-b border-dotted border-amber-600">{data.sinCruce.length === 1 ? '1 insumo de la planilla no está en Odoo' : `${data.sinCruce.length} insumos de la planilla no están en Odoo`}</Tip>

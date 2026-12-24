@@ -8,6 +8,7 @@ import type { DiscontinuadoFila, InventarioInmovilizado, ReventaFila } from '@/l
 import type { FilaBase, Grupo } from '@/lib/inventario-inmovilizado-calc';
 import type { PlanComprasMp } from '@/lib/plan-compras-mp-tipos';
 import InventarioPorCategoria from '@/components/comercial/InventarioPorCategoria';
+import OcIgnoradasPlegable from '@/components/comercial/OcIgnoradasPlegable';
 
 type Fila = FilaBase & { cost: number; vp: number };
 
@@ -114,7 +115,7 @@ function PorCategoriaPlan() {
   const q = useApiQuery<PlanComprasMp>(['plan-compras-mp'], '/api/plan-compras-mp');
   return (
     <Card titulo="Inventario por categoría" hint="Materia prima y reventa, con la misma cuenta del Plan de ventas y compras MP">
-      {q.data ? <InventarioPorCategoria filas={q.data.filas} meses={q.data.meses} />
+      {q.data ? <><InventarioPorCategoria filas={q.data.filas} meses={q.data.meses} /><div className="mt-3"><OcIgnoradasPlegable datos={q.data.ocIgnoradas} /></div></>
         : q.error ? <p className="text-sm text-red-400">No se pudo leer el plan: {String((q.error as Error).message)}</p>
         : <p className="text-sm text-slate-400">Leyendo el plan y los insumos de Odoo… puede tardar un minuto la primera vez.</p>}
     </Card>

@@ -235,8 +235,33 @@ export interface OcImportacion {
   condicion: string;
 }
 
+/** Línea de OC que el plan NO cuenta (OC de la lista de vencidas que pasó Compras, con fecha prevista ya pasada). */
+export interface OcIgnoradaLinea {
+  orden: string;
+  proveedor: string;
+  insumo: string;
+  fechaPrevista: string;
+  pendiente: number;
+  /** pendiente × costo del producto. */
+  valor: number;
+  /** Remito de entrada abierto en Odoo (sí cuenta en el «entrante» de Odoo, el plan lo descuenta). */
+  remito: string;
+}
+
+export interface OcIgnoradas {
+  fuente: string;
+  motivo: string;
+  lineas: OcIgnoradaLinea[];
+  /** OC de la lista que ya no tienen saldo vencido en Odoo (se recibieron, cancelaron o se les actualizó la fecha). */
+  sinSaldo: string[];
+  /** Total de OC en la lista. */
+  totalLista: number;
+}
+
 export interface PlanComprasMp {
   generado: string;
+  /** OC vencidas que se ignoran en el plan, presupuesto e inventario. */
+  ocIgnoradas: OcIgnoradas;
   meses: PlanMes[];
   historia: { meses: string[]; produccionColchones: number; produccionSillones: number };
   filas: FilaInsumo[];

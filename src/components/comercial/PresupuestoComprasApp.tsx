@@ -9,6 +9,7 @@ import type { FilaInsumo, PlanComprasMp, PlanMes, PrecioCompra } from '@/lib/pla
 import { COLOR_ESTADO, Th } from './PlanComprasMpApp';
 import PlanComprasPolitica, { ConFuente } from './PlanComprasPolitica';
 import type { ExportPresupuesto } from './presupuesto-compras-export';
+import OcIgnoradasPlegable from './OcIgnoradasPlegable';
 
 // Presupuesto de compras: la hoja ABC de la planilla Presupuesto_MP_Compras, dinámica. Una fila por insumo con su identificación,
 // la política y una serie mensual a elección (OC a emitir, compra, consumo, stock, pago), con filtros por clase, categoría y origen.
@@ -495,6 +496,8 @@ function Contenido() {
           <button type="button" onClick={() => setLimite((l) => l + 300)} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Mostrar más ({N(filas.length - limite)} restantes)</button>
         )}
       </section>
+
+      <OcIgnoradasPlegable datos={data.ocIgnoradas} />
 
       <details className="group rounded-lg border border-slate-800">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-slate-200">

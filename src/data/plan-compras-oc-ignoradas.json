@@ -1,0 +1,2057 @@
+{
+ "fuente": "OC Vencidas.xlsx (hoja «OC vencidas», datos de Odoo al 15/12/2026)",
+ "motivo": "OC vencida: fecha prevista pasada. Compras la tiene que cerrar/cancelar o actualizarle la fecha en Odoo.",
+ "ocs": [
+  {
+   "oc": "P00453",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1355250
+  },
+  {
+   "oc": "P00454",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 2081625
+  },
+  {
+   "oc": "P00465",
+   "proveedor": "PETROPACK SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 162463
+  },
+  {
+   "oc": "P00467",
+   "proveedor": "TEXTIL VALERIO SA",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 526500
+  },
+  {
+   "oc": "P00478",
+   "proveedor": "CORRALON PUNILLA SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1716
+  },
+  {
+   "oc": "P00479",
+   "proveedor": "TROMPULL SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 386359
+  },
+  {
+   "oc": "P00571",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 3,
+   "conRecepcion": 2,
+   "valor": 92207
+  },
+  {
+   "oc": "P00576",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 14332500
+  },
+  {
+   "oc": "P00637",
+   "proveedor": "NALATEX S.A.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 3327188
+  },
+  {
+   "oc": "P00667",
+   "proveedor": "TORNILLO ALVEAR SRL",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1233925
+  },
+  {
+   "oc": "P00669",
+   "proveedor": "CORRUCOR S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 74223
+  },
+  {
+   "oc": "P00701",
+   "proveedor": "ACIER SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1706250
+  },
+  {
+   "oc": "P00704",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 390264
+  },
+  {
+   "oc": "P00708",
+   "proveedor": "ABEDUL SOCIEDAD ANONIMA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 370440
+  },
+  {
+   "oc": "P00709",
+   "proveedor": "ACIER SA",
+   "lineas": 3,
+   "conRecepcion": 0,
+   "valor": 55757812
+  },
+  {
+   "oc": "P00729",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 3008400
+  },
+  {
+   "oc": "P00802",
+   "proveedor": "PETROPACK SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 60679
+  },
+  {
+   "oc": "P00807",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 396500
+  },
+  {
+   "oc": "P00808",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1264900
+  },
+  {
+   "oc": "P00809",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1264900
+  },
+  {
+   "oc": "P00810",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 813150
+  },
+  {
+   "oc": "P00813",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 118625
+  },
+  {
+   "oc": "P00839",
+   "proveedor": "ABEDUL SOCIEDAD ANONIMA",
+   "lineas": 3,
+   "conRecepcion": 1,
+   "valor": 640301
+  },
+  {
+   "oc": "P00843",
+   "proveedor": "TROMPULL SA",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 8648260
+  },
+  {
+   "oc": "P00844",
+   "proveedor": "ISM",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 274365
+  },
+  {
+   "oc": "P00845",
+   "proveedor": "ACIER SA",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 4509375
+  },
+  {
+   "oc": "P00864",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 144400
+  },
+  {
+   "oc": "P00867",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 683340
+  },
+  {
+   "oc": "P00872",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 44265
+  },
+  {
+   "oc": "P00873",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 3,
+   "conRecepcion": 0,
+   "valor": 67941
+  },
+  {
+   "oc": "P00875",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 519840
+  },
+  {
+   "oc": "P00876",
+   "proveedor": "G Y V S.R.L.",
+   "lineas": 12,
+   "conRecepcion": 5,
+   "valor": 19493080
+  },
+  {
+   "oc": "P00877",
+   "proveedor": "M. VAHE MERDINIAN S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 16760
+  },
+  {
+   "oc": "P00880",
+   "proveedor": "ESPUMAS PILAR S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 564000
+  },
+  {
+   "oc": "P00888",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 1899600
+  },
+  {
+   "oc": "P00895",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 3,
+   "conRecepcion": 0,
+   "valor": 316355
+  },
+  {
+   "oc": "P00896",
+   "proveedor": "TEXTIL J. SERRANO LIMITADA",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 33150
+  },
+  {
+   "oc": "P00902",
+   "proveedor": "CIPATEX SINTETICOS VINILICOS LTDA.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 13460
+  },
+  {
+   "oc": "P00906",
+   "proveedor": "DAPACK S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 131932
+  },
+  {
+   "oc": "P00908",
+   "proveedor": "BICOSOFT S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 3327188
+  },
+  {
+   "oc": "P00914",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 62370
+  },
+  {
+   "oc": "P00915",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 19435
+  },
+  {
+   "oc": "P00926",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1535950
+  },
+  {
+   "oc": "P00927",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 59312500
+  },
+  {
+   "oc": "P00928",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 3865875
+  },
+  {
+   "oc": "P00931",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1288625
+  },
+  {
+   "oc": "P00932",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1626300
+  },
+  {
+   "oc": "P00935",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 5,
+   "conRecepcion": 5,
+   "valor": 2905615
+  },
+  {
+   "oc": "P00940",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 2896280
+  },
+  {
+   "oc": "P00953",
+   "proveedor": "ABEDUL SOCIEDAD ANONIMA",
+   "lineas": 19,
+   "conRecepcion": 9,
+   "valor": 30015571
+  },
+  {
+   "oc": "P00954",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 1303990
+  },
+  {
+   "oc": "P00956",
+   "proveedor": "CORRALON PUNILLA SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 2075930
+  },
+  {
+   "oc": "P00960",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 5,
+   "conRecepcion": 5,
+   "valor": 3382141
+  },
+  {
+   "oc": "P00967",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 529300
+  },
+  {
+   "oc": "P00969",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 6,
+   "conRecepcion": 0,
+   "valor": 598388
+  },
+  {
+   "oc": "P00970",
+   "proveedor": "PLASTICOS N.R. DE NANCY ROTH",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 485
+  },
+  {
+   "oc": "P00978",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 1068135
+  },
+  {
+   "oc": "P00979",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 493350
+  },
+  {
+   "oc": "P00986",
+   "proveedor": "MONDELLI LEONARDO",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 76590
+  },
+  {
+   "oc": "P00991",
+   "proveedor": "COBUCO",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 1649117
+  },
+  {
+   "oc": "P00997",
+   "proveedor": "SPESSO LEANDRO JOSE",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 80865
+  },
+  {
+   "oc": "P00999",
+   "proveedor": "M. VAHE MERDINIAN S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 15084
+  },
+  {
+   "oc": "P01003",
+   "proveedor": "ACIER SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 5606250
+  },
+  {
+   "oc": "P01006",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 6,
+   "conRecepcion": 0,
+   "valor": 3433138
+  },
+  {
+   "oc": "P01009",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 414375
+  },
+  {
+   "oc": "P01010",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 1106216
+  },
+  {
+   "oc": "P01028",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 2772480
+  },
+  {
+   "oc": "P01029",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 593125
+  },
+  {
+   "oc": "P01030",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1716650
+  },
+  {
+   "oc": "P01032",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 327435
+  },
+  {
+   "oc": "P01036",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1189500
+  },
+  {
+   "oc": "P01037",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 27817562
+  },
+  {
+   "oc": "P01038",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1626300
+  },
+  {
+   "oc": "P01040",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 5430035
+  },
+  {
+   "oc": "P01041",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 4,
+   "conRecepcion": 1,
+   "valor": 958467
+  },
+  {
+   "oc": "P01042",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 3,
+   "conRecepcion": 0,
+   "valor": 1067446
+  },
+  {
+   "oc": "P01049",
+   "proveedor": "COLORFLEX ESTAMPARIA LTDA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1923982
+  },
+  {
+   "oc": "P01053",
+   "proveedor": "M. VAHE MERDINIAN S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 13408
+  },
+  {
+   "oc": "P01054",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 0
+  },
+  {
+   "oc": "P01058",
+   "proveedor": "AZAR PEDRO GUSTAVO",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 211530
+  },
+  {
+   "oc": "P01059",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 529200
+  },
+  {
+   "oc": "P01060",
+   "proveedor": "PETROPACK SA",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 129187
+  },
+  {
+   "oc": "P01062",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 496091
+  },
+  {
+   "oc": "P01067",
+   "proveedor": "ZHEIJIANG QLNGSONG LIGHT TEXTILE CO.,LTD",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 8574094
+  },
+  {
+   "oc": "P01074",
+   "proveedor": "CORRUCOR S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 4948
+  },
+  {
+   "oc": "P01084",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 6,
+   "conRecepcion": 0,
+   "valor": 1411574
+  },
+  {
+   "oc": "P01088",
+   "proveedor": "ABEDUL SOCIEDAD ANONIMA",
+   "lineas": 14,
+   "conRecepcion": 8,
+   "valor": 14030696
+  },
+  {
+   "oc": "P01106",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 4,
+   "conRecepcion": 0,
+   "valor": 646198
+  },
+  {
+   "oc": "P01107",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 5,
+   "conRecepcion": 0,
+   "valor": 1593631
+  },
+  {
+   "oc": "P01109",
+   "proveedor": "TEXTIL VALERIO SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 58500
+  },
+  {
+   "oc": "P01115",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 750880
+  },
+  {
+   "oc": "P01116",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 144400
+  },
+  {
+   "oc": "P01118",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 15257
+  },
+  {
+   "oc": "P01119",
+   "proveedor": "ESPUMAS PILAR S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 2746800
+  },
+  {
+   "oc": "P01122",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1626300
+  },
+  {
+   "oc": "P01123",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 355875
+  },
+  {
+   "oc": "P01124",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1626300
+  },
+  {
+   "oc": "P01126",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 2078050
+  },
+  {
+   "oc": "P01127",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 955500
+  },
+  {
+   "oc": "P01146",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 251080
+  },
+  {
+   "oc": "P01170",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 144020
+  },
+  {
+   "oc": "P01171",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 251080
+  },
+  {
+   "oc": "P01179",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 27666
+  },
+  {
+   "oc": "P01182",
+   "proveedor": "ACIER SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 22425000
+  },
+  {
+   "oc": "P01183 (PRUEBA)",
+   "proveedor": "PRUEBA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 7396
+  },
+  {
+   "oc": "P01191",
+   "proveedor": "M. VAHE MERDINIAN S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 7542
+  },
+  {
+   "oc": "P01193",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 270257
+  },
+  {
+   "oc": "P01206",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 4075
+  },
+  {
+   "oc": "P01224",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 5245
+  },
+  {
+   "oc": "P01239",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 57291
+  },
+  {
+   "oc": "P01244",
+   "proveedor": "AZAR PEDRO GUSTAVO",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 488126
+  },
+  {
+   "oc": "P01258",
+   "proveedor": "PRUEBA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 18200
+  },
+  {
+   "oc": "P01262",
+   "proveedor": "Jiangsu SOHO Innovation & Technology Group Co., Ltd.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 25974000
+  },
+  {
+   "oc": "P01270",
+   "proveedor": "ESPUMAS PILAR S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 252600
+  },
+  {
+   "oc": "P01271",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 50314
+  },
+  {
+   "oc": "P01287",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 11018
+  },
+  {
+   "oc": "P01291",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 617500
+  },
+  {
+   "oc": "P01296",
+   "proveedor": "COLORFLEX ESTAMPARIA LTDA",
+   "lineas": 5,
+   "conRecepcion": 3,
+   "valor": 2135239
+  },
+  {
+   "oc": "P01305",
+   "proveedor": "ACIER SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 341250
+  },
+  {
+   "oc": "P01327",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 523331
+  },
+  {
+   "oc": "P01342",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 716625
+  },
+  {
+   "oc": "P01344",
+   "proveedor": "G Y V S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 34304
+  },
+  {
+   "oc": "P01355",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1716650
+  },
+  {
+   "oc": "P01376",
+   "proveedor": "ABEDUL SOCIEDAD ANONIMA",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 614072
+  },
+  {
+   "oc": "P01377",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1102270
+  },
+  {
+   "oc": "P01381",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 2181
+  },
+  {
+   "oc": "P01382",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 617500
+  },
+  {
+   "oc": "P01383",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 188000
+  },
+  {
+   "oc": "P01404",
+   "proveedor": "ARGENPACK CORRUGADOS S A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 41505
+  },
+  {
+   "oc": "P01422",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 26932
+  },
+  {
+   "oc": "P01431",
+   "proveedor": "ETAR S.R.L",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 850980
+  },
+  {
+   "oc": "P01436",
+   "proveedor": "PETROPACK SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 264736
+  },
+  {
+   "oc": "P01437",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 459984
+  },
+  {
+   "oc": "P01445",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 477750
+  },
+  {
+   "oc": "P01449",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 396500
+  },
+  {
+   "oc": "P01462",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 2891200
+  },
+  {
+   "oc": "P01468",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 617500
+  },
+  {
+   "oc": "P01469",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 4593060
+  },
+  {
+   "oc": "P01470",
+   "proveedor": "INDUSTRIA METALURGICA MATADEROS SRL",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 52293
+  },
+  {
+   "oc": "P01471",
+   "proveedor": "SALDUTTI FEDERICO MARTIN",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1892
+  },
+  {
+   "oc": "P01472",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 44971
+  },
+  {
+   "oc": "P01473",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1806188
+  },
+  {
+   "oc": "P01477",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 15561
+  },
+  {
+   "oc": "P01491",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 477750
+  },
+  {
+   "oc": "P01504",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 8,
+   "conRecepcion": 5,
+   "valor": 3678870
+  },
+  {
+   "oc": "P01505",
+   "proveedor": "ESPUMA BRAGADO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 0
+  },
+  {
+   "oc": "P01509",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 1374260
+  },
+  {
+   "oc": "P01512",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 112800
+  },
+  {
+   "oc": "P01513",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 396500
+  },
+  {
+   "oc": "P01514",
+   "proveedor": "MONDELLI LEONARDO",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 5752
+  },
+  {
+   "oc": "P01517",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 433200
+  },
+  {
+   "oc": "P01522",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 23568
+  },
+  {
+   "oc": "P01524",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 38363
+  },
+  {
+   "oc": "P01555",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1806188
+  },
+  {
+   "oc": "P01560",
+   "proveedor": "COLORFLEX ESTAMPARIA LTDA",
+   "lineas": 11,
+   "conRecepcion": 2,
+   "valor": 82742646
+  },
+  {
+   "oc": "P01568",
+   "proveedor": "TEXTIL VALERIO SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 292500
+  },
+  {
+   "oc": "P01587",
+   "proveedor": "M. VAHE MERDINIAN S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 11732
+  },
+  {
+   "oc": "P01593",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 1,
+   "valor": 4846
+  },
+  {
+   "oc": "P01598",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 5872750
+  },
+  {
+   "oc": "P01600",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 594750
+  },
+  {
+   "oc": "P01621",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 3997500
+  },
+  {
+   "oc": "P01622",
+   "proveedor": "PETROPACK SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 232928
+  },
+  {
+   "oc": "P01626",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 2002
+  },
+  {
+   "oc": "P01631",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 122812
+  },
+  {
+   "oc": "P01641",
+   "proveedor": "COOPERATIVA DE TRABAJO SAN JAVIER LIMITA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 2196
+  },
+  {
+   "oc": "P01642",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 5692050
+  },
+  {
+   "oc": "P01643",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 6143800
+  },
+  {
+   "oc": "P01645",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 49562500
+  },
+  {
+   "oc": "P01647",
+   "proveedor": "QUIMICA ANASTACIO ARGENTINA S.A.U.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 9912500
+  },
+  {
+   "oc": "P01649",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 5849526
+  },
+  {
+   "oc": "P01650",
+   "proveedor": "M. VAHE MERDINIAN S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 19274
+  },
+  {
+   "oc": "P01663",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 3221562
+  },
+  {
+   "oc": "P01696",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 59426
+  },
+  {
+   "oc": "P01718",
+   "proveedor": "M. VAHE MERDINIAN S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 25140
+  },
+  {
+   "oc": "P01726",
+   "proveedor": "COLORFLEX ESTAMPARIA LTDA",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 8881
+  },
+  {
+   "oc": "P01728",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 577600
+  },
+  {
+   "oc": "P01729",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1355250
+  },
+  {
+   "oc": "P01733",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1001
+  },
+  {
+   "oc": "P01736",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 112344
+  },
+  {
+   "oc": "P01739",
+   "proveedor": "COLORFLEX ESTAMPARIA LTDA",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 58559
+  },
+  {
+   "oc": "P01744",
+   "proveedor": "CORRALON PUNILLA SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 4146781
+  },
+  {
+   "oc": "P01745",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 13350
+  },
+  {
+   "oc": "P01748",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 152874
+  },
+  {
+   "oc": "P01754",
+   "proveedor": "PRUEBA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 99938
+  },
+  {
+   "oc": "P01758",
+   "proveedor": "MARDANY SRL",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 126028
+  },
+  {
+   "oc": "P01779",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1807000
+  },
+  {
+   "oc": "P01780",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1490775
+  },
+  {
+   "oc": "P01783",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 8970812
+  },
+  {
+   "oc": "P01825",
+   "proveedor": "ESPUMAS PILAR S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 282000
+  },
+  {
+   "oc": "P01826",
+   "proveedor": "SAN VICENTE TEXTILES S.R.L.",
+   "lineas": 9,
+   "conRecepcion": 0,
+   "valor": 7594862
+  },
+  {
+   "oc": "P01830",
+   "proveedor": "PRUEBA",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 878
+  },
+  {
+   "oc": "P01835",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1387750
+  },
+  {
+   "oc": "P01838",
+   "proveedor": "ACIER SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 9993750
+  },
+  {
+   "oc": "P01842",
+   "proveedor": "G.P.V S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1084200
+  },
+  {
+   "oc": "P01848",
+   "proveedor": "CORRALON PUNILLA SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 4269875
+  },
+  {
+   "oc": "P01851",
+   "proveedor": "G Y V S.R.L.",
+   "lineas": 29,
+   "conRecepcion": 8,
+   "valor": 12018771
+  },
+  {
+   "oc": "P01858",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 144400
+  },
+  {
+   "oc": "P01859",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 2964000
+  },
+  {
+   "oc": "P01865",
+   "proveedor": "INDUSTRIA METALURGICA MATADEROS SRL",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 33720
+  },
+  {
+   "oc": "P01867",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 411296
+  },
+  {
+   "oc": "P01873",
+   "proveedor": "GRUPO SIMAR S.A.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 10012
+  },
+  {
+   "oc": "P01877",
+   "proveedor": "ARGENPACK CORRUGADOS S A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 83538
+  },
+  {
+   "oc": "P01881",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 4,
+   "conRecepcion": 1,
+   "valor": 3430333
+  },
+  {
+   "oc": "P01884",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 114001
+  },
+  {
+   "oc": "P01885",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 2037750
+  },
+  {
+   "oc": "P01891",
+   "proveedor": "VERDU IGNACIO RAMON",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 30866
+  },
+  {
+   "oc": "P01896",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1482000
+  },
+  {
+   "oc": "P01906",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 3,
+   "conRecepcion": 3,
+   "valor": 1320896
+  },
+  {
+   "oc": "P01919",
+   "proveedor": "ABEDUL SOCIEDAD ANONIMA",
+   "lineas": 6,
+   "conRecepcion": 5,
+   "valor": 747765
+  },
+  {
+   "oc": "P01935",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 75251
+  },
+  {
+   "oc": "P01936",
+   "proveedor": "TEXTIL VALERIO SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 292500
+  },
+  {
+   "oc": "P01939",
+   "proveedor": "ESPUMAS PILAR S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 869400
+  },
+  {
+   "oc": "P01946",
+   "proveedor": "ACIER SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 0
+  },
+  {
+   "oc": "P01957",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 3,
+   "conRecepcion": 3,
+   "valor": 5929372
+  },
+  {
+   "oc": "P01964",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 1680250
+  },
+  {
+   "oc": "P01967",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 3,
+   "conRecepcion": 3,
+   "valor": 2995122
+  },
+  {
+   "oc": "P02013",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 3,
+   "conRecepcion": 2,
+   "valor": 2775416
+  },
+  {
+   "oc": "P02021",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1626300
+  },
+  {
+   "oc": "P02023",
+   "proveedor": "ESPUMAS PILAR S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 1256400
+  },
+  {
+   "oc": "P02034",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1097440
+  },
+  {
+   "oc": "P02041",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 0
+  },
+  {
+   "oc": "P02045",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 7184166
+  },
+  {
+   "oc": "P02046",
+   "proveedor": "COOPERATIVA DE TRABAJO SAN JAVIER LIMITA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 13000
+  },
+  {
+   "oc": "P02048",
+   "proveedor": "CORRALON PUNILLA SA",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 2649
+  },
+  {
+   "oc": "P02050",
+   "proveedor": "CORRUCOR S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 9896
+  },
+  {
+   "oc": "P02057",
+   "proveedor": "BOETTO OMAR",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 2470
+  },
+  {
+   "oc": "P02058",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1606816
+  },
+  {
+   "oc": "P02059",
+   "proveedor": "NITARGEN S.A",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 13513500
+  },
+  {
+   "oc": "P02078",
+   "proveedor": "ACIER SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 14127750
+  },
+  {
+   "oc": "P02079",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 6,
+   "conRecepcion": 3,
+   "valor": 5148179
+  },
+  {
+   "oc": "P02080",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 29725
+  },
+  {
+   "oc": "P02090",
+   "proveedor": "ABEDUL SOCIEDAD ANONIMA",
+   "lineas": 7,
+   "conRecepcion": 4,
+   "valor": 1329514
+  },
+  {
+   "oc": "P02093",
+   "proveedor": "CUBERLI OSCAR RICARDO",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 141840
+  },
+  {
+   "oc": "P02097",
+   "proveedor": "NITARGEN S.A",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 6756750
+  },
+  {
+   "oc": "P02111",
+   "proveedor": "FIBERBALLS S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 19000
+  },
+  {
+   "oc": "P02119",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1111500
+  },
+  {
+   "oc": "P02127",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 86640
+  },
+  {
+   "oc": "P02133",
+   "proveedor": "ESPUMAS PILAR S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 632400
+  },
+  {
+   "oc": "P02142",
+   "proveedor": "ACIER SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 10651875
+  },
+  {
+   "oc": "P02143",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 3,
+   "conRecepcion": 0,
+   "valor": 408811
+  },
+  {
+   "oc": "P02148",
+   "proveedor": "M. VAHE MERDINIAN S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 106761
+  },
+  {
+   "oc": "P02156",
+   "proveedor": "COOPERATIVA DE TRABAJO SAN JAVIER LIMITA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 65000
+  },
+  {
+   "oc": "P02168",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 4,
+   "conRecepcion": 2,
+   "valor": 3399500
+  },
+  {
+   "oc": "P02170",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 5212564
+  },
+  {
+   "oc": "P02175",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 186282
+  },
+  {
+   "oc": "P02186",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 28880
+  },
+  {
+   "oc": "P02187",
+   "proveedor": "CORRALON PUNILLA SA",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 2649
+  },
+  {
+   "oc": "P02188",
+   "proveedor": "TROMPULL SA",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 195000
+  },
+  {
+   "oc": "P02211",
+   "proveedor": "ARGENPACK CORRUGADOS S A",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 179855
+  },
+  {
+   "oc": "P02219",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 667664
+  },
+  {
+   "oc": "P02223",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 3,
+   "conRecepcion": 0,
+   "valor": 559000
+  },
+  {
+   "oc": "P02224",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 73775
+  },
+  {
+   "oc": "P02235",
+   "proveedor": "ESPUMA BRAGADO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 41770
+  },
+  {
+   "oc": "P02244",
+   "proveedor": "VENADOS MANUFACTURA PLASTICA SA",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 252998
+  },
+  {
+   "oc": "P02253",
+   "proveedor": "WANHUA CHEMICAL (SINGAPORE) PTE. LTD.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 112937500
+  },
+  {
+   "oc": "P02258",
+   "proveedor": "COBUCO",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 6494
+  },
+  {
+   "oc": "P02262",
+   "proveedor": "ENPOLEX S. R. L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1926698
+  },
+  {
+   "oc": "P02265",
+   "proveedor": "CORRALON PUNILLA SA",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 2649
+  },
+  {
+   "oc": "P02271",
+   "proveedor": "RASTUS S.A.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 1300000
+  },
+  {
+   "oc": "P02274",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 71981
+  },
+  {
+   "oc": "P02283",
+   "proveedor": "TORNILLO ALVEAR SRL",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 19740
+  },
+  {
+   "oc": "P02284",
+   "proveedor": "SALDUTTI FEDERICO MARTIN",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 110506
+  },
+  {
+   "oc": "P02290",
+   "proveedor": "ENPOLEX S. R. L.",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 1689074
+  },
+  {
+   "oc": "P02301",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 3,
+   "conRecepcion": 3,
+   "valor": 5524155
+  },
+  {
+   "oc": "P02303",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 4033263
+  },
+  {
+   "oc": "P02310",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 993850
+  },
+  {
+   "oc": "P02314",
+   "proveedor": "TEXTIL VALERIO SA",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 351000
+  },
+  {
+   "oc": "P02315",
+   "proveedor": "VENADOS MANUFACTURA PLASTICA SA",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 610808
+  },
+  {
+   "oc": "P02319",
+   "proveedor": "SEDALU TEXTIL S.A",
+   "lineas": 2,
+   "conRecepcion": 0,
+   "valor": 6560
+  },
+  {
+   "oc": "P02320",
+   "proveedor": "ABEDUL SOCIEDAD ANONIMA",
+   "lineas": 15,
+   "conRecepcion": 15,
+   "valor": 19255456
+  },
+  {
+   "oc": "P02326",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 5,
+   "conRecepcion": 0,
+   "valor": 129364
+  },
+  {
+   "oc": "P02327",
+   "proveedor": "ZETAMIX S.A",
+   "lineas": 3,
+   "conRecepcion": 1,
+   "valor": 944585
+  },
+  {
+   "oc": "P02328",
+   "proveedor": "PLASTICOS NR",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 90592
+  },
+  {
+   "oc": "P02343",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 5782400
+  },
+  {
+   "oc": "P02347",
+   "proveedor": "ZHE JIANG UNITED SERVICE CORPORATION LTD.",
+   "lineas": 3,
+   "conRecepcion": 3,
+   "valor": 51132435
+  },
+  {
+   "oc": "P02348",
+   "proveedor": "ASERRADERO PUERTA DE MISIONES SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 509040
+  },
+  {
+   "oc": "P02350",
+   "proveedor": "NANTEX S.A",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 1200000
+  },
+  {
+   "oc": "P02362",
+   "proveedor": "BARTOLOTTA BASES MARINERAS",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 3500000
+  },
+  {
+   "oc": "P02365",
+   "proveedor": "VENADOS MANUFACTURA PLASTICA SA",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 24631500
+  },
+  {
+   "oc": "P02374",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 522780
+  },
+  {
+   "oc": "P02392",
+   "proveedor": "BE-KE SA",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 62900
+  },
+  {
+   "oc": "P02396",
+   "proveedor": "DORKING S.A.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 151370
+  },
+  {
+   "oc": "P02398",
+   "proveedor": "RESIKEM SOCIEDAD ANONIMA",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 435500
+  },
+  {
+   "oc": "P02404",
+   "proveedor": "TIBEX S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 5601700
+  },
+  {
+   "oc": "P02407",
+   "proveedor": "PROFLEX EMBALAJES",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 297229
+  },
+  {
+   "oc": "P02412",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 548720
+  },
+  {
+   "oc": "P02414",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 86640
+  },
+  {
+   "oc": "P02418",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 1,
+   "conRecepcion": 0,
+   "valor": 264310
+  },
+  {
+   "oc": "P02425",
+   "proveedor": "LA CASA DEL TAPICERO S.R.L.",
+   "lineas": 3,
+   "conRecepcion": 0,
+   "valor": 100952
+  },
+  {
+   "oc": "P02444",
+   "proveedor": "DORKING S.A.",
+   "lineas": 2,
+   "conRecepcion": 2,
+   "valor": 906856
+  },
+  {
+   "oc": "P02446",
+   "proveedor": "ARMAPA SRL",
+   "lineas": 5,
+   "conRecepcion": 5,
+   "valor": 5334850
+  },
+  {
+   "oc": "P02447",
+   "proveedor": "ENPOLEX S. R. L.",
+   "lineas": 7,
+   "conRecepcion": 7,
+   "valor": 11220073
+  },
+  {
+   "oc": "P02458",
+   "proveedor": "ESPUMA BRAGADO S.R.L.",
+   "lineas": 1,
+   "conRecepcion": 1,
+   "valor": 503250
+  }
+ ]
+}

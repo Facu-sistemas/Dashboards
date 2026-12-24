@@ -26,15 +26,16 @@ import {
 } from './presupuesto-proyectado';
 import { leerEquivalencias } from '@/lib/supabase/presupuesto-mp-equivalencias';
 import { lastMonthKeys, monthBounds } from '@/lib/date';
-import { getOcPendientes } from './rotacion-gasto-detalle';
+import { getOcPendientes, type OcPendienteLinea } from './rotacion-gasto-detalle';
 import { abastecimientoDe, calcularMotor, type EntradaInsumo, type PagoOcEnCamino, type ParametrosMotor, type PoliticaInsumo, type ProveedorPago } from '@/lib/plan-compras-motor';
-import { POLITICA, type Clase, type CompraTipo, type Estado, type FilaInsumo, type Fuente, type OcImportacion, type OcPendienteInsumo, type Origen, type PrecioCompra, type ProveedorOdoo, type PlanComprasMp, type PlanMes } from '@/lib/plan-compras-mp-tipos';
+import { POLITICA, type Clase, type CompraTipo, type Estado, type FilaInsumo, type Fuente, type OcIgnoradaLinea, type OcImportacion, type OcPendienteInsumo, type Origen, type PrecioCompra, type ProveedorOdoo, type PlanComprasMp, type PlanMes } from '@/lib/plan-compras-mp-tipos';
 import { leerPolitica, type PoliticaGuardada } from '@/lib/supabase/plan-compras-politica';
 import { leerReglasOdoo } from './reglas-reabastecimiento';
 import { getCumplimientoProveedores } from './cumplimiento-proveedores';
 import { addDaysIso } from '@/lib/date';
 import type { LeadTimeReal } from '@/lib/plan-compras-mp-tipos';
 import politicaJson from '@/data/plan-compras-politica.json';
+import ocIgnoradasJson from '@/data/plan-compras-oc-ignoradas.json';
 
 export type { Clase, Estado, FilaInsumo, Origen, PlanComprasMp, PlanMes } from '@/lib/plan-compras-mp-tipos';
 
@@ -283,7 +284,24 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
 
   const ids = base.insumos.map((i) => i.productId);
   const idsClave = `${ids.length}:${ids.reduce((x, y) => (x * 31 + y) % 1_000_000_007, 7)}`;
-  const [ocs, reglas, plazos, ocLineas] = await Promise.all([conCache(`ocs:${idsClave}`, avisos, () => ocsPendientes(ids)), leerReglasOdoo(ids).catch((e) => { avisos.push(`No se pudieron leer las reglas de reabastecimiento de Odoo: ${e instanceof Error ? e.message : e}`); return new Map(); }), conCache(`plazos:${hoy}`, avisos, (av) => plazosReales(hoy, av)), getOcPendientes(undefined, 'todo').catch((e) => { avisos.push(`No se pudo leer el detalle de las OC (plazos de pago): ${e instanceof Error ? e.message : e}`); return []; })]);
+  const [ocs, reglas, plazos, ocLineasTodas] = await Promise.all([conCache(`ocs:${idsClave}`, avisos, () => ocsPendientes(ids)), leerReglasOdoo(ids).catch((e) => { avisos.push(`No se pudieron leer las reglas de reabastecimiento de Odoo: ${e instanceof Error ? e.message : e}`); return new Map(); }), conCache(`plazos:${hoy}`, avisos, (av) => plazosReales(hoy, av)), getOcPendientes(undefined, 'todo').catch((e) => { avisos.push(`No se pudo leer el detalle de las OC (plazos de pago): ${e instanceof Error ? e.message : e}`); return []; })]);
+
+  // OC vencidas que Compras pidió ignorar (Excel «OC Vencidas»): se saca toda línea de esas OC con fecha prevista ya pasada.
+  // No cuentan como «por llegar» ni para el pago ni el precio; lo que tienen en remito abierto se descuenta del entrante de Odoo.
+  const listaIgnorar = new Set(ocIgnoradasJson.ocs.map((o) => o.oc.trim()));
+  const costoIgn = new Map(base.insumos.map((i) => [i.productId, i.costo]));
+  const ocLineas: OcPendienteLinea[] = [];
+  const lineasIgnoradas: OcIgnoradaLinea[] = [];
+  const ignoradoEnRemito = new Map<number, number>();
+  for (const l of ocLineasTodas) {
+    const vencida = !l.fechaPrevista || l.fechaPrevista < hoy;
+    if (!(listaIgnorar.has(l.orden.trim()) && vencida && l.pendiente > 0)) { ocLineas.push(l); continue; }
+    lineasIgnoradas.push({ orden: l.orden, proveedor: l.proveedor, insumo: l.nombrePantalla, fechaPrevista: l.fechaPrevista, pendiente: l.pendiente, valor: l.pendiente * (costoIgn.get(l.productId) ?? 0), remito: l.remitoAbierto });
+    if (l.remitoAbierto) ignoradoEnRemito.set(l.productId, (ignoradoEnRemito.get(l.productId) ?? 0) + l.pendiente);
+  }
+  lineasIgnoradas.sort((a, b) => a.orden.localeCompare(b.orden) || a.insumo.localeCompare(b.insumo, 'es'));
+  const conSaldo = new Set(lineasIgnoradas.map((l) => l.orden.trim()));
+  const sinSaldo = [...listaIgnorar].filter((o) => !conSaldo.has(o));
 
   // Pago de lo que ya está en camino (Datos AC, AD, AE): qué parte está pagada (anticipo), a cuántos días se paga y qué parte lleva IVA.
   const tablaProv = new Map(POL.proveedores.map((p) => [p.n.trim(), p]));
@@ -361,9 +379,10 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
 
   // Buckets de OC por llegar (Datos L, M, N, O): lo que vence en el mes en curso, en el +1, +2 y +3; lo vencido o más lejano cae en el 2.º mes.
   const bucketOc = (i: InsumoBase): [number, number, number, number] => {
-    const lineas = ocs.get(i.productId) ?? [];
+    const lineas = (ocs.get(i.productId) ?? []).filter((o) => !(listaIgnorar.has(o.orden.trim()) && (!o.fecha || o.fecha < hoy)));
     const enMes = (m: number) => lineas.filter((o) => o.fecha && o.fecha >= hoy && o.fecha.slice(0, 7) === mesesMotor[m]).reduce((s, o) => s + o.u, 0);
-    const AT = i.entrante;
+    // Entrante de Odoo menos lo que está en remitos abiertos de OC vencidas ignoradas.
+    const AT = Math.max(0, i.entrante - (ignoradoEnRemito.get(i.productId) ?? 0));
     const [AU, AV, AW, AX] = [enMes(0), enMes(1), enMes(2), enMes(3)];
     const L = Math.min(AT, AU);
     const N = Math.min(AT - L - Math.min(AT - L, AV), AW);
@@ -606,6 +625,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   filas.sort((a, b) => b.consumoHorizontePesos - a.consumoHorizontePesos || a.nombre.localeCompare(b.nombre, 'es'));
   return {
     generado: new Date().toISOString(),
+    ocIgnoradas: { fuente: ocIgnoradasJson.fuente, motivo: ocIgnoradasJson.motivo, lineas: lineasIgnoradas, sinSaldo, totalLista: listaIgnorar.size },
     meses: planBase,
     historia: { meses: historiaMeses, produccionColchones: prod.colchones, produccionSillones: prod.living },
     filas,
