@@ -98,6 +98,12 @@ interface Entrega extends Mov {
   location_id: [number, string];
 }
 
+/** Ubicaciones internas del depósito apto (ver arriba): las usa también LOG 04 · Composición del stock. */
+export async function getUbicacionesAptas(): Promise<number[]> {
+  const internas = await searchReadAll<{ id: number; complete_name: string } & Record<string, unknown>>({ model: 'stock.location', domain: [['usage', '=', 'internal']], fields: ['complete_name'], context: { active_test: false } });
+  return internas.filter((l) => l.complete_name.startsWith('WH/') && !NO_APTA.test(l.complete_name)).map((l) => l.id);
+}
+
 const vacioMes = (mes: string): MesLog05 => ({ mes, futuro: mes > mesActual(), registros: [], otrosDepositos: 0 });
 
 function pasadaAnio(year: number): Promise<Pasada> {
@@ -111,9 +117,7 @@ async function calcularAnio(year: number): Promise<Pasada> {
   const finExcl = `${year + 1}-01-01`;
   const desdeUtc = utcInicioDia(inicioHistoria);
 
-  // Ubicaciones aptas.
-  const internas = await searchReadAll<{ id: number; complete_name: string } & Record<string, unknown>>({ model: 'stock.location', domain: [['usage', '=', 'internal']], fields: ['complete_name'], context: { active_test: false } });
-  const aptas = internas.filter((l) => l.complete_name.startsWith('WH/') && !NO_APTA.test(l.complete_name)).map((l) => l.id);
+  const aptas = await getUbicacionesAptas();
 
   // Despachos a cliente desde el depósito apto (sin devoluciones), de la historia al fin del año.
   const entregasTodas = await searchReadAll<Entrega>({

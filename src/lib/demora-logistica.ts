@@ -78,6 +78,11 @@ interface Unidad {
  * (ajustes, scrap) consumen unidades pero no generan tramos.
  */
 export function asignarInicios(p: { stockInicial: number; inicioHistoria: string; llegadas: Llegada[]; salidas: Salida[] }): Tramo[] {
+  return reconstruirCola(p).tramos;
+}
+
+/** Igual que `asignarInicios`, pero devuelve además las unidades que siguen en stock al final (las más nuevas, con su fecha de disponibilidad). */
+export function reconstruirCola(p: { stockInicial: number; inicioHistoria: string; llegadas: Llegada[]; salidas: Salida[] }): { tramos: Tramo[]; restante: Llegada[] } {
   const cola: Unidad[] = [];
   if (p.stockInicial > 0) cola.push({ fecha: p.inicioHistoria, restante: p.stockInicial });
   for (const l of [...p.llegadas].filter((x) => x.cantidad > 0).sort((a, b) => a.fecha.localeCompare(b.fecha))) cola.push({ fecha: l.fecha, restante: l.cantidad });
@@ -115,7 +120,7 @@ export function asignarInicios(p: { stockInicial: number; inicioHistoria: string
       tramos.push({ salida: s.id, cantidad: q, inicio, fuente: porDemanda ? 'demanda' : 'disponibilidad', dias });
     }
   }
-  return tramos;
+  return { tramos, restante: cola.filter((u) => u.restante > 1e-9).map((u) => ({ fecha: u.fecha, cantidad: u.restante })) };
 }
 
 /** Unidades (cantidad × días) y sumas ponderadas de un conjunto de tramos calculables, más lo no calculable. */

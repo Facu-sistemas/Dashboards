@@ -1,15 +1,24 @@
 ---
+import ComposicionStockApp from './ComposicionStockApp';
 import RotacionStockApp from './RotacionStockApp';
 ---
 
 <div>
   <header class="mb-6">
-    <h2 class="text-lg font-semibold text-slate-100">Rotación de stock</h2>
+    <h2 class="text-lg font-semibold text-slate-100">Composición del stock</h2>
     <p class="mt-1 text-sm text-slate-400">
-      Detalle del indicador LOG-04 del Tablero central: cuánto capital hay inmovilizado en producto final que rota a 90 días o más, separado en Kanban y No Kanban (con y sin pedido), y cuánto cuesta
-      tenerlo parado. Stock a costo y pedidos de venta de Odoo. Solo lectura.
+      LOG 04 del Tablero central: ¿en qué está invertido nuestro stock? Foto a una fecha de corte del producto terminado (Colchones con bases, Sillones y Reventa) valorizado a costo, en tres grupos que
+      suman el 100 %: Kanban, No Kanban con pedido y No Kanban sin pedido. Capas de valoración, pedidos y movimientos de Odoo. Solo lectura.
     </p>
   </header>
 
-  <RotacionStockApp client:load />
+  <ComposicionStockApp client:load />
+
+  <details class="mt-10 rounded-lg border border-slate-800 p-4">
+    <summary class="cursor-pointer text-sm font-semibold text-slate-200">Rotación de stock (dato auxiliar)</summary>
+    <p class="mb-4 mt-2 text-xs text-slate-400">
+      La rotación por días de cobertura deja de ser el criterio del indicador: queda como dato auxiliar, nunca como filtro de los tres grupos ni como objetivo de No Kanban.
+    </p>
+    <RotacionStockApp client:load />
+  </details>
 </div>

@@ -16,7 +16,7 @@ export const ANCLAS: Record<string, string> = {
   'prev-vs-correctivo': 'Preventivo vs correctivo',
   'costo-logistico': 'Costo logístico ·',
   'costo-m3': 'Índice ·',
-  'stock-rotacion': 'Stock con ',
+  'stock-rotacion': 'No Kanban con pedido · valor',
   'stock-sin-pedido': 'Plata inmovilizada sin pedido',
   'demora-produccion-remito': 'LOG 05Demora logística de despacho',
   'desvio-entrega': 'Cumplimiento por mes',

@@ -1,0 +1,331 @@
+import { useState, type ReactNode } from 'react';
+import QueryProvider from '@/components/QueryProvider';
+import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import LastUpdated from '@/components/shared/LastUpdated';
+import LogisticaSyncButton from '@/components/logistica/LogisticaSyncButton';
+import { clasificarProducto, participacion, sumarClasificaciones, totalValorizado, TRAMOS_ESPERA, type ClasificacionProducto, type ProductoCorte, type TramoEspera } from '@/lib/composicion-stock';
+
+type Familia = 'colchones' | 'sillones' | 'reventa';
+interface ProductoApi extends Omit<ProductoCorte, 'maximo'> {
+  maximoVigente: number | null;
+  costoOrigen: 'capas de valoración' | 'sin costo confiable';
+}
+interface Resp {
+  corte: string;
+  hoy: boolean;
+  generado: string;
+  productos: ProductoApi[];
+  unidadesTotales: number;
+  sinReconstruccion: number;
+}
+
+const n0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+const n1 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const pesos = (v: number) => `$${v.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
+const pesosM = (v: number) => `$${n1.format(v / 1_000_000)} M`;
+const pct = (v: number | null) => (v === null ? '—' : `${n1.format(v)} %`);
+const fechaLarga = (iso: string) => iso.split('-').reverse().join('/');
+const FAMILIAS: [Familia, string][] = [
+  ['colchones', 'Colchones'],
+  ['sillones', 'Sillones'],
+  ['reventa', 'Reventa'],
+];
+const COLOR_ESPERA: Record<TramoEspera, string> = { verde: 'rgb(var(--status-green))', amarillo: 'rgb(var(--status-yellow))', rojo: 'rgb(var(--status-red))' };
+const AZUL = 'rgb(var(--brand-400, 96 165 250))';
+
+const th = 'px-2 py-2 text-left font-semibold';
+const thR = 'px-2 py-2 text-right font-semibold';
+const td = 'px-2 py-1.5';
+const tdR = 'px-2 py-1.5 text-right tabular-nums';
+const chip = (activo: boolean) => `rounded border px-2 py-1 ${activo ? 'border-slate-100 bg-slate-100 text-slate-900' : 'border-slate-700 text-slate-300'}`;
+const tarjeta = 'rounded-lg border border-slate-800 bg-slate-900 p-5';
+
+function Tarjeta({ titulo, hint, children, sub, color, derecha }: { titulo: string; hint: string; children: ReactNode; sub?: ReactNode; color?: string; derecha?: ReactNode }) {
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900 p-4" title={hint}>
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{titulo}</p>
+      <div className="mt-2 flex items-end justify-between gap-3">
+        <p className="text-3xl font-semibold text-slate-100" style={color ? { color } : undefined}>{children}</p>
+        {derecha && <p className="pb-1 text-sm font-semibold" style={color ? { color } : undefined}>{derecha}</p>}
+      </div>
+      {sub && <p className="mt-1 text-xs text-slate-400">{sub}</p>}
+    </div>
+  );
+}
+
+type OrdenFila = 'nombre' | 'stock' | 'pendiente' | 'k' | 'con' | 'sin' | 'costo' | 'valor' | 'espera';
+
+function hoyIso(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+}
+function finMesAnterior(hoy: string): string {
+  const d = new Date(`${hoy.slice(0, 7)}-01T00:00:00Z`);
+  d.setUTCDate(0);
+  return d.toISOString().slice(0, 10);
+}
+
+function Inner() {
+  const hoy = hoyIso();
+  const [corte, setCorte] = useState(hoy);
+  const [fam, setFam] = useState<Familia | 'todas'>('todas');
+  const [pol, setPol] = useState<'todos' | 'kanban' | 'no-kanban'>('todos');
+  const [producto, setProducto] = useState(0);
+  const [usarMaximo, setUsarMaximo] = useState(false);
+  const [orden, setOrden] = useState<{ k: OrdenFila; desc: boolean }>({ k: 'valor', desc: true });
+  const q = useApiQuery<Resp>(['logistica-composicion-stock', corte], `/api/logistica-composicion-stock?corte=${corte}`);
+  const d = q.data;
+
+  const todas = (d?.productos ?? []).map((p) => ({ p, c: clasificarProducto({ ...p, maximo: usarMaximo ? p.maximoVigente : null }) }));
+  const pasa = (p: ProductoApi) => (fam === 'todas' || p.familia === fam) && (pol === 'todos' || (pol === 'kanban') === p.kanban) && (producto === 0 || p.id === producto);
+  const filas = todas.filter((x) => pasa(x.p));
+  const t: ClasificacionProducto = sumarClasificaciones(filas.map((x) => x.c));
+  const total = totalValorizado(t);
+  const hayFiltro = fam !== 'todas' || pol !== 'todos' || producto !== 0;
+  const opcionesProducto = todas.filter((x) => (fam === 'todas' || x.p.familia === fam) && (pol === 'todos' || (pol === 'kanban') === x.p.kanban)).map((x) => x.p).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const sinMaximoU = t.kSinMaximo.u;
+
+  const clave = (x: (typeof filas)[number]): number | string => {
+    const espera = x.p.inicios?.length ? Math.max(...x.p.inicios.map((i) => i.dias)) : -1;
+    switch (orden.k) {
+      case 'nombre': return x.p.nombre;
+      case 'stock': return x.p.stock;
+      case 'pendiente': return x.p.pendiente;
+      case 'k': return x.c.kanban.v;
+      case 'con': return x.c.conPedido.v;
+      case 'sin': return x.c.sinPedido.v;
+      case 'costo': return x.p.valor !== null && x.p.stock > 0 ? x.p.valor / x.p.stock : -1;
+      case 'espera': return espera;
+      default: return totalValorizado(x.c).v;
+    }
+  };
+  const ordenadas = [...filas].sort((a, b) => {
+    const x = clave(a);
+    const y = clave(b);
+    const c = typeof x === 'string' ? x.localeCompare(String(y), 'es') : Number(x) - Number(y);
+    return orden.desc ? -c : c;
+  });
+  const ordenar = (k: OrdenFila, descPrimero = true) => setOrden((o) => (o.k === k ? { k, desc: !o.desc } : { k, desc: descPrimero }));
+  const ord = (k: OrdenFila, descPrimero = true) => ({ onClick: () => ordenar(k, descPrimero), style: { cursor: 'pointer' } as const });
+  const flecha = (k: OrdenFila) => (orden.k === k ? (orden.desc ? ' ↓' : ' ↑') : '');
+
+  // Desglose del stock sin pedido por categoría de Odoo.
+  const porCategoria = new Map<string, { u: number; v: number; sin90: number }>();
+  for (const x of filas) {
+    if (x.c.sinPedido.u <= 0) continue;
+    const a = porCategoria.get(x.p.categoria) ?? { u: 0, v: 0, sin90: 0 };
+    a.u += x.c.sinPedido.u;
+    a.v += x.c.sinPedido.v;
+    a.sin90 += x.c.sinPedidoSinDespacho.v;
+    porCategoria.set(x.p.categoria, a);
+  }
+
+  function exportar() {
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const num = (v: number) => String(Math.round(v * 100) / 100).replace('.', ',');
+    const cab = ['Producto', 'Categoría', 'Familia', 'Política', 'Stock al corte (un.)', 'Demanda pendiente (un.)', 'Kanban (un.)', 'No Kanban con pedido (un.)', 'No Kanban sin pedido (un.)', 'Costo unitario', 'Valor Kanban', 'Valor No Kanban con pedido', 'Valor No Kanban sin pedido', 'Valor total', 'Estado del costo', 'Espera máxima con pedido (días)', 'Despachado 90 días (un.)'];
+    const lineas = ordenadas.map(({ p, c }) => [p.nombre, p.categoria, p.familia, p.kanban ? 'Kanban' : 'No Kanban', num(p.stock), num(p.pendiente), num(c.kanban.u), num(c.conPedido.u), num(c.sinPedido.u), p.valor !== null && p.stock > 0 ? num(p.valor / p.stock) : '', num(c.kanban.v), num(c.conPedido.v), num(c.sinPedido.v), num(totalValorizado(c).v), p.costoOrigen, p.inicios?.length ? Math.max(...p.inicios.map((i) => i.dias)) : '', num(p.despachado90)]);
+    const csv = [cab, ...lineas].map((l) => l.map(esc).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `LOG04-composicion-stock-${corte}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const barra = [
+    { id: 'k', nombre: 'Kanban', v: t.kanban.v, color: 'rgb(var(--status-green))' },
+    { id: 'con', nombre: 'No Kanban con pedido', v: t.conPedido.v, color: '#60a5fa' },
+    { id: 'sin', nombre: 'No Kanban sin pedido', v: t.sinPedido.v, color: 'rgb(var(--status-red))' },
+  ];
+  const sumaUnidades = t.kanban.u + t.conPedido.u + t.sinPedido.u;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="font-semibold uppercase tracking-wide text-slate-400">Corte</span>
+        <input type="date" value={corte} max={hoy} onChange={(e) => e.target.value && setCorte(e.target.value > hoy ? hoy : e.target.value)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200" title="Foto del stock al final de ese día. Hoy = situación actual; un mes cerrado = su último día. Los días no se suman como flujo mensual." />
+        <button type="button" className={chip(corte === hoy)} onClick={() => setCorte(hoy)}>Hoy</button>
+        <button type="button" className={chip(corte === finMesAnterior(hoy))} onClick={() => setCorte(finMesAnterior(hoy))} title="Último día del mes anterior">Cierre del mes anterior</button>
+        <span className="ml-3 font-semibold uppercase tracking-wide text-slate-400">Categoría</span>
+        <button type="button" className={chip(fam === 'todas')} onClick={() => { setFam('todas'); setProducto(0); }}>Todas</button>
+        {FAMILIAS.map(([k, n]) => <button key={k} type="button" className={chip(fam === k)} onClick={() => { setFam(k); setProducto(0); }}>{n}</button>)}
+        <span className="ml-3 font-semibold uppercase tracking-wide text-slate-400">Política</span>
+        {([['todos', 'Todas'], ['kanban', 'Kanban'], ['no-kanban', 'No Kanban']] as const).map(([k, n]) => <button key={k} type="button" className={chip(pol === k)} onClick={() => { setPol(k); setProducto(0); }}>{n}</button>)}
+        <span className="ml-3 font-semibold uppercase tracking-wide text-slate-400">Producto</span>
+        <select value={producto} onChange={(e) => setProducto(Number(e.target.value))} className="max-w-[16rem] rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200">
+          <option value={0}>Todos</option>
+          {opcionesProducto.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+        </select>
+        <button type="button" className="ml-2 rounded border border-slate-700 px-2 py-1 text-slate-300 hover:bg-slate-800" onClick={() => { setCorte(hoy); setFam('todas'); setPol('todos'); setProducto(0); setUsarMaximo(false); }}>Restablecer</button>
+        <span className="ml-auto flex items-center gap-3"><LastUpdated dataUpdatedAt={q.dataUpdatedAt} /><LogisticaSyncButton /></span>
+      </div>
+
+      {q.isError && !d && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
+      {q.isLoading && !d && <div className="h-48 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />}
+
+      {d && (
+        <>
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-5" title="DE DÓNDE SALE: suma de las capas de valoración (stock.valuation.layer) de producto terminado (Colchones incluye bases, Sillones y Reventa) creadas hasta el fin del día de corte. Es costo de inventario histórico del corte, no el costo actual ni precio de venta ni facturación. Sin materias primas, PI / Block Espuma, scrap ni servicios.">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Stock total · valor a costo{hayFiltro ? ' · con filtros' : ''}</p>
+                <p className="mt-2 text-4xl font-semibold text-slate-100">{pesosM(total.v)}</p>
+                <p className="mt-1 text-xs text-slate-400">{n0.format(total.u)} unidades valorizadas · corte {fechaLarga(d.corte)}{d.hoy ? ' (hoy, calculado ' + new Date(d.generado).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) + ')' : ''}</p>
+              </div>
+              <div className="text-right text-xs text-slate-400">
+                <p className="text-sm font-semibold text-slate-200">100 % del valor calculable</p>
+                <p className="mt-1 text-yellow-400">{d.hoy ? 'Situación actual' : 'Reconstrucción estimada al corte'} · piloto</p>
+                {t.sinValorar > 0 && <p className="mt-1 text-yellow-400" title="Productos con stock y sin costo positivo en las capas de valoración: no se convierten en $0 ni se reparten en ningún grupo.">{n0.format(t.sinValorar)} unidades sin costo confiable (fuera de los valores)</p>}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <Tarjeta titulo="Kanban" color="rgb(var(--status-green))" derecha={pct(participacion(t.kanban.v, total.v))} sub={`${n0.format(t.kanban.u)} unidades · stock previsto + excedente`} hint="Todo el stock físico de productos Kanban, tenga o no pedido, valorizado a costo. Kanban = colchón (incluye bases) sin la ruta MTO en Odoo; hoy no existe Kanban en Sillones ni Reventa. No se repite en No Kanban con pedido.">
+              {pesosM(t.kanban.v)}
+            </Tarjeta>
+            <Tarjeta titulo="No Kanban con pedido" color={AZUL} derecha={pct(participacion(t.conPedido.v, total.v))} sub={`${n0.format(t.conPedido.u)} unidades · mercadería comprometida`} hint="Unidades físicas No Kanban asignadas a demanda confirmada pendiente de entrega, hasta el menor entre stock y demanda de cada variante (stock 30 y demanda 50 = 30 con pedido y 0 sin pedido; stock 50 y demanda 30 = 30 con pedido y 20 sin pedido). Es un techo potencialmente despachable: los bloqueos comerciales o de calidad no se pueden verificar todavía.">
+              {pesosM(t.conPedido.v)}
+            </Tarjeta>
+            <Tarjeta titulo="No Kanban sin pedido" color="rgb(var(--status-red))" derecha={pct(participacion(t.sinPedido.v, total.v))} sub={`${n0.format(t.sinPedido.u)} unidades · stock no comprometido`} hint="Resto del stock No Kanban que ningún pedido pendiente cubre. Incluye productos con ventas recientes: no se filtra por días de rotación. Reventa puede tener stock de compra previsto, por eso no se atribuye todo a exceso de fabricación.">
+              {pesosM(t.sinPedido.v)}
+            </Tarjeta>
+          </div>
+
+          <div className={tarjeta}>
+            <h4 className="text-sm font-semibold text-slate-100">Composición del stock · 100 %</h4>
+            <div className="mt-3 flex h-10 w-full overflow-hidden rounded">
+              {barra.map((b) => (b.v > 0 ? <div key={b.id} className="flex items-center justify-center text-xs font-semibold text-slate-950" style={{ width: `${(b.v / (total.v || 1)) * 100}%`, background: b.color }} title={`${b.nombre}: ${pesos(b.v)} (${pct(participacion(b.v, total.v))})`}>{(b.v / (total.v || 1)) > 0.07 ? pesosM(b.v) : ''}</div> : null))}
+            </div>
+            <p className="mt-2 text-xs text-slate-400">
+              Kanban {pct(participacion(t.kanban.v, total.v))} + No Kanban con pedido {pct(participacion(t.conPedido.v, total.v))} + No Kanban sin pedido {pct(participacion(t.sinPedido.v, total.v))} = 100 %
+            </p>
+            <p className="mt-1 text-xs text-slate-500" title="Control de conciliación: las unidades de los tres grupos tienen que sumar el stock valorizado del mismo corte y filtro, sin duplicados.">
+              Control: {n0.format(t.kanban.u)} + {n0.format(t.conPedido.u)} + {n0.format(t.sinPedido.u)} = {n0.format(sumaUnidades)} unidades; {sumaUnidades === total.u ? 'cierra con el total valorizado' : 'NO cierra con el total valorizado'}. {t.sinValorar > 0 ? `${n0.format(t.sinValorar)} unidades sin costo confiable quedan afuera.` : 'No hay unidades sin valorizar.'}
+              {d.sinReconstruccion > 0 && ` ${d.sinReconstruccion} productos con pedido no pudieron reconstruir su espera.`}
+            </p>
+          </div>
+
+          <div className={tarjeta}>
+            <h4 className="text-sm font-semibold text-slate-100">No Kanban con pedido · valor disponible pendiente de despacho</h4>
+            <p className="mb-3 text-xs text-slate-400">Apertura por espera desde que la unidad tiene demanda confirmada y está disponible a la vez (la misma fecha de inicio de LOG 05, medida hasta el corte en vez de hasta el despacho). Verde 0–4 días, amarillo 5–10, rojo más de 10.</p>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
+              {TRAMOS_ESPERA.map((tr) => (
+                <div key={tr.id} className="rounded-lg border border-slate-800 bg-slate-950/40 p-4" title={`Unidades No Kanban con pedido cuyo inicio fue hace ${tr.etiqueta.toLowerCase()} al corte, valorizadas a costo.`}>
+                  <p className="text-xs font-semibold" style={{ color: COLOR_ESPERA[tr.id] }}>{tr.etiqueta}</p>
+                  <p className="mt-1 text-2xl font-semibold text-slate-100">{pesosM(t.espera[tr.id].v)}</p>
+                  <p className="text-xs text-slate-400">{n0.format(t.espera[tr.id].u)} unidades · {pct(participacion(t.espera[tr.id].v, t.conPedido.v))}</p>
+                </div>
+              ))}
+              <div className="rounded-lg border border-slate-800 bg-slate-950/40 p-4" title="Unidades con pedido cuya fecha de inicio no se pudo reconstruir. No pasan a verde: se concilian aparte.">
+                <p className="text-xs font-semibold text-slate-400">Sin fecha de inicio</p>
+                <p className="mt-1 text-2xl font-semibold text-slate-100">{pesosM(t.esperaSinInicio.v)}</p>
+                <p className="text-xs text-slate-400">{n0.format(t.esperaSinInicio.u)} unidades · excepciones</p>
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">La suma de los tramos concilia con el valor de la tarjeta de arriba. Bloqueos comerciales y de calidad: pendientes de verificar (el valor es un techo).</p>
+          </div>
+
+          <div className={tarjeta}>
+            <h4 className="text-sm font-semibold text-slate-100">No Kanban sin pedido · detalle de capital sin demanda</h4>
+            <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+              <p className="text-3xl font-semibold" style={{ color: 'rgb(var(--status-red))' }}>{pesosM(t.sinPedido.v)}</p>
+              <div className="text-right text-sm text-slate-300" title={`Subconjunto del stock sin pedido: productos sin despacho efectivo a cliente en los ${90} días terminados al corte. No es la antigüedad de la unidad ni prueba que no haya venta. No se suma al total.`}>
+                <p className="font-semibold">Sin despachos 90 d: {pesosM(t.sinPedidoSinDespacho.v)}</p>
+                <p className="text-xs text-slate-400">Subconjunto del stock sin pedido; no se suma</p>
+              </div>
+            </div>
+            <p className="mb-3 mt-1 text-xs text-slate-400">Incluye unidades sin pedido aunque el producto haya vendido recientemente. Para lo fabricado, el objetivo de gestión es tender a cero; responsabilidad compartida entre Comercial y Producción, no de Logística por sí sola.</p>
+            <div className="max-h-72 overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+                  <tr><th className={th}>Categoría de Odoo</th><th className={thR}>Unidades</th><th className={thR}>Valor a costo</th><th className={thR} title="Valor de los productos de esa categoría sin despacho a cliente en 90 días.">Sin despacho 90 d</th></tr>
+                </thead>
+                <tbody>
+                  {[...porCategoria].sort((a, b) => b[1].v - a[1].v).map(([cat, a]) => (
+                    <tr key={cat} className="border-t border-slate-800 text-slate-200"><td className={td}>{cat}</td><td className={tdR}>{n0.format(a.u)}</td><td className={tdR}>{pesosM(a.v)}</td><td className={tdR}>{pesosM(a.sin90)}</td></tr>
+                  ))}
+                  {porCategoria.size === 0 && <tr><td className={`${td} text-slate-400`} colSpan={4}>No hay stock sin pedido para los filtros elegidos.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className={tarjeta}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <h4 className="text-sm font-semibold text-slate-100">Kanban · composición del valor de stock</h4>
+              <label className="flex items-center gap-2 text-xs text-slate-300" title="No hay máximos aprobados cargados todavía. Con esta opción se usa el nivel máximo vigente del tablero Kanban de hoy, que no está aprobado y puede estar sobredimensionado (la suma de máximos supera por mucho las 1.800 plazas).">
+                <input type="checkbox" checked={usarMaximo} onChange={(e) => setUsarMaximo(e.target.checked)} />
+                Usar el máximo vigente del Kanban (no aprobado)
+              </label>
+            </div>
+            <p className="mt-2 text-3xl font-semibold" style={{ color: 'rgb(var(--status-green))' }}>{pesosM(t.kanban.v)}</p>
+            <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div title="min(stock, máximo) valorizado."><p className="text-xs text-slate-400">Dentro del nivel</p><p className="text-xl font-semibold text-slate-100">{usarMaximo ? pesosM(t.kDentro.v) : '$ a calcular'}</p></div>
+              <div title="max(0, stock − máximo) valorizado."><p className="text-xs text-slate-400">Excedente sobre el máximo</p><p className="text-xl font-semibold text-slate-100">{usarMaximo ? pesosM(t.kExceso.v) : '$ a calcular'}</p></div>
+              <div title="Kanban sin máximo disponible: no se reparte entre dentro y excedente, queda como excepción."><p className="text-xs text-slate-400">Sin máximo</p><p className="text-xl font-semibold text-slate-100">{pesosM(t.kSinMaximo.v)} <span className="text-xs font-normal text-slate-400">({n0.format(sinMaximoU)} un.)</span></p></div>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">{usarMaximo ? 'Máximos vigentes de hoy, no aprobados; dentro + excedente + sin máximo = valor Kanban.' : 'Sin máximos aprobados no se inventa el reparto: queda como excepción visible. La rotación es un dato auxiliar de Kanban y está abajo.'}</p>
+          </div>
+
+          <div className={tarjeta}>
+            <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+              <h4 className="text-sm font-semibold text-slate-100">Detalle auditable por producto · {fechaLarga(d.corte)}</h4>
+              <button type="button" onClick={exportar} className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800" title="Descarga todos los productos con los filtros elegidos, en números (no texto), con unidades y valores de cada grupo.">Exportar (CSV)</button>
+            </div>
+            <p className="mb-3 text-xs text-slate-400">Tocá un encabezado para ordenar. Los tres grupos de unidades suman el stock de cada producto. Costo unitario = valor de las capas ÷ stock al corte.</p>
+            <div className="max-h-[34rem] overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+                  <tr>
+                    <th className={th} {...ord('nombre', false)}>Producto{flecha('nombre')}</th>
+                    <th className={th}>Categoría</th>
+                    <th className={th} title="Kanban = colchón sin la ruta MTO en Odoo hoy.">Política</th>
+                    <th className={thR} {...ord('stock')} title="Unidades físicas al corte (capas de valoración).">Stock{flecha('stock')}</th>
+                    <th className={thR} {...ord('pendiente')} title="Demanda confirmada pendiente de entrega al corte (solo No Kanban).">Pedido pend.{flecha('pendiente')}</th>
+                    <th className={thR} {...ord('k')} title="Valor Kanban.">Kanban{flecha('k')}</th>
+                    <th className={thR} {...ord('con')} title="Valor No Kanban con pedido.">NK con pedido{flecha('con')}</th>
+                    <th className={thR} {...ord('sin')} title="Valor No Kanban sin pedido.">NK sin pedido{flecha('sin')}</th>
+                    <th className={thR} {...ord('costo')} title="Costo unitario al corte.">Costo un.{flecha('costo')}</th>
+                    <th className={thR} {...ord('espera')} title="Días de espera de la unidad con pedido más antigua (desde que tuvo demanda y disponibilidad hasta el corte).">Espera máx.{flecha('espera')}</th>
+                    <th className={thR} {...ord('valor')}>Valor total{flecha('valor')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ordenadas.map(({ p, c }) => {
+                    const espera = p.inicios?.length ? Math.max(...p.inicios.map((i) => i.dias)) : null;
+                    return (
+                      <tr key={p.id} className="border-t border-slate-800 text-slate-200">
+                        <td className={td}>{p.nombre}{p.costoOrigen === 'sin costo confiable' && <span className="ml-1 text-xs text-yellow-400" title="Sin costo confiable: no entra en los valores.">· sin costo</span>}</td>
+                        <td className={`${td} text-slate-400`}>{p.categoria}</td>
+                        <td className={td}>{p.kanban ? 'Kanban' : 'No Kanban'}</td>
+                        <td className={tdR}>{n0.format(p.stock)}</td>
+                        <td className={tdR}>{p.kanban ? '—' : n0.format(p.pendiente)}</td>
+                        <td className={tdR}>{c.kanban.v ? pesosM(c.kanban.v) : '—'}</td>
+                        <td className={tdR}>{c.conPedido.v ? pesosM(c.conPedido.v) : '—'}</td>
+                        <td className={tdR}>{c.sinPedido.v ? pesosM(c.sinPedido.v) : '—'}</td>
+                        <td className={tdR}>{p.valor !== null && p.stock > 0 ? pesos(p.valor / p.stock) : '—'}</td>
+                        <td className={tdR} style={espera === null ? undefined : { color: espera <= 4 ? COLOR_ESPERA.verde : espera <= 10 ? COLOR_ESPERA.amarillo : COLOR_ESPERA.rojo }}>{espera === null ? '—' : `${espera} d`}</td>
+                        <td className={`${tdR} font-semibold`}>{pesosM(totalValorizado(c).v)}</td>
+                      </tr>
+                    );
+                  })}
+                  {ordenadas.length === 0 && <tr><td className={`${td} text-slate-400`} colSpan={11}>No hay stock para los filtros elegidos.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">Piloto: las cifras históricas son una reconstrucción con las capas de valoración y los movimientos de Odoo (sin inventario a fecha para contrastar). Falta conciliar contra Inventario a fecha, la clasificación histórica de política y los bloqueos antes de dejar de ser piloto.</p>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function ComposicionStockApp() {
+  return (
+    <QueryProvider>
+      <Inner />
+    </QueryProvider>
+  );
+}

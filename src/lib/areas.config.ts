@@ -231,7 +231,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'kanban', name: 'Kanban' },
       { slug: 'entregas', name: 'Entregas' },
       { slug: 'costos-logisticos', name: 'Costos logísticos' },
-      { slug: 'rotacion-stock', name: 'Rotación de stock' },
+      { slug: 'rotacion-stock', name: 'Composición del stock' },
     ],
   },
   {
