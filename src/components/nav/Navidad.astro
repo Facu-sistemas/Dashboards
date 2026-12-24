@@ -1,0 +1,96 @@
+---
+// Capa navideña local: luces, nieve y botón para apagarla. Lógica entera en el script; el estilo, en styles/navidad.css.
+---
+<div id="navidad-luces" aria-hidden="true"></div>
+<canvas id="navidad-nieve" aria-hidden="true"></canvas>
+<div id="navidad-saludo" role="status">🎄 ¡Felices fiestas, equipo Frontera Living! 🎅</div>
+<button id="navidad-toggle" type="button" title="Prender / apagar clima navideño" aria-label="Prender o apagar clima navideño">🎄</button>
+
+<script is:inline>
+  (function () {
+    var root = document.documentElement;
+    var KEY = 'navidad';
+    var luces = document.getElementById('navidad-luces');
+    var canvas = document.getElementById('navidad-nieve');
+    var saludo = document.getElementById('navidad-saludo');
+    var btn = document.getElementById('navidad-toggle');
+    if (!luces || !canvas || !btn) return;
+    // Fuera del 24-25/12/2026 la capa no existe: se saca el markup y no corre nada.
+    var hoy = new Date();
+    if (hoy.getFullYear() !== 2026 || hoy.getMonth() !== 11 || hoy.getDate() < 24 || hoy.getDate() > 25) {
+      [luces, canvas, saludo, btn].forEach(function (el) { if (el) el.remove(); });
+      return;
+    }
+    var ctx = canvas.getContext('2d');
+    var COLORES = ['#ef4444', '#22c55e', '#facc15', '#38bdf8'];
+
+    function dibujarLuces() {
+      var w = window.innerWidth;
+      var paso = w < 640 ? 34 : 44;
+      var n = Math.ceil(w / paso) + 1;
+      var html = '<svg viewBox="0 0 ' + w + ' 34" preserveAspectRatio="none"><path fill="none" stroke="#374151" stroke-width="1.6" d="M0 3';
+      var bulbos = '';
+      for (var s = 0; s < n; s++) {
+        var x0 = s * paso, x1 = x0 + paso;
+        html += ' Q' + (x0 + paso / 2) + ' 17 ' + x1 + ' 3';
+        // El punto medio de una curva cuadrática con control en y=17 cae a y=10.
+        bulbos += '<i style="left:' + (x0 + paso / 2) + 'px;top:' + 10 + 'px;--c:' + COLORES[s % COLORES.length] + ';animation-delay:' + ((s % 5) * 0.45) + 's"></i>';
+      }
+      luces.innerHTML = html + '"/></svg>' + bulbos;
+    }
+
+    var flakes = [], raf = 0, W = 0, H = 0;
+    function medir() {
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth; H = window.innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var cant = W < 640 ? 45 : 90;
+      flakes = [];
+      for (var i = 0; i < cant; i++) flakes.push({
+        x: Math.random() * W, y: Math.random() * H,
+        r: 1 + Math.random() * 2.6, v: 0.35 + Math.random() * 0.9, f: Math.random() * 6.28
+      });
+    }
+    function paso() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      for (var i = 0; i < flakes.length; i++) {
+        var p = flakes[i];
+        p.f += 0.012; p.y += p.v; p.x += Math.sin(p.f) * 0.5;
+        if (p.y > H + 4) { p.y = -4; p.x = Math.random() * W; }
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
+      }
+      raf = requestAnimationFrame(paso);
+    }
+    function nieve(on) {
+      cancelAnimationFrame(raf);
+      canvas.style.display = on ? '' : 'none';
+      if (on) { medir(); raf = requestAnimationFrame(paso); } else ctx.clearRect(0, 0, W, H);
+    }
+    function aplicar(on) {
+      if (on) root.setAttribute('data-navidad', ''); else root.removeAttribute('data-navidad');
+      luces.style.display = on ? '' : 'none';
+      if (saludo && !on) saludo.remove();
+      nieve(on);
+    }
+
+    dibujarLuces();
+    aplicar(root.hasAttribute('data-navidad'));
+    var t;
+    window.addEventListener('resize', function () {
+      clearTimeout(t);
+      t = setTimeout(function () { dibujarLuces(); if (root.hasAttribute('data-navidad')) medir(); }, 150);
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (!root.hasAttribute('data-navidad')) return;
+      cancelAnimationFrame(raf);
+      if (!document.hidden) raf = requestAnimationFrame(paso);
+    });
+    btn.addEventListener('click', function () {
+      var on = !root.hasAttribute('data-navidad');
+      try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch (e) {}
+      aplicar(on);
+    });
+  })();
+</script>
