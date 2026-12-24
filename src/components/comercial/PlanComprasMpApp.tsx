@@ -435,7 +435,7 @@ function Contenido() {
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-900/60">
           <span className="inline-block transition-transform group-open:rotate-90">▸</span>
           <Tip text={TIP.estado} className="cursor-help border-b border-dotted border-slate-600">2. Dónde estamos respecto de la política</Tip>
-          <span className="text-xs font-normal text-slate-500">{estado ? `filtrando el detalle por «${estado}»` : 'grupos por estado del stock; clic en uno para filtrar el detalle'}</span>
+          <span className="text-xs font-normal text-slate-500">{estado ? `filtrando el detalle por «${estado}»` : 'grupos por estado del stock, alertas de quiebre y capital inmovilizado'}</span>
         </summary>
         <div className="overflow-x-auto border-t border-slate-800">
           <table className="w-full text-sm">
@@ -458,10 +458,8 @@ function Contenido() {
             </tbody>
           </table>
         </div>
-      </details>
-
-      <section>
-        <h3 className="mb-2 text-sm font-semibold text-slate-200">Alertas y capital inmovilizado</h3>
+        <section className="border-t border-slate-800 p-3">
+          <h3 className="mb-2 text-sm font-semibold text-slate-200">Alertas y capital inmovilizado</h3>
         <div className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Kpi label="Hay que pedir ya" value={N(sinEstado.filter((f) => f.estado === 'Bajo seguridad · hay que pedir').length)} nota={`$${M(sum(sinEstado.filter((f) => f.estado === 'Bajo seguridad · hay que pedir'), (f) => f.faltaPesos))}M de falta`} tip="Insumos bajo la seguridad que, aunque llegue lo ya pedido, no alcanzan." />
           <Kpi label="Clase A bajo seguridad" value={N(filas.filter((f) => f.clase === 'A' && f.estado.startsWith('Bajo seguridad')).length)} nota={`$${M(sum(filas.filter((f) => f.clase === 'A' && f.estado.startsWith('Bajo seguridad')), (f) => f.faltaPesos))}M de falta`} tip="Los insumos más importantes por consumo ($) que están por debajo de su seguridad." />
@@ -508,7 +506,8 @@ function Contenido() {
           </table>
         </div>
         {quiebres.length > 40 && <p className="mt-1 text-xs text-slate-500">Se muestran los primeros 40 de {N(quiebres.length)}.</p>}
-      </section>
+        </section>
+      </details>
 
       <section>
         <div className="mb-2 flex flex-wrap items-center gap-3">
