@@ -162,10 +162,10 @@ function Contenido() {
   const exportar = () =>
     descargarCsv(
       `presupuesto_compras_${serie}.csv`,
-      [...ENCABEZADO, ...meses.map((m) => `${def.label} ${m.etiqueta}`), 'Total'],
+      [...ENCABEZADO, ...meses.map((m) => `${def.label} ${m.etiqueta}`), 'Total', 'Motivo del inmovilizado', 'Falta para la seguridad ($)'],
       filas.map((f) => {
         const v = serieDe(f, serie, nm);
-        return [...datosFila(f), ...v.map((x) => Math.round(x * 100) / 100), Math.round(sum(v, (x) => x) * 100) / 100];
+        return [...datosFila(f), ...v.map((x) => Math.round(x * 100) / 100), Math.round(sum(v, (x) => x) * 100) / 100, f.motivoInmovilizado, Math.round(f.faltaPesos)];
       }),
     );
   const paraExportar = (): ExportPresupuesto => ({
@@ -183,7 +183,8 @@ function Contenido() {
     escenario: !!escenario,
     meses: meses.map((m) => m.etiqueta),
     encabezado: ENCABEZADO,
-    filas: filas.map((f) => ({ datos: datosFila(f), serie: serieDe(f, serie, nm).map((x) => Math.round(x * 100) / 100) })),
+    filas: filas.map((f) => ({ datos: datosFila(f), serie: serieDe(f, serie, nm).map((x) => Math.round(x * 100) / 100), final: [f.motivoInmovilizado, Math.round(f.faltaPesos)] })),
+    encabezadoFinal: ['Motivo del inmovilizado', 'Falta para la seguridad ($)'],
     colsPesos: [9, 18],
     plan: FILAS_PLAN.map(([k, label]) => ({ concepto: label, valores: meses.map((m) => m[k]) })),
   });
@@ -253,6 +254,7 @@ function Contenido() {
               <th colSpan={8} className="sticky left-0 z-30 bg-slate-900 px-2 py-1 text-left">Identificación</th>
               <th colSpan={12} className="px-2 py-1 text-left">Política y stock</th>
               <th colSpan={nm + 1} className="bg-accent-amber/10 px-2 py-1 text-left text-slate-300">{def.label} por mes</th>
+              <th colSpan={2} className="px-2 py-1 text-left">Inmovilizado y faltante</th>
             </tr>
             <tr className="border-b border-slate-800 bg-slate-900">
               <Th className="sticky left-0 z-30 min-w-56 bg-slate-900 text-left">Insumo</Th>
@@ -277,6 +279,8 @@ function Contenido() {
               <Th tip={TIP.estado} className="text-left">Estado</Th>
               {meses.map((m, i) => <Th key={m.mes} tip={i === 0 ? `${def.tip} ${m.etiqueta} es el mes en curso.` : def.tip} className="bg-accent-amber/5 text-right">{m.etiqueta}</Th>)}
               <Th className="bg-accent-amber/5 text-right">Total</Th>
+              <Th tip="Por qué ese stock cuenta como capital inmovilizado: sin consumo, sin movimiento en 3 meses o stock físico por encima del máximo (las OC en camino no cuentan)." className="text-left">Motivo del inmovilizado</Th>
+              <Th tip="Falta para la seguridad ($): en los insumos bajo la seguridad, (seguridad − stock de hoy) × costo. No descuenta las OC en camino." className="text-right">Falta seguridad ($)</Th>
             </tr>
             <tr className="border-b border-slate-700 bg-slate-900/80 font-medium text-slate-100">
               <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filas.length)})</td>
@@ -285,6 +289,8 @@ function Contenido() {
               <td />
               {totalesMes.map((x, i) => <td key={i} className={cel}>{def.pesos ? `$${M(x)}M` : <span className="text-slate-500" title="Suma de unidades distintas: solo de referencia">{D(x)}</span>}</td>)}
               <td className={cel}>{def.pesos ? `$${M(sum(totalesMes, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesMes, (x) => x))}</span>}</td>
+              <td />
+              <td className={cel}>${M(sum(filas, (f) => f.faltaPesos))}M</td>
             </tr>
           </thead>
           <tbody className="tabular-nums">
@@ -314,6 +320,8 @@ function Contenido() {
                   <td className="whitespace-nowrap px-2 py-1 text-slate-300"><span className={`mr-1.5 inline-block h-2 w-2 rounded-sm ${COLOR_ESTADO[f.estado]}`} />{f.estado}</td>
                   {v.map((x, i) => <td key={i} className={`${cel} bg-accent-amber/5 ${Math.abs(x) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtSerie(x)}</td>)}
                   <td className={`${cel} bg-accent-amber/5 font-medium text-slate-100`}>{fmtSerie(sum(v, (x) => x))}</td>
+                  <td className="max-w-64 truncate px-2 py-1 text-slate-400" title={f.motivoInmovilizado}>{f.motivoInmovilizado || '—'}</td>
+                  <td className={`${cel} ${f.faltaPesos > 0 ? 'text-accent-rose' : 'text-slate-600'}`}>{f.faltaPesos > 0 ? `$${N(f.faltaPesos)}` : '—'}</td>
                 </tr>
               );
             })}

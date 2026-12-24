@@ -10,7 +10,9 @@ export interface ExportPresupuesto {
   meses: string[];
   /** Columnas de identificación y política (las mismas del CSV). */
   encabezado: string[];
-  filas: { datos: (string | number)[]; serie: number[] }[];
+  filas: { datos: (string | number)[]; serie: number[]; final: (string | number)[] }[];
+  /** Columnas que van después del Total (motivo del inmovilizado, falta para la seguridad). */
+  encabezadoFinal: string[];
   /** Índices (dentro de encabezado) de columnas en $. */
   colsPesos: number[];
   plan: { concepto: string; valores: number[] }[];
@@ -31,18 +33,20 @@ export async function descargarExcelPresupuesto(x: ExportPresupuesto) {
   ws.addRow([x.titulo]).font = { bold: true, size: 14 };
   ws.addRow([`${x.escenario ? 'ESCENARIO con plan de producción editado · ' : ''}Ver por mes: ${x.serie} · Filtros: ${x.filtros} · Generado: ${generado()}`]).font = { italic: true, color: { argb: 'FF64748B' } };
   ws.addRow([]);
-  const enc = [...x.encabezado, ...x.meses, 'Total'];
+  const enc = [...x.encabezado, ...x.meses, 'Total', ...x.encabezadoFinal];
   const h = ws.addRow(enc);
   h.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   h.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
   h.height = 32;
   h.eachCell((c, col) => {
-    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col > x.encabezado.length ? 'FFC2620E' : 'FF1E3A5F' } };
+    const enSerie = col > x.encabezado.length && col <= x.encabezado.length + x.meses.length + 1;
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: enSerie ? 'FFC2620E' : col > x.encabezado.length ? 'FF64748B' : 'FF1E3A5F' } };
   });
-  for (const f of x.filas) ws.addRow([...f.datos, ...f.serie.map((v) => (Math.abs(v) < 0.005 ? null : v)), f.serie.reduce((a, v) => a + v, 0) || null]);
+  for (const f of x.filas) ws.addRow([...f.datos, ...f.serie.map((v) => (Math.abs(v) < 0.005 ? null : v)), f.serie.reduce((a, v) => a + v, 0) || null, ...f.final.map((v) => (v === 0 || v === '' ? null : v))]);
   const totales = x.meses.map((_, i) => x.filas.reduce((a, f) => a + (f.serie[i] ?? 0), 0));
   // En unidades no se suma: mezcla metros, kilos y unidades.
   if (x.enPesos) ws.addRow(['Total', ...x.encabezado.slice(1).map(() => null), ...totales, totales.reduce((a, v) => a + v, 0)]).font = { bold: true };
+  const nSerie = x.encabezado.length + x.meses.length + 1;
   ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: enc.length } };
 
   const fmtSerie = x.enPesos ? '"$"#,##0' : '#,##0.##';
@@ -53,9 +57,12 @@ export async function descargarExcelPresupuesto(x: ExportPresupuesto) {
     if (idx < x.encabezado.length) {
       col.width = [1, 6].includes(idx) ? 24 : 12;
       if (x.colsPesos.includes(idx)) col.numFmt = '"$"#,##0';
-    } else {
+    } else if (c <= nSerie) {
       col.width = 13;
       col.numFmt = fmtSerie;
+    } else {
+      col.width = c === nSerie + 1 ? 36 : 16;
+      if (c === nSerie + 2) col.numFmt = '"$"#,##0';
     }
   }
 
