@@ -16,7 +16,7 @@ import { presupuestoComercial, presupuestoProduccion } from './presupuestoAreas'
 import { presupuestoCompras } from './presupuestoCompras';
 import { rotacionPersonal } from './rotacionPersonal';
 import { desvioEntrega } from './desvioEntrega';
-import { demoraProduccionRemito } from './demoraProduccionRemito';
+import { demoraLogisticaDespacho } from './demoraLogisticaDespacho';
 import { facturacionObjetivo } from './facturacionObjetivo';
 import { avanceSgc } from './avanceSgc';
 import { presupuestoRrhh } from './presupuestoRrhh';
@@ -63,7 +63,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   presupuestoRrhh,
   avanceSgc,
   facturacionObjetivo,
-  demoraProduccionRemito,
+  demoraLogisticaDespacho,
   cargaM3,
   costoLogistico,
   costoM3,

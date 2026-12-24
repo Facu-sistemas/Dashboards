@@ -18,7 +18,7 @@ export const ANCLAS: Record<string, string> = {
   'costo-m3': 'Índice ·',
   'stock-rotacion': 'Stock con ',
   'stock-sin-pedido': 'Plata inmovilizada sin pedido',
-  'demora-produccion-remito': 'Demora de producción a remito',
+  'demora-produccion-remito': 'LOG 05Demora logística de despacho',
   'desvio-entrega': 'Cumplimiento por mes',
   'plazo-produccion': 'Cumplimiento de plazo de producción',
   'carga-m3': 'Resultado del período',
