@@ -82,11 +82,11 @@ function Th({ tip, children, className = '' }: { tip?: string; children: React.R
 
 function Kpi({ label, value, nota, tip }: { label: string; value: string; nota?: string; tip: string }) {
   return (
-    <Tip text={tip} className="cursor-help">
-      <div className="grid gap-1 rounded-lg border border-slate-800 bg-slate-900 p-3">
-        <span className="text-xs text-slate-400">{label}</span>
+    <Tip text={tip} className="block h-full cursor-help">
+      <div className="flex h-full flex-col gap-1 rounded-lg border border-slate-800 bg-slate-900 p-3">
+        <span className="truncate text-xs text-slate-400">{label}</span>
         <span className="text-2xl font-medium tabular-nums text-slate-100">{value}</span>
-        {nota && <span className="text-xs text-slate-400">{nota}</span>}
+        <span className="line-clamp-2 min-h-8 text-xs leading-4 text-slate-400">{nota ?? ''}</span>
       </div>
     </Tip>
   );
@@ -222,41 +222,44 @@ function Contenido() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <select className={SELECT} value={tipo} onChange={(e) => { setTipo(e.target.value); setCategoria(''); }}>
+      <div className="space-y-2">
+      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <select className={`${SELECT} w-full`} value={tipo} onChange={(e) => { setTipo(e.target.value); setCategoria(''); }}>
           <option value="todo">Materia prima + reventa</option>
           <option value="Materia Prima">Solo materia prima</option>
           <option value="Reventa">Solo reventa</option>
         </select>
-        <select className={SELECT} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+        <select className={`${SELECT} w-full`} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
           <option value="">Todas las categorías</option>
           {categorias.map((c) => <option key={c}>{c}</option>)}
         </select>
-        <select className={SELECT} value={clase} onChange={(e) => setClase(e.target.value)}>
+        <select className={`${SELECT} w-full`} value={clase} onChange={(e) => setClase(e.target.value)}>
           <option value="">Toda clase</option>
           {['A', 'B', 'C', 'Sin consumo'].map((c) => <option key={c}>{c}</option>)}
         </select>
-        <select className={SELECT} value={origen} onChange={(e) => setOrigen(e.target.value)}>
+        <select className={`${SELECT} w-full`} value={origen} onChange={(e) => setOrigen(e.target.value)}>
           <option value="">Todo origen</option>
           {['Local', 'Brasil', 'China'].map((c) => <option key={c}>{c}</option>)}
         </select>
-        <select className={SELECT} value={compraTipo} onChange={(e) => setCompraTipo(e.target.value)} title={TIP.tipo}>
+        <select className={`${SELECT} w-full`} value={compraTipo} onChange={(e) => setCompraTipo(e.target.value)} title={TIP.tipo}>
           <option value="">Compra + / − / Imp.</option>
           {['+', '−', 'Importación'].map((c) => <option key={c}>{c}</option>)}
         </select>
-        <input className={`${SELECT} w-52`} placeholder="Buscar insumo…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
-        <span className="flex-1" />
+        <input className={`${SELECT} w-full`} placeholder="Buscar insumo…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={exportarPresupuesto} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Descargar presupuesto (CSV)</button>
         <button type="button" onClick={exportarMinMax} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Descargar mín/máx para Odoo (CSV)</button>
         <button type="button" onClick={forzar} disabled={forzando} title="Las lecturas de Odoo se guardan unos minutos. Este botón las descarta y vuelve a leer." className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">
           {forzando ? 'Sincronizando…' : 'Forzar sincronización'}
         </button>
-        <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+        <span className="ml-auto"><LastUpdated dataUpdatedAt={q.dataUpdatedAt} /></span>
+      </div>
       </div>
 
       {data.avisos.map((a) => <p key={a} className="rounded border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">{a}</p>)}
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+      <section className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Kpi label="Insumos" value={N(filas.length)} nota={`${N(conPolitica.length)} con consumo proyectado`} tip="Insumos de materia prima y reventa que cumplen los filtros de arriba (los mismos de Compras › Descargas: activos y archivados con stock)." />
         <Kpi label="Valor del stock" value={`$${M(sum(filas, (f) => f.stockPesos))}M`} nota="stock disponible × costo" tip={TIP.stock} />
         <Kpi label={`Compra ${anioFin} (al llegar)`} value={`$${M(sum(filas, (f) => enAnio(f.compra) * f.costo))}M`} nota={`${N(sum(filas, (f) => (enAnio(f.compra) > 0 ? 1 : 0)))} insumos con compra`} tip={TIP.compra} />
