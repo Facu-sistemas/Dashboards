@@ -5,7 +5,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { descargarCsv } from '@/components/finanzas-test/ui';
-import type { FilaInsumo, PlanComprasMp, PlanMes } from '@/lib/plan-compras-mp-tipos';
+import type { FilaInsumo, PlanComprasMp, PlanMes, PrecioCompra } from '@/lib/plan-compras-mp-tipos';
 import { COLOR_ESTADO, Th } from './PlanComprasMpApp';
 import PlanComprasPolitica, { ConFuente } from './PlanComprasPolitica';
 import type { ExportPresupuesto } from './presupuesto-compras-export';
@@ -24,11 +24,11 @@ const sum = <T,>(xs: T[], fn: (x: T) => number) => xs.reduce((a, x) => a + fn(x)
 type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'stockCierreU' | 'pagoP' | 'respaldoU';
 const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
   { v: 'ocEmitirU', label: 'OC a emitir (u)', pesos: false, tip: 'Cantidad a pedir en cada mes: la compra corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el mes en curso.' },
-  { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × costo vigente de Odoo (sin IVA ni arancel).' },
+  { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × precio de su proveedor: la parte del principal a su precio (el de la pestaña Compra de Odoo si cotiza en dólares, o el editado) y la del respaldo local a su precio. Sin IVA ni arancel.' },
   { v: 'compraU', label: 'Compra al llegar (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para no bajar de la seguridad: consumo hasta la próxima revisión + seguridad − lo que hay, redondeado al múltiplo y al mínimo por compra.' },
-  { v: 'compraP', label: 'Compra al llegar ($)', pesos: true, tip: 'Compra al llegar × costo vigente de Odoo (sin IVA).' },
+  { v: 'compraP', label: 'Compra al llegar ($)', pesos: true, tip: 'Compra al llegar × precio de su proveedor (principal y respaldo, cada uno a su precio). Sin IVA.' },
   { v: 'ocLleganU', label: 'OC por llegar (u)', pesos: false, tip: 'OC ya emitidas en Odoo que todavía no llegaron, por mes de llegada prevista (como la planilla: mes en curso y los 3 siguientes; lo vencido o más lejano cae en el mes siguiente al actual). El detalle de cada OC está en Plan de ventas y compras MP › Detalle por insumo.' },
-  { v: 'ocLleganP', label: 'OC por llegar ($)', pesos: true, tip: 'OC por llegar × costo vigente de Odoo (sin IVA).' },
+  { v: 'ocLleganP', label: 'OC por llegar ($)', pesos: true, tip: 'OC por llegar × precio real de esas OC en Odoo (promedio de las líneas pendientes, en pesos al dólar de Odoo). Sin IVA.' },
   { v: 'consumoU', label: 'Consumo proyectado (u)', pesos: false, tip: 'Coeficiente del insumo × driver del mes (producción de colchones, sillones, ventas de colchones, etc. según el plan de abajo). El mes en curso cuenta solo lo que falta.' },
   { v: 'stockCierreU', label: 'Stock al cierre (u)', pesos: false, tip: 'Stock de hoy + OC en camino + compras − consumo, al cierre de cada mes.' },
   { v: 'pagoP', label: 'Pago ($)', pesos: true, tip: 'Cuándo sale la plata: anticipo al emitir (ej. 30 % China) y el resto a los días de la condición desde la llegada; compras en «+» con 21 % de IVA. Incluye las OC en camino.' },
@@ -62,14 +62,13 @@ const FILAS_PLAN: [FilaPlan, string][] = [
 type PlanEdit = Record<FilaPlan, (number | null)[]>;
 
 function serieDe(f: FilaInsumo, s: Serie, nm: number): number[] {
-  const p = (v: number[]) => v.slice(0, nm).map((x) => x * f.costo);
   switch (s) {
     case 'ocEmitirU': return f.ocEmitir.slice(0, nm);
-    case 'ocEmitirP': return p(f.ocEmitir);
+    case 'ocEmitirP': return f.ocEmitirPesos.slice(0, nm);
     case 'compraU': return f.compra.slice(0, nm);
-    case 'compraP': return p(f.compra);
+    case 'compraP': return f.compraPesos.slice(0, nm);
     case 'ocLleganU': return Array.from({ length: nm }, (_, i) => f.ocLlegan[i] ?? 0);
-    case 'ocLleganP': return Array.from({ length: nm }, (_, i) => (f.ocLlegan[i] ?? 0) * f.costo);
+    case 'ocLleganP': return Array.from({ length: nm }, (_, i) => f.ocLleganPesos[i] ?? 0);
     case 'consumoU': return f.consumo.slice(0, nm);
     case 'stockCierreU': return f.stockCierre.slice(0, nm);
     case 'pagoP': return f.pago.slice(0, nm);
@@ -104,6 +103,9 @@ function Contenido() {
   const [recalculando, setRecalculando] = useState(false);
   const [errorEsc, setErrorEsc] = useState('');
   const [exportando, setExportando] = useState<'' | 'excel' | 'pdf'>('');
+  const [precioEdit, setPrecioEdit] = useState<{ productId: number; rol: 'principal' | 'respaldo'; precio: string; moneda: 'ARS' | 'USD'; motivo: string } | null>(null);
+  const [guardandoPrecio, setGuardandoPrecio] = useState(false);
+  const [errorPrecio, setErrorPrecio] = useState('');
 
   const base = q.data;
   const data = escenario ?? base;
@@ -189,8 +191,11 @@ function Contenido() {
     meses: meses.map((m) => m.etiqueta),
     encabezado: [...ENCABEZADO, 'Motivo del inmovilizado', 'Falta para la seguridad ($)'],
     filas: filas.map((f) => ({ datos: [...datosFila(f), f.motivoInmovilizado, Math.round(f.faltaPesos)] })),
-    encabezadoSerie: ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Proveedor'],
-    filasSerie: filasOc.map((f) => ({ datos: [f.nombre, f.categoria, f.clase, unidadCorta(f.unidad), f.origen, f.proveedor], serie: serieDe(f, serie, nm).map((x) => Math.round(x * 100) / 100) })),
+    encabezadoSerie: ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Proveedor principal', 'Precio principal', 'Local / respaldo', 'Precio respaldo'],
+    filasSerie: filasOc.map((f) => {
+      const pr = (x: PrecioCompra | null) => (x ? `${x.moneda} ${x.precio.toLocaleString('es-AR', { maximumFractionDigits: 6 })}${x.editado ? ' (editado)' : ''}` : '');
+      return { datos: [f.nombre, f.categoria, f.clase, unidadCorta(f.unidad), f.origen, f.precioPrincipal.proveedor, pr(f.precioPrincipal), f.precioRespaldo?.proveedor ?? '', pr(f.precioRespaldo)], serie: serieDe(f, serie, nm).map((x) => Math.round(x * 100) / 100) };
+    }),
     colsPesos: [9, 18, 21],
     plan: FILAS_PLAN.map(([k, label]) => ({ concepto: label, valores: meses.map((m) => m[k]) })),
   });
@@ -211,6 +216,113 @@ function Contenido() {
     void qc.invalidateQueries({ queryKey: ['plan-compras-mp'] });
     if (escenario) void recalcular(edit);
   };
+  const guardarPrecio = async (accion: 'guardar' | 'borrar') => {
+    if (!precioEdit) return;
+    setGuardandoPrecio(true);
+    setErrorPrecio('');
+    try {
+      const r = await fetch('/api/plan-compras-precios', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ accion, productId: precioEdit.productId, rol: precioEdit.rol, precio: precioEdit.precio, moneda: precioEdit.moneda, motivo: precioEdit.motivo }) });
+      const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!r.ok || !j.ok) throw new Error(j.error ?? 'No se pudo guardar');
+      setPrecioEdit(null);
+      alGuardarPolitica();
+    } catch (err) {
+      setErrorPrecio(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGuardandoPrecio(false);
+    }
+  };
+  const fmtPrecio = (x: PrecioCompra) => `${x.moneda === 'USD' ? 'US$' : '$'}${x.precio.toLocaleString('es-AR', { maximumFractionDigits: 6 })}`;
+  const tipPrecio = (x: PrecioCompra, rol: string) =>
+    [
+      `${rol}: ${x.proveedor || '—'}`,
+      `Precio usado: ${fmtPrecio(x)}${x.moneda === 'USD' ? ` = $${x.precioArs.toLocaleString('es-AR', { maximumFractionDigits: 2 })} (dólar Odoo ${N(data.tipoCambioUsd)})` : ''}`,
+      x.editado ? `EDITADO en la web por ${x.editado.por ?? '—'}${x.editado.en ? ` el ${new Date(x.editado.en).toLocaleString('es-AR')}` : ''}${x.editado.motivo ? `: «${x.editado.motivo}»` : ''}` : '',
+      `Odoo: ${x.odoo.moneda === 'USD' ? 'US$' : '$'}${x.odoo.precio.toLocaleString('es-AR', { maximumFractionDigits: 6 })} · ${x.odoo.detalle}`,
+      data.puedeEditar ? 'Clic para editar.' : '',
+    ].filter(Boolean).join('\n');
+  const CeldaPrecio = ({ f, rol }: { f: FilaInsumo; rol: 'principal' | 'respaldo' }) => {
+    const x = rol === 'principal' ? f.precioPrincipal : f.precioRespaldo;
+    if (!x) return <td className="px-2 py-1 text-slate-600">—</td>;
+    const abrir = () => data.puedeEditar && data.preciosEditablesDisponible && setPrecioEdit({ productId: f.productId, rol, precio: String(x.precio), moneda: x.moneda, motivo: x.editado?.motivo ?? '' });
+    return (
+      <td className="whitespace-nowrap px-2 py-1">
+        <Tip text={tipPrecio(x, rol === 'principal' ? 'Proveedor principal' : 'Local / respaldo')} className="block">
+          <button type="button" onClick={abrir} className={`flex max-w-52 items-center gap-1.5 text-left ${data.puedeEditar ? 'cursor-pointer hover:underline' : 'cursor-help'}`}>
+            {x.editado && <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-accent-amber" />}
+            <span className="truncate text-slate-400">{x.proveedor || '—'}</span>
+            <span className={`tabular-nums ${x.editado ? 'font-medium text-accent-amber' : 'text-slate-200'}`}>{fmtPrecio(x)}</span>
+          </button>
+        </Tip>
+      </td>
+    );
+  };
+  const thPolitica = (
+    <>
+      <Th className="bg-slate-900 text-left">Categoría</Th>
+      <Th tip={TIP.clase} className="bg-slate-900">Clase</Th>
+      <Th className="bg-slate-900 text-left">Unidad</Th>
+      <Th className="bg-slate-900 text-left">Origen</Th>
+      <Th tip={TIP.respaldo} className="bg-slate-900 text-left">Respaldo</Th>
+      <Th className="bg-slate-900 text-left">Proveedor</Th>
+      <Th tip="+ = compra con factura A (IVA); − = sin IVA; Importación = China/Brasil." className="bg-slate-900">Compra</Th>
+      <Th tip={TIP.plazoPago} className="bg-slate-900 text-right">Plazo pago (d)</Th>
+      <Th tip={TIP.costo} className="bg-slate-900 text-right">Costo</Th>
+      <Th tip={TIP.lead} className="bg-slate-900 text-right">Lead (d)</Th>
+      <Th tip={TIP.seg} className="bg-slate-900 text-right">Seg. (sem)</Th>
+      <Th tip={TIP.ppSem} className="bg-slate-900 text-right">P. pedido (sem)</Th>
+      <Th tip={TIP.mult} className="bg-slate-900 text-right">Múltiplo</Th>
+      <Th tip={TIP.min} className="bg-slate-900 text-right">Mín. compra</Th>
+      <Th tip={TIP.pctResp} className="bg-slate-900 text-right">% respaldo</Th>
+      <Th tip={TIP.ppU} className="bg-slate-900 text-right">P. pedido (u)</Th>
+      <Th tip={TIP.stockU} className="bg-slate-900 text-right">Stock (u)</Th>
+      <Th tip={TIP.stockP} className="bg-slate-900 text-right">Stock ($)</Th>
+      <Th tip={TIP.estado} className="bg-slate-900 text-left">Estado</Th>
+    </>
+  );
+  const tdsPolitica = (f: FilaInsumo) => (
+    <>
+      <td className="whitespace-nowrap px-2 py-1 text-slate-400">{f.categoria}</td>
+      <td className="px-2 py-1 text-center"><ConFuente f={f.fuentes.clase}>{f.clase === 'Sin consumo' ? '—' : f.clase}</ConFuente></td>
+      <td className="whitespace-nowrap px-2 py-1 text-slate-400">{unidadCorta(f.unidad)}</td>
+      <td className="px-2 py-1 text-slate-400">{f.origen}</td>
+      <td className="px-2 py-1 text-slate-400">{respaldoDe(f) || '—'}</td>
+      <td className="max-w-48 truncate px-2 py-1 text-slate-400" title={f.proveedor}>{f.proveedor || '—'}</td>
+      <td className="px-2 py-1 text-center text-slate-400">{f.compraTipo === 'Importación' ? 'Imp.' : f.compraTipo}</td>
+      <td className={cel}>{f.diasPago > 0 ? N(f.diasPago) : '—'}</td>
+      <td className={cel}>${N(f.costo)}</td>
+      <td className={cel}><ConFuente f={f.fuentes.leadTime}>{N(f.leadTimeDias)}</ConFuente></td>
+      <td className={cel}><ConFuente f={f.fuentes.seguridad}>{D(f.seguridadSemanas)}</ConFuente></td>
+      <td className={cel}>{D(Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10)}</td>
+      <td className={cel}><ConFuente f={f.fuentes.multiplo}>{f.multiplo > 0 ? D(f.multiplo) : '—'}</ConFuente></td>
+      <td className={cel}><ConFuente f={f.fuentes.minimoCompra}>{f.minimoCompra > 0 ? D(f.minimoCompra) : '—'}</ConFuente></td>
+      <td className={cel}>{pctRespaldo(f, nm) > 0 ? `${Math.round(pctRespaldo(f, nm) * 100)}%` : '—'}</td>
+      <td className={cel}>{f.puntoPedidoU > 0 ? D(f.puntoPedidoU) : '—'}</td>
+      <td className={`${cel} ${f.stock < 0 ? 'text-accent-rose' : ''}`}>{D(f.stock)}</td>
+      <td className={cel}>{f.stockPesos !== 0 ? `$${N(f.stockPesos)}` : '—'}</td>
+      <td className="whitespace-nowrap px-2 py-1 text-slate-300"><span className={`mr-1.5 inline-block h-2 w-2 rounded-sm ${COLOR_ESTADO[f.estado]}`} />{f.estado}</td>
+    </>
+  );
+  const TIP_MOTIVO = 'Por qué ese stock cuenta como capital inmovilizado: sin consumo, sin movimiento en 3 meses o stock físico por encima del máximo (las OC en camino no cuentan).';
+  const TIP_FALTA = 'Falta para la seguridad ($): en los insumos bajo la seguridad, (seguridad − stock de hoy) × costo. No descuenta las OC en camino.';
+  const thMeses = meses.map((m, i) => <Th key={m.mes} tip={i === 0 ? `${def.tip} ${m.etiqueta} es el mes en curso.` : def.tip} className="bg-slate-900 text-right">{m.etiqueta}</Th>);
+  const tdsMeses = (f: FilaInsumo) => {
+    const v = serieDe(f, serie, nm);
+    return (
+      <>
+        {v.map((x, i) => <td key={i} className={`${cel} ${Math.abs(x) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtSerie(x)}</td>)}
+        <td className={`${cel} font-medium text-slate-100`}>{fmtSerie(sum(v, (x) => x))}</td>
+      </>
+    );
+  };
+  const tdsTotalesMes = (
+    <>
+      {totalesMes.map((x, i) => <td key={i} className={`${cel} bg-slate-900`}>{def.pesos ? `$${M(x)}M` : <span className="text-slate-500" title="Suma de unidades distintas: solo de referencia">{D(x)}</span>}</td>)}
+      <td className={`${cel} bg-slate-900`}>{def.pesos ? `$${M(sum(totalesMes, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesMes, (x) => x))}</span>}</td>
+    </>
+  );
+  const editado = precioEdit ? (data.filas.find((f) => f.productId === precioEdit.productId) ?? null) : null;
+
   return (
     <div className="space-y-6">
       {escenario && (
@@ -253,38 +365,92 @@ function Contenido() {
       </div>
 
       <section className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <h3 className="text-sm font-semibold text-slate-200">Compras y OC por mes</h3>
+          <Tip text={def.tip} className="block w-64">
+            <select className={`${SELECT} border-accent-amber/60`} value={serie} onChange={(e) => setSerie(e.target.value as Serie)}>
+              {SERIES.map((s) => <option key={s.v} value={s.v}>Ver por mes: {s.label}</option>)}
+            </select>
+          </Tip>
+          <label className="flex items-center gap-1.5 text-xs text-slate-400"><input type="checkbox" checked={soloConValor} onChange={(e) => setSoloConValor(e.target.checked)} />Solo insumos con «{def.label}» en algún mes</label>
+          <span className="ml-auto text-xs text-slate-500">{N(filasOc.length)} insumos · dólar Odoo ${N(data.tipoCambioUsd)}</span>
+        </div>
+        {precioEdit && editado && (
+          <div className="flex flex-wrap items-end gap-3 rounded-lg border border-accent-amber/50 bg-accent-amber/10 p-3 text-xs text-slate-200">
+            <div className="min-w-64">
+              <div className="font-semibold">{editado.nombre}</div>
+              <div className="text-slate-400">{precioEdit.rol === 'principal' ? 'Proveedor principal' : 'Local / respaldo'} · Odoo dice {(() => { const x = precioEdit.rol === 'principal' ? editado.precioPrincipal : editado.precioRespaldo; return x ? `${x.odoo.moneda === 'USD' ? 'US$' : '$'}${x.odoo.precio.toLocaleString('es-AR', { maximumFractionDigits: 6 })}` : '—'; })()}</div>
+            </div>
+            <label className="flex flex-col gap-1">Precio por {unidadCorta(editado.unidad) || 'unidad'}
+              <input autoFocus inputMode="decimal" value={precioEdit.precio} onChange={(e) => setPrecioEdit({ ...precioEdit, precio: e.target.value })} className="w-32 rounded border border-slate-600 bg-slate-900 px-2 py-1 text-right" placeholder="0,0239" />
+            </label>
+            <label className="flex flex-col gap-1">Moneda
+              <select value={precioEdit.moneda} onChange={(e) => setPrecioEdit({ ...precioEdit, moneda: e.target.value === 'USD' ? 'USD' : 'ARS' })} className="rounded border border-slate-600 bg-slate-900 px-2 py-1">
+                <option value="USD">USD</option>
+                <option value="ARS">ARS</option>
+              </select>
+            </label>
+            <label className="flex flex-1 flex-col gap-1">Motivo (opcional)
+              <input value={precioEdit.motivo} onChange={(e) => setPrecioEdit({ ...precioEdit, motivo: e.target.value })} className="min-w-48 rounded border border-slate-600 bg-slate-900 px-2 py-1" placeholder="ej. precio real de la última OC con 4 decimales" />
+            </label>
+            <button type="button" disabled={guardandoPrecio} onClick={() => void guardarPrecio('guardar')} className="rounded border border-accent-amber/70 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50">{guardandoPrecio ? 'Guardando…' : 'Guardar'}</button>
+            {(precioEdit.rol === 'principal' ? editado.precioPrincipal.editado : editado.precioRespaldo?.editado) && (
+              <button type="button" disabled={guardandoPrecio} onClick={() => void guardarPrecio('borrar')} className="rounded border border-slate-600 px-3 py-1.5 hover:bg-slate-800 disabled:opacity-50">Volver al de Odoo</button>
+            )}
+            <button type="button" onClick={() => { setPrecioEdit(null); setErrorPrecio(''); }} className="rounded border border-slate-700 px-3 py-1.5 text-slate-400 hover:bg-slate-800">Cancelar</button>
+            {errorPrecio && <span className="w-full text-accent-rose">{errorPrecio}</span>}
+            <span className="w-full text-slate-500">Se guarda en la web (no cambia Odoo) y se usa para valorizar compras, OC a emitir y pago. Queda marcado con un punto ámbar.</span>
+          </div>
+        )}
+        <div className="max-h-[65vh] overflow-auto rounded-lg border border-slate-800">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 z-20">
+              <tr className="border-b border-slate-800 bg-slate-900">
+                <Th className="sticky left-0 z-30 min-w-56 bg-slate-900 text-left">Insumo</Th>
+                <Th className="bg-slate-900 text-left">Unidad</Th>
+                <Th tip={TIP.clase} className="bg-slate-900">Clase</Th>
+                <Th className="bg-slate-900 text-left">Origen</Th>
+                <Th tip="Proveedor principal y precio con el que se valoriza lo que se le compra: el de la pestaña Compra de Odoo si cotiza en dólares (× dólar de Odoo); si no, el costo del producto. El punto ámbar marca un precio editado en la web." className="bg-slate-900 text-left">Principal</Th>
+                <Th tip="Proveedor local de respaldo (insumos de China con respaldo) y su precio: el costo del producto en Odoo, o el editado en la web (punto ámbar)." className="bg-slate-900 text-left">Local / respaldo</Th>
+                {thMeses}
+                <Th className="bg-slate-900 text-right">Total</Th>
+              </tr>
+              <tr className="border-b border-slate-700 bg-slate-900 font-medium text-slate-100">
+                <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filasOc.length)})</td>
+                <td colSpan={5} className="bg-slate-900" />
+                {tdsTotalesMes}
+              </tr>
+            </thead>
+            <tbody className="tabular-nums">
+              {visiblesOc.map((f) => (
+                <tr key={f.productId} className="border-b border-slate-800/60">
+                  <td className="sticky left-0 z-10 max-w-72 truncate bg-slate-900 px-2 py-1 text-slate-200" title={f.nombre}>{f.nombre}</td>
+                  <td className="whitespace-nowrap px-2 py-1 text-slate-400">{unidadCorta(f.unidad)}</td>
+                  <td className="px-2 py-1 text-center text-slate-400">{f.clase === 'Sin consumo' ? '—' : f.clase}</td>
+                  <td className="px-2 py-1 text-slate-400">{f.origen}</td>
+                  <CeldaPrecio f={f} rol="principal" />
+                  <CeldaPrecio f={f} rol="respaldo" />
+                  {tdsMeses(f)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {filasOc.length > limiteOc && (
+          <button type="button" onClick={() => setLimiteOc((l) => l + 300)} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Mostrar más ({N(filasOc.length - limiteOc)} restantes)</button>
+        )}
+      </section>
+
+      <section className="space-y-2">
         <h3 className="text-sm font-semibold text-slate-200">Política y stock <span className="ml-1 text-xs font-normal text-slate-500">{N(filas.length)} insumos · identificación, política de inventario, stock de hoy, inmovilizado y faltante</span></h3>
         <div className="max-h-[65vh] overflow-auto rounded-lg border border-slate-800">
           <table className="w-full text-xs">
             <thead className="sticky top-0 z-20">
-              <tr className="border-b border-slate-800 bg-slate-900 text-[11px] uppercase tracking-wide text-slate-500">
-                <th colSpan={8} className="sticky left-0 z-30 bg-slate-900 px-2 py-1 text-left">Identificación</th>
-                <th colSpan={12} className="bg-slate-900 px-2 py-1 text-left">Política y stock</th>
-                <th colSpan={2} className="bg-slate-900 px-2 py-1 text-left">Inmovilizado y faltante</th>
-              </tr>
               <tr className="border-b border-slate-800 bg-slate-900">
                 <Th className="sticky left-0 z-30 min-w-56 bg-slate-900 text-left">Insumo</Th>
-                <Th className="text-left">Categoría</Th>
-                <Th tip={TIP.clase}>Clase</Th>
-                <Th className="text-left">Unidad</Th>
-                <Th className="text-left">Origen</Th>
-                <Th tip={TIP.respaldo} className="text-left">Respaldo</Th>
-                <Th className="text-left">Proveedor</Th>
-                <Th tip="+ = compra con factura A (IVA); − = sin IVA; Importación = China/Brasil.">Compra</Th>
-                <Th tip={TIP.plazoPago} className="text-right">Plazo pago (d)</Th>
-                <Th tip={TIP.costo} className="text-right">Costo</Th>
-                <Th tip={TIP.lead} className="text-right">Lead (d)</Th>
-                <Th tip={TIP.seg} className="text-right">Seg. (sem)</Th>
-                <Th tip={TIP.ppSem} className="text-right">P. pedido (sem)</Th>
-                <Th tip={TIP.mult} className="text-right">Múltiplo</Th>
-                <Th tip={TIP.min} className="text-right">Mín. compra</Th>
-                <Th tip={TIP.pctResp} className="text-right">% respaldo</Th>
-                <Th tip={TIP.ppU} className="text-right">P. pedido (u)</Th>
-                <Th tip={TIP.stockU} className="text-right">Stock (u)</Th>
-                <Th tip={TIP.stockP} className="text-right">Stock ($)</Th>
-                <Th tip={TIP.estado} className="text-left">Estado</Th>
-                <Th tip="Por qué ese stock cuenta como capital inmovilizado: sin consumo, sin movimiento en 3 meses o stock físico por encima del máximo (las OC en camino no cuentan)." className="text-left">Motivo del inmovilizado</Th>
-                <Th tip="Falta para la seguridad ($): en los insumos bajo la seguridad, (seguridad − stock de hoy) × costo. No descuenta las OC en camino." className="text-right">Falta seguridad ($)</Th>
+                {thPolitica}
+                <Th tip={TIP_MOTIVO} className="bg-slate-900 text-left">Motivo del inmovilizado</Th>
+                <Th tip={TIP_FALTA} className="bg-slate-900 text-right">Falta seguridad ($)</Th>
               </tr>
               <tr className="border-b border-slate-700 bg-slate-900 font-medium text-slate-100">
                 <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filas.length)})</td>
@@ -296,27 +462,9 @@ function Contenido() {
             </thead>
             <tbody className="tabular-nums">
               {visibles.map((f) => (
-                <tr key={f.productId} className="group border-b border-slate-800/60">
+                <tr key={f.productId} className="border-b border-slate-800/60">
                   <td className="sticky left-0 z-10 max-w-72 truncate bg-slate-900 px-2 py-1 text-slate-200" title={f.nombre}>{f.nombre}</td>
-                  <td className="whitespace-nowrap px-2 py-1 text-slate-400">{f.categoria}</td>
-                  <td className="px-2 py-1 text-center"><ConFuente f={f.fuentes.clase}>{f.clase === 'Sin consumo' ? '—' : f.clase}</ConFuente></td>
-                  <td className="whitespace-nowrap px-2 py-1 text-slate-400">{unidadCorta(f.unidad)}</td>
-                  <td className="px-2 py-1 text-slate-400">{f.origen}</td>
-                  <td className="px-2 py-1 text-slate-400">{respaldoDe(f) || '—'}</td>
-                  <td className="max-w-48 truncate px-2 py-1 text-slate-400" title={f.proveedor}>{f.proveedor || '—'}</td>
-                  <td className="px-2 py-1 text-center text-slate-400">{f.compraTipo === 'Importación' ? 'Imp.' : f.compraTipo}</td>
-                  <td className={cel}>{f.diasPago > 0 ? N(f.diasPago) : '—'}</td>
-                  <td className={cel}>${N(f.costo)}</td>
-                  <td className={cel}><ConFuente f={f.fuentes.leadTime}>{N(f.leadTimeDias)}</ConFuente></td>
-                  <td className={cel}><ConFuente f={f.fuentes.seguridad}>{D(f.seguridadSemanas)}</ConFuente></td>
-                  <td className={cel}>{D(Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10)}</td>
-                  <td className={cel}><ConFuente f={f.fuentes.multiplo}>{f.multiplo > 0 ? D(f.multiplo) : '—'}</ConFuente></td>
-                  <td className={cel}><ConFuente f={f.fuentes.minimoCompra}>{f.minimoCompra > 0 ? D(f.minimoCompra) : '—'}</ConFuente></td>
-                  <td className={cel}>{pctRespaldo(f, nm) > 0 ? `${Math.round(pctRespaldo(f, nm) * 100)}%` : '—'}</td>
-                  <td className={cel}>{f.puntoPedidoU > 0 ? D(f.puntoPedidoU) : '—'}</td>
-                  <td className={`${cel} ${f.stock < 0 ? 'text-accent-rose' : ''}`}>{D(f.stock)}</td>
-                  <td className={cel}>{f.stockPesos !== 0 ? `$${N(f.stockPesos)}` : '—'}</td>
-                  <td className="whitespace-nowrap px-2 py-1 text-slate-300"><span className={`mr-1.5 inline-block h-2 w-2 rounded-sm ${COLOR_ESTADO[f.estado]}`} />{f.estado}</td>
+                  {tdsPolitica(f)}
                   <td className="max-w-64 truncate px-2 py-1 text-slate-400" title={f.motivoInmovilizado}>{f.motivoInmovilizado || '—'}</td>
                   <td className={`${cel} ${f.faltaPesos > 0 ? 'text-accent-rose' : 'text-slate-600'}`}>{f.faltaPesos > 0 ? `$${N(f.faltaPesos)}` : '—'}</td>
                 </tr>
@@ -329,58 +477,49 @@ function Contenido() {
         )}
       </section>
 
-      <section className="space-y-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <h3 className="text-sm font-semibold text-slate-200">Compras y OC por mes</h3>
-          <Tip text={def.tip} className="block w-64">
-            <select className={`${SELECT} border-accent-amber/60`} value={serie} onChange={(e) => setSerie(e.target.value as Serie)}>
-              {SERIES.map((s) => <option key={s.v} value={s.v}>Ver por mes: {s.label}</option>)}
-            </select>
-          </Tip>
-          <label className="flex items-center gap-1.5 text-xs text-slate-400"><input type="checkbox" checked={soloConValor} onChange={(e) => setSoloConValor(e.target.checked)} />Solo insumos con «{def.label}» en algún mes</label>
-          <span className="ml-auto text-xs text-slate-500">{N(filasOc.length)} insumos</span>
-        </div>
-        <div className="max-h-[65vh] overflow-auto rounded-lg border border-slate-800">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 z-20">
-              <tr className="border-b border-slate-800 bg-slate-900">
-                <Th className="sticky left-0 z-30 min-w-56 bg-slate-900 text-left">Insumo</Th>
-                <Th className="bg-slate-900 text-left">Unidad</Th>
-                <Th tip={TIP.clase} className="bg-slate-900">Clase</Th>
-                <Th className="bg-slate-900 text-left">Origen</Th>
-                <Th className="bg-slate-900 text-left">Proveedor</Th>
-                {meses.map((m, i) => <Th key={m.mes} tip={i === 0 ? `${def.tip} ${m.etiqueta} es el mes en curso.` : def.tip} className="bg-slate-900 text-right">{m.etiqueta}</Th>)}
-                <Th className="bg-slate-900 text-right">Total</Th>
-              </tr>
-              <tr className="border-b border-slate-700 bg-slate-900 font-medium text-slate-100">
-                <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filasOc.length)})</td>
-                <td colSpan={4} className="bg-slate-900" />
-                {totalesMes.map((x, i) => <td key={i} className={`${cel} bg-slate-900`}>{def.pesos ? `$${M(x)}M` : <span className="text-slate-500" title="Suma de unidades distintas: solo de referencia">{D(x)}</span>}</td>)}
-                <td className={`${cel} bg-slate-900`}>{def.pesos ? `$${M(sum(totalesMes, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesMes, (x) => x))}</span>}</td>
-              </tr>
-            </thead>
-            <tbody className="tabular-nums">
-              {visiblesOc.map((f) => {
-                const v = serieDe(f, serie, nm);
-                return (
+      <details className="group rounded-lg border border-slate-800">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-slate-200">
+          <span className="text-slate-500 transition-transform group-open:rotate-90">▸</span>
+          <Tip text="Los dos cuadros de arriba juntos en una sola tabla, como la hoja ABC de la planilla: identificación, política, stock, la serie elegida en «Ver por mes» y el inmovilizado y faltante. Usa los mismos filtros." className="cursor-help border-b border-dotted border-slate-600">Tabla completa (como la hoja ABC)</Tip>
+          <span className="text-xs font-normal text-slate-500">{N(filasOc.length)} insumos · {def.label}</span>
+        </summary>
+        <div className="border-t border-slate-800 p-3">
+          <div className="max-h-[75vh] overflow-auto rounded-lg border border-slate-800">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 z-20">
+                <tr className="border-b border-slate-800 bg-slate-900">
+                  <Th className="sticky left-0 z-30 min-w-56 bg-slate-900 text-left">Insumo</Th>
+                  {thPolitica}
+                  {thMeses}
+                  <Th className="bg-slate-900 text-right">Total</Th>
+                  <Th tip={TIP_MOTIVO} className="bg-slate-900 text-left">Motivo del inmovilizado</Th>
+                  <Th tip={TIP_FALTA} className="bg-slate-900 text-right">Falta seguridad ($)</Th>
+                </tr>
+                <tr className="border-b border-slate-700 bg-slate-900 font-medium text-slate-100">
+                  <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filasOc.length)})</td>
+                  <td colSpan={17} className="bg-slate-900" />
+                  <td className={`${cel} bg-slate-900`}>${M(sum(filasOc, (f) => f.stockPesos))}M</td>
+                  <td className="bg-slate-900" />
+                  {tdsTotalesMes}
+                  <td className="bg-slate-900" />
+                  <td className={`${cel} bg-slate-900`}>${M(sum(filasOc, (f) => f.faltaPesos))}M</td>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {visiblesOc.map((f) => (
                   <tr key={f.productId} className="border-b border-slate-800/60">
                     <td className="sticky left-0 z-10 max-w-72 truncate bg-slate-900 px-2 py-1 text-slate-200" title={f.nombre}>{f.nombre}</td>
-                    <td className="whitespace-nowrap px-2 py-1 text-slate-400">{unidadCorta(f.unidad)}</td>
-                    <td className="px-2 py-1 text-center text-slate-400">{f.clase === 'Sin consumo' ? '—' : f.clase}</td>
-                    <td className="px-2 py-1 text-slate-400">{f.origen}</td>
-                    <td className="max-w-48 truncate px-2 py-1 text-slate-400" title={f.proveedor}>{f.proveedor || '—'}</td>
-                    {v.map((x, i) => <td key={i} className={`${cel} ${Math.abs(x) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtSerie(x)}</td>)}
-                    <td className={`${cel} font-medium text-slate-100`}>{fmtSerie(sum(v, (x) => x))}</td>
+                    {tdsPolitica(f)}
+                    {tdsMeses(f)}
+                    <td className="max-w-64 truncate px-2 py-1 text-slate-400" title={f.motivoInmovilizado}>{f.motivoInmovilizado || '—'}</td>
+                    <td className={`${cel} ${f.faltaPesos > 0 ? 'text-accent-rose' : 'text-slate-600'}`}>{f.faltaPesos > 0 ? `$${N(f.faltaPesos)}` : '—'}</td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-        {filasOc.length > limiteOc && (
-          <button type="button" onClick={() => setLimiteOc((l) => l + 300)} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Mostrar más ({N(filasOc.length - limiteOc)} restantes)</button>
-        )}
-      </section>
+      </details>
 
       <details className="group rounded-lg border border-slate-800" open={hayEdicion || undefined}>
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-slate-200">

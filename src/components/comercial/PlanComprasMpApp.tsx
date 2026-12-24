@@ -94,7 +94,8 @@ function Kpi({ label, value, nota, tip }: { label: string; value: string; nota?:
 }
 
 const SELECT = 'rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200';
-const pesos = (f: FilaInsumo, v: number[]) => v.map((x) => x * f.costo);
+/** Compra y OC a emitir en $: cada parte al precio de su proveedor (principal y respaldo), no al costo. */
+const sumaAnio = (v: number[], idx: number[]) => idx.reduce((s, i) => s + (v[i] ?? 0), 0);
 
 function Contenido() {
   const qc = useQueryClient();
@@ -161,15 +162,15 @@ function Contenido() {
 
   // Presupuesto de compras por mes (sobre lo filtrado): compra al llegar y OC a emitir, en $.
   const porMes = (campo: 'compra' | 'ocEmitir', tipoC?: CompraTipo) =>
-    meses.map((_, i) => sum(filas.filter((f) => !tipoC || f.compraTipo === tipoC), (f) => (f[campo][i] ?? 0) * f.costo));
+    meses.map((_, i) => sum(filas.filter((f) => !tipoC || f.compraTipo === tipoC), (f) => f[campo === 'compra' ? 'compraPesos' : 'ocEmitirPesos'][i] ?? 0));
   // Pago ($) por mes + lo que se paga después del horizonte (último valor).
   const pagoPorMes = (tipoC?: CompraTipo) =>
     Array.from({ length: nm + 1 }, (_, i) => sum(filas.filter((f) => !tipoC || f.compraTipo === tipoC), (f) => f.pago[i] ?? 0));
   // Arancel China: % sobre la compra de importación, en el mes de la OC (≈10 días antes del embarque).
   const arancelPorMes = porMes('ocEmitir', 'Importación').map((x) => x * aranc);
   const ocImp = data?.ocImportacion ?? [];
-  const porClase = (c: string) => meses.map((_, i) => sum(filas.filter((f) => f.clase === c), (f) => (f.compra[i] ?? 0) * f.costo));
-  const respaldoPorMes = meses.map((_, i) => sum(filas, (f) => (f.respaldo[i] ?? 0) * f.costo));
+  const porClase = (c: string) => meses.map((_, i) => sum(filas.filter((f) => f.clase === c), (f) => f.compraPesos[i] ?? 0));
+  const respaldoPorMes = meses.map((_, i) => sum(filas, (f) => (f.respaldo[i] ?? 0) * (f.precioRespaldo?.precioArs ?? f.costo)));
   const proyectadoPorMes = meses.map((_, i) => sum(filas, (f) => (f.stockCierre[i] ?? 0) * f.costo));
   const MOTIVOS = ['Sin movimiento 3+ meses', 'Línea discontinuada', 'Exceso que no se absorbe en un año', 'Se absorbe consumiendo'];
   const inmov = filas.filter((f) => f.sobraPesos > 0);
@@ -183,7 +184,7 @@ function Contenido() {
     const unidades = [...new Set(g.map((f) => f.unidad || 'u'))];
     return {
       c,
-      stock: sum(g, (f) => f.stockPesos), sobra: sum(g, (f) => f.sobraPesos), falta: sum(g, (f) => f.faltaPesos), compra: sum(g, (f) => enAnio(f.compra) * f.costo),
+      stock: sum(g, (f) => f.stockPesos), sobra: sum(g, (f) => f.sobraPesos), falta: sum(g, (f) => f.faltaPesos), compra: sum(g, (f) => sumaAnio(f.compraPesos, idxAnio)),
       // Las unidades solo se suman si toda la categoría usa la misma (no se suman metros con kilos).
       unidad: unidades.length === 1 ? unidades[0]! : null,
       stockU: sum(g, (f) => f.stock), sobraU: sum(g, (f) => enUnidades(f, f.sobraPesos)), faltaU: sum(g, (f) => enUnidades(f, f.faltaPesos)), compraU: sum(g, (f) => enAnio(f.compra)),
@@ -224,11 +225,11 @@ function Contenido() {
     descargarCsv(
       'plan_compras_mp_presupuesto.csv',
       ['Insumo', 'Categoría', 'Origen', 'Compra (+/−/Imp.)', 'Clase', 'Costo', ...meses.map((m) => `Compra ${m.etiqueta} (u)`), ...meses.map((m) => `OC a emitir ${m.etiqueta} (u)`), ...meses.map((m) => `Compra ${m.etiqueta} ($)`), ...meses.map((m) => `Pago ${m.etiqueta} ($)`), 'Pago posterior ($)', 'Días de pago', '% al emitir la OC'],
-      filas.map((f) => [f.nombre, f.categoria, f.origen, f.compraTipo, f.clase, f.costo, ...f.compra, ...f.ocEmitir, ...pesos(f, f.compra).map(Math.round), ...f.pago.map(Math.round), Math.round(f.diasPago), Math.round(f.pctEmitir * 100)]),
+      filas.map((f) => [f.nombre, f.categoria, f.origen, f.compraTipo, f.clase, f.costo, ...f.compra, ...f.ocEmitir, ...f.compraPesos, ...f.pago.map(Math.round), Math.round(f.diasPago), Math.round(f.pctEmitir * 100)]),
     );
 
   const serie = (f: FilaInsumo): number[] | null =>
-    vista === 'pago' ? f.pago.slice(0, nm) : vista === 'consumo' ? f.consumo : vista === 'compra' ? f.compra : vista === 'compraPesos' ? pesos(f, f.compra) : vista === 'ocEmitir' ? f.ocEmitir : vista === 'ocEmitirPesos' ? pesos(f, f.ocEmitir) : vista === 'stockCierre' ? f.stockCierre : null;
+    vista === 'pago' ? f.pago.slice(0, nm) : vista === 'consumo' ? f.consumo : vista === 'compra' ? f.compra : vista === 'compraPesos' ? f.compraPesos : vista === 'ocEmitir' ? f.ocEmitir : vista === 'ocEmitirPesos' ? f.ocEmitirPesos : vista === 'stockCierre' ? f.stockCierre : null;
   const enPesos = vista === 'compraPesos' || vista === 'ocEmitirPesos' || vista === 'pago';
   const porMesVista = vista !== 'resumen';
   const tipVista = vista === 'pago' ? TIP.pago : vista === 'consumo' ? TIP.consumo : vista.startsWith('compra') ? TIP.compra : vista.startsWith('ocEmitir') ? TIP.ocEmitir : TIP.stock;
@@ -280,8 +281,8 @@ function Contenido() {
         <Kpi label="Insumos" value={N(filas.length)} nota={`${N(conPolitica.length)} con consumo proyectado`} tip="Insumos de materia prima y reventa que cumplen los filtros de arriba (los mismos de Compras › Descargas: activos y archivados con stock)." />
         <Kpi label="Valor del stock" value={`$${M(sum(filas, (f) => f.stockPesos))}M`} nota="stock disponible × costo" tip={TIP.stock} />
         <Kpi label="Falta para la seguridad" value={`$${M(sum(filas, (f) => f.faltaPesos))}M`} nota={`${N(filas.filter((f) => f.estado.startsWith('Bajo seguridad')).length)} insumos bajo seguridad`} tip={TIP.falta} />
-        <Kpi label={`OC a emitir ${anioFin}`} value={`$${M(sum(filas, (f) => enAnio(f.ocEmitir) * f.costo))}M`} nota="mes en que se pide cada OC" tip={TIP.ocEmitir} />
-        <Kpi label={`Compra ${anioFin} (al llegar)`} value={`$${M(sum(filas, (f) => enAnio(f.compra) * f.costo))}M`} nota={`${N(sum(filas, (f) => (enAnio(f.compra) > 0 ? 1 : 0)))} insumos con compra`} tip={TIP.compra} />
+        <Kpi label={`OC a emitir ${anioFin}`} value={`$${M(sum(filas, (f) => sumaAnio(f.ocEmitirPesos, idxAnio)))}M`} nota="mes en que se pide cada OC" tip={TIP.ocEmitir} />
+        <Kpi label={`Compra ${anioFin} (al llegar)`} value={`$${M(sum(filas, (f) => sumaAnio(f.compraPesos, idxAnio)))}M`} nota={`${N(sum(filas, (f) => (enAnio(f.compra) > 0 ? 1 : 0)))} insumos con compra`} tip={TIP.compra} />
         <Kpi label="Capital inmovilizado" value={`$${M(sum(filas, (f) => f.sobraPesos))}M`} nota={`${conPolitica.length ? Math.round((dentro / conPolitica.length) * 100) : 0}% de los que tienen consumo, en política`} tip={TIP.sobra} />
       </section>
 
@@ -380,7 +381,7 @@ function Contenido() {
                         <td className="px-2 py-1 text-right text-slate-300">{celdaCat(f.stockPesos, f.stock, f.unidad || 'u')}</td>
                         <td className="px-2 py-1 text-right text-slate-300">{celdaCat(f.sobraPesos, enUnidades(f, f.sobraPesos), f.unidad || 'u')}</td>
                         <td className="px-2 py-1 text-right text-slate-300">{celdaCat(f.faltaPesos, enUnidades(f, f.faltaPesos), f.unidad || 'u')}</td>
-                        <td className="px-2 py-1 text-right text-slate-300">{celdaCat(enAnio(f.compra) * f.costo, enAnio(f.compra), f.unidad || 'u')}</td>
+                        <td className="px-2 py-1 text-right text-slate-300">{celdaCat(sumaAnio(f.compraPesos, idxAnio), enAnio(f.compra), f.unidad || 'u')}</td>
                       </tr>
                     ))}
                   </Fragment>

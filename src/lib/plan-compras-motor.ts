@@ -55,6 +55,10 @@ export interface EntradaInsumo {
   consumoHistorico: number;
   proveedor?: ProveedorPago;
   ocPago?: PagoOcEnCamino;
+  /** Precios en pesos por unidad para el pago (si no vienen, se usa el costo): origen principal, respaldo y OC ya emitidas. */
+  precioPrincipal?: number;
+  precioRespaldo?: number;
+  precioOc?: number;
 }
 
 export interface ParametrosMotor {
@@ -89,6 +93,9 @@ export interface SalidaInsumo {
   stockCierre: number[];
   /** 13 meses: OC a emitir en cada mes (origen principal + respaldo). */
   ocEmitir: number[];
+  /** La misma OC a emitir separada: parte del origen principal y parte del respaldo. */
+  ocEmitirPrincipal: number[];
+  ocEmitirRespaldo: number[];
   consumoHorizontePesos: number;
   /** «+», «−» o «Importación». */
   compraTipo: string;
@@ -223,14 +230,19 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const leadMeses = redondear(leadDias / 30);
     const leadMesesResp = leadResp == null ? 0 : redondear(leadResp / 30);
     const ocEmitir: number[] = [];
+    const ocEmitirPrincipal: number[] = [];
+    const ocEmitirRespaldo: number[] = [];
     for (let j = 0; j < N_OC_EMITIR; j++) {
-      let s = 0;
+      let sp = 0;
+      let sr = 0;
       for (let k = 0; k < N_COMPRA; k++) {
         const origenQ = compra[k]! - resp[k]!;
-        if (j === 0 ? k - leadMeses <= 0 : k - leadMeses === j) s += origenQ;
-        if (j === 0 ? k - leadMesesResp <= 0 : k - leadMesesResp === j) s += resp[k]!;
+        if (j === 0 ? k - leadMeses <= 0 : k - leadMeses === j) sp += origenQ;
+        if (j === 0 ? k - leadMesesResp <= 0 : k - leadMesesResp === j) sr += resp[k]!;
       }
-      ocEmitir.push(s);
+      ocEmitir.push(sp + sr);
+      ocEmitirPrincipal.push(sp);
+      ocEmitirRespaldo.push(sr);
     }
 
     // 4) Política y estado del stock (columnas L–U de la hoja ABC).
@@ -281,11 +293,14 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const mesesPagoOc = redondear(oc.dias / 30);
     const factorIvaOc = 1 + iva * oc.iva;
     const cae = (x: number, j: number) => (j === 0 ? x <= 0 : x === j); // la primera columna junta todo lo que no llega a tiempo
+    const pPrin = e.precioPrincipal ?? e.costo;
+    const pResp = e.precioRespaldo ?? e.costo;
+    const pOc = e.precioOc ?? e.costo;
     const pago: number[] = [];
     for (let j = 0; j < N_PAGO - 1; j++) {
       let t12 = 0;
       for (let k = 0; k < N_COMPRA; k++) {
-        const base = e.costo * (compra[k]! - resp[k]!);
+        const base = pPrin * (compra[k]! - resp[k]!);
         if (cae(k + mesesPago, j)) t12 += (1 - pctEmitir) * base;
         if (cae(k - leadMeses, j)) t12 += pctEmitir * base;
       }
@@ -294,29 +309,29 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
       let t4 = 0;
       for (let k = 0; k < N_COMPRA; k++) if (k + mesesPagoResp === j) t4 += resp[k]!;
       const factorIva = compraTipo === '+' ? 1 + iva : 1;
-      pago.push(factorIva * t12 + faltaPagar * factorIvaOc * e.costo * t3 + (respaldo === 'Local' ? 1 + iva : 1) * e.costo * t4);
+      pago.push(factorIva * t12 + faltaPagar * factorIvaOc * pOc * t3 + (respaldo === 'Local' ? 1 + iva : 1) * pResp * t4);
     }
     // Última columna, «Posterior»: lo que se paga después de los 13 meses (total de las compras del horizonte, las OC en camino y el respaldo, menos lo ya contado).
     {
       const factorIva = compraTipo === '+' ? 1 + iva : 1;
-      const compraHorizontePesos = compra.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0) * e.costo;
+      const compraHorizonteU = compra.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0);
       const respHorizonte = resp.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0);
       const ocTotal = e.ocLlegan.reduce((a, v) => a + v, 0);
       let tardias = 0;
       for (let k = N_OC_EMITIR; k < N_COMPRA; k++) {
-        const base = e.costo * (compra[k]! - resp[k]!);
+        const base = pPrin * (compra[k]! - resp[k]!);
         if (k - leadMeses <= N_OC_EMITIR - 1) tardias += pctEmitir * base;
         if (k + mesesPago <= N_OC_EMITIR - 1) tardias += (1 - pctEmitir) * base;
       }
       pago.push(
-        factorIva * (compraHorizontePesos - e.costo * respHorizonte) + faltaPagar * factorIvaOc * e.costo * ocTotal + (respaldo === 'Local' ? 1 + iva : 1) * e.costo * respHorizonte
+        factorIva * pPrin * (compraHorizonteU - respHorizonte) + faltaPagar * factorIvaOc * pOc * ocTotal + (respaldo === 'Local' ? 1 + iva : 1) * pResp * respHorizonte
           - pago.reduce((a, v) => a + v, 0) + factorIva * tardias,
       );
     }
 
     return {
       compraTipo, diasPago, pctEmitir, pago,
-      abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir,
+      abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,
       consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,
     };
   });

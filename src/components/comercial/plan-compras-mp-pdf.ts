@@ -51,7 +51,7 @@ export function generarPdfComprasProyectadas(meses: PlanMes[], filas: FilaInsumo
   const intro =
     `Qué hay que comprar cada mes, de ${mesLargo(meses[0]!.mes)} a ${mesLargo(meses[meses.length - 1]!.mes)}, según el plan consensuado de producción y ventas y la política de inventario. ` +
     'El mes es el de emisión de la OC (lo que tiene que llegar se pide un plazo de entrega antes; lo que ya no llega a tiempo se pide en el mes en curso). ' +
-    'Los montos son estimados: cantidad × costo vigente en Odoo, sin IVA ni arancel. No incluye las OC ya emitidas que están en camino.';
+    'Los montos son estimados, sin IVA ni arancel: cantidad × precio del proveedor (el de la pestaña Compra de Odoo si cotiza en dólares, o el editado en la web) o, si no, el costo de Odoo. No incluye las OC ya emitidas que están en camino.';
   const introLineas = doc.splitTextToSize(intro, ancho) as string[];
   doc.text(introLineas, MARGEN, MARGEN + LOGO_HEIGHT_PT + 38);
   let y = MARGEN + LOGO_HEIGHT_PT + 38 + introLineas.length * 11 + 4;
@@ -60,7 +60,7 @@ export function generarPdfComprasProyectadas(meses: PlanMes[], filas: FilaInsumo
   y += 28;
 
   // Resumen mes a mes.
-  const pesosMes = (campo: 'ocEmitir' | 'compra', i: number) => filas.reduce((s, f) => s + (f[campo][i] ?? 0) * f.costo, 0);
+  const pesosMes = (campo: 'ocEmitir' | 'compra', i: number) => filas.reduce((s, f) => s + (f[campo === 'compra' ? 'compraPesos' : 'ocEmitirPesos'][i] ?? 0), 0);
   const insumosMes = (i: number) => filas.filter((f) => (f.ocEmitir[i] ?? 0) > 0).length;
   const pagoMes = (i: number) => filas.reduce((s, f) => s + (f.pago[i] ?? 0), 0);
   const resumen = meses.map((m, i) => [m.etiqueta + (i === 0 ? ' (en curso)' : ''), num.format(insumosMes(i)), millones(pesosMes('ocEmitir', i)), millones(pesosMes('compra', i)), millones(pagoMes(i))]);
@@ -89,7 +89,7 @@ export function generarPdfComprasProyectadas(meses: PlanMes[], filas: FilaInsumo
   meses.forEach((m, i) => {
     const aPedir = filas
       .filter((f) => (f.ocEmitir[i] ?? 0) > 0)
-      .map((f) => ({ f, u: f.ocEmitir[i]!, pesos: f.ocEmitir[i]! * f.costo }))
+      .map((f) => ({ f, u: f.ocEmitir[i]!, pesos: f.ocEmitirPesos[i] ?? 0 }))
       .sort((a, b) => b.pesos - a.pesos);
     if (!aPedir.length) return;
     if (y > pageH - 120) {

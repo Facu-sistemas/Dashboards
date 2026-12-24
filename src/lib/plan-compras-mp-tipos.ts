@@ -133,6 +133,15 @@ export interface FilaInsumo {
   ocEnCamino: number;
   /** OC de Odoo con saldo pendiente de recibir (una por línea de OC), ordenadas por fecha de llegada. */
   ocLista: OcPendienteInsumo[];
+  /** Precio del proveedor principal y del local/respaldo (null si el insumo no tiene respaldo). */
+  precioPrincipal: PrecioCompra;
+  precioRespaldo: PrecioCompra | null;
+  /** Todas las líneas de la pestaña Compra del producto en Odoo. */
+  proveedoresOdoo: ProveedorOdoo[];
+  /** Compra al llegar, OC a emitir y OC por llegar valorizadas: principal y respaldo cada uno a su precio; lo ya pedido, al precio de sus OC. */
+  compraPesos: number[];
+  ocEmitirPesos: number[];
+  ocLleganPesos: number[];
   /** Consumo histórico de los meses cerrados de la historia (u) y coeficiente (u por unidad del driver). */
   consumoHistorico: number;
   coeficiente: number;
@@ -181,6 +190,28 @@ export interface FilaInsumo {
 }
 
 /** OC de importación todavía en camino, por fecha prevista de llegada (valor a costo vigente). */
+/** Precio al que se compra un insumo a un proveedor (para valorizar compras, OC y pago; el stock se sigue valuando al costo). */
+export interface PrecioCompra {
+  proveedor: string;
+  precio: number;
+  moneda: 'ARS' | 'USD';
+  /** Precio en pesos (USD × tipo de cambio de Odoo). */
+  precioArs: number;
+  /** De dónde sale: precio del proveedor en la pestaña Compra del producto, costo del producto en Odoo, o editado en la web. */
+  de: 'Proveedor en Odoo' | 'Costo Odoo' | 'Editado';
+  /** Lo que dice Odoo (para mostrar al lado del editado). */
+  odoo: { precio: number; moneda: 'ARS' | 'USD'; detalle: string };
+  editado: { por: string | null; en: string | null; motivo: string } | null;
+}
+
+/** Una línea de la pestaña Compra del producto en Odoo (product.supplierinfo). */
+export interface ProveedorOdoo {
+  proveedor: string;
+  precio: number;
+  moneda: 'ARS' | 'USD';
+  plazo: number;
+}
+
 export interface OcPendienteInsumo {
   orden: string;
   proveedor: string;
@@ -214,6 +245,10 @@ export interface PlanComprasMp {
   /** De dónde salen los parámetros: la tabla de Supabase (editada) o los valores de la planilla. */
   politicaOrigen: { editada: boolean; actualizadoPor: string | null; actualizadoEn: string | null; tablaDisponible: boolean };
   excepciones: ExcepcionInsumo[];
+  /** Pesos por dólar de Odoo (res.currency USD, inverse_rate). */
+  tipoCambioUsd: number;
+  /** false si falta crear la tabla de precios editados (docs/plan-compras-precios.sql). */
+  preciosEditablesDisponible: boolean;
   avisos: string[];
   /** Insumos de la planilla que no aparecen en Odoo (archivados sin stock o con otro nombre): quedan afuera del plan. */
   sinCruce: { nombre: string; categoria: string; origen: string; metodo: string; /** IDs de Odoo cuando hay varios productos con el mismo nombre (no se sabe cuál es). */ repetidoEnOdoo: number[] }[];

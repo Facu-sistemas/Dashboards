@@ -68,7 +68,7 @@ export async function descargarExcelPresupuesto(x: ExportPresupuesto) {
   if (x.enPesos) ws.addRow(['Total', ...x.encabezadoSerie.slice(1).map(() => null), ...totales, totales.reduce((a, v) => a + v, 0)]).font = { bold: true };
   for (let c = 2; c <= nId + x.meses.length + 1; c++) {
     const col = ws.getColumn(c);
-    if (c <= nId) col.width = x.encabezadoSerie[c - 1] === 'Proveedor' || x.encabezadoSerie[c - 1] === 'Categoría' ? 24 : 10;
+    if (c <= nId) col.width = /Proveedor|Local|Categoría/.test(x.encabezadoSerie[c - 1] ?? '') ? 24 : /Precio/.test(x.encabezadoSerie[c - 1] ?? '') ? 16 : 10;
     else { col.width = 13; col.numFmt = x.enPesos ? '"$"#,##0' : '#,##0.##'; }
   }
 
@@ -119,7 +119,7 @@ export async function descargarPdfPresupuesto(x: ExportPresupuesto) {
     styles: { fontSize: 6.5, cellPadding: 2, textColor: [15, 23, 42], overflow: 'linebreak' },
     headStyles: { fillColor: [30, 58, 95], textColor: [255, 255, 255], halign: 'center' },
     footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' },
-    columnStyles: Object.fromEntries([[0, { cellWidth: 160 }], ...Array.from({ length: x.meses.length + 1 }, (_, k) => [nId + k, { halign: 'right' }])]),
+    columnStyles: Object.fromEntries([[0, { cellWidth: 140 }], ...Array.from({ length: x.meses.length + 1 }, (_, k) => [nId + k, { halign: 'right' }])]),
     didParseCell: (d) => {
       if (d.section === 'head' && d.column.index >= nId) d.cell.styles.fillColor = [194, 98, 14];
     },
