@@ -278,7 +278,7 @@ function Contenido() {
       {data.avisos.map((a) => <p key={a} className="rounded border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">{a}</p>)}
 
       <section className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Kpi label="Insumos" value={N(filas.length)} nota={`${N(conPolitica.length)} con consumo proyectado`} tip="Insumos de materia prima y reventa que cumplen los filtros de arriba (los mismos de Compras › Descargas: activos y archivados con stock)." />
+        <Kpi label="Insumos" value={N(filas.length)} nota={`${N(conPolitica.length)} con consumo proyectado`} tip="Insumos de materia prima y reventa que cumplen los filtros de arriba (los mismos de Test › Descargas de Compras: activos y archivados con stock)." />
         <Kpi label="Valor del stock" value={`$${M(sum(filas, (f) => f.stockPesos))}M`} nota="stock disponible × costo" tip={TIP.stock} />
         <Kpi label="Falta para la seguridad" value={`$${M(sum(filas, (f) => f.faltaPesos))}M`} nota={`${N(filas.filter((f) => f.estado.startsWith('Bajo seguridad')).length)} insumos bajo seguridad`} tip={TIP.falta} />
         <Kpi label={`OC a emitir ${anioFin}`} value={`$${M(sum(filas, (f) => sumaAnio(f.ocEmitirPesos, idxAnio)))}M`} nota="mes en que se pide cada OC" tip={TIP.ocEmitir} />

@@ -124,7 +124,7 @@ function Reventa({ filas }: { filas: ReventaFila[] }) {
   return (
     <Card titulo="Reventa · stock y valor en Odoo" hint="Sin política de inventario todavía: solo stock, costo y OC en camino">
       <p className="mb-3 text-sm text-slate-300">
-        <Tip text="Stock disponible para uso (free_qty, el mismo de la columna «Cantidad disponible para uso» del Excel IN_Base) × costo estándar de cada producto de la categoría Reventa de Odoo, activos y archivados con stock. Es la misma lista de Compras › Descargas > Reventa." className="cursor-help border-b border-dotted border-slate-600">Valor del stock de Reventa</Tip>: <b>${M(total)}M</b> en {filas.length} productos con stock.
+        <Tip text="Stock disponible para uso (free_qty, el mismo de la columna «Cantidad disponible para uso» del Excel IN_Base) × costo estándar de cada producto de la categoría Reventa de Odoo, activos y archivados con stock. Es la misma lista de Test › Descargas de Compras > Reventa." className="cursor-help border-b border-dotted border-slate-600">Valor del stock de Reventa</Tip>: <b>${M(total)}M</b> en {filas.length} productos con stock.
       </p>
       <Tabla pie={<tr><td className={tdL}>Total</td><td className={td}>{filas.length}</td><td className={td}>{M(total)}</td></tr>}>
         <thead className="text-xs uppercase tracking-wide text-slate-400"><tr><Th left tip="Subcategoría de Reventa del producto en Odoo.">Categoría</Th><Th tip="Productos de la categoría con stock disponible mayor a cero.">Productos</Th><Th tip="Stock disponible × costo, en millones de pesos.">Stock $M</Th></tr></thead>
@@ -358,7 +358,7 @@ function Contenido() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-slate-400">
-          La lista de insumos es la de Odoo (la misma de Compras › Descargas: Materia Prima activa y archivada con stock), con stock, costo y OC en camino en vivo. Política, consumo proyectado y clase ABC: no salen de Odoo: están cargados fijos en la web (escenarios MP) para {vivo.cruzados} insumos. {vivo.nuevos > 0 && <>{vivo.nuevos} insumos de Odoo no tienen política cargada: entran como «Nuevo en Odoo, sin política». </>}
+          La lista de insumos es la de Odoo (la misma de Test › Descargas de Compras: Materia Prima activa y archivada con stock), con stock, costo y OC en camino en vivo. Política, consumo proyectado y clase ABC: no salen de Odoo: están cargados fijos en la web (escenarios MP) para {vivo.cruzados} insumos. {vivo.nuevos > 0 && <>{vivo.nuevos} insumos de Odoo no tienen política cargada: entran como «Nuevo en Odoo, sin política». </>}
           {!vivo.conOdoo && <b className="ml-1 text-status-yellow">Odoo no respondió: se muestra la foto.</b>}
         </p>
         <div className="flex items-center gap-3">

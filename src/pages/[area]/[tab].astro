@@ -123,6 +123,8 @@ if (areaSlug === 'finanzas' && tabSlug === 'numeros') return Astro.redirect(`/fi
 // Piezas sin orden pasó a Más Detalles (una sola pestaña): la URL vieja baja directo a esa sección.
 if (areaSlug === 'manufactura' && tabSlug === 'piezas-sin-orden') return Astro.redirect('/manufactura/mas-detalles#piezas', 301);
 if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect('/test/compras-mp-test', 302);
+// Descargas de Compras ya no se usa: pasó a Test > Pruebas (sin borrar). 302 por si vuelve.
+if (areaSlug === 'compras' && tabSlug === 'rotacion-gasto') return Astro.redirect('/test/rotacion-gasto', 302);
 const area = getArea(areaSlug!);
 const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
 if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astro.locals.usuario!.areasPermitidas.includes(area.slug)) {
@@ -132,7 +134,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
 
 <AreaLayout areaSlug={area.slug} tabSlug={tabSlug!}>
   {area.slug === 'tablero-central' && tabSlug === 'indicadores' && <TableroCentralTab />}
-  {area.slug === 'compras' && tabSlug === 'rotacion-gasto' && <RotacionGastoTab />}
+  {area.slug === 'test' && tabSlug === 'rotacion-gasto' && <RotacionGastoTab />}
   {area.slug === 'compras' && tabSlug === 'aviso-quiebre' && <AvisoQuiebreTab />}
   {area.slug === 'test' && tabSlug === 'compras-mp-test' && <PresupuestoMpTab />}
   {area.slug === 'compras' && tabSlug === 'facturacion' && <FacturacionTab />}
