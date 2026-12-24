@@ -6,6 +6,8 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import type { DiscontinuadoFila, InventarioInmovilizado, ReventaFila } from '@/lib/odoo/inventario-inmovilizado';
 import type { FilaBase, Grupo } from '@/lib/inventario-inmovilizado-calc';
+import type { PlanComprasMp } from '@/lib/plan-compras-mp-tipos';
+import InventarioPorCategoria from '@/components/comercial/InventarioPorCategoria';
 
 type Fila = FilaBase & { cost: number; vp: number };
 
@@ -104,6 +106,18 @@ function Card({ titulo, hint, children, plegable }: { titulo: string; hint?: Rea
       </div>
       <div className="overflow-x-auto" role="region" aria-label={titulo} tabIndex={0}>{children}</div>
     </section>
+  );
+}
+
+/** Inventario por categoría con la lógica del Plan de ventas y compras MP (materia prima + reventa, en vivo desde Odoo). */
+function PorCategoriaPlan() {
+  const q = useApiQuery<PlanComprasMp>(['plan-compras-mp'], '/api/plan-compras-mp');
+  return (
+    <Card titulo="Inventario por categoría" hint="Materia prima y reventa, con la misma cuenta del Plan de ventas y compras MP">
+      {q.data ? <InventarioPorCategoria filas={q.data.filas} meses={q.data.meses} />
+        : q.error ? <p className="text-sm text-red-400">No se pudo leer el plan: {String((q.error as Error).message)}</p>
+        : <p className="text-sm text-slate-400">Leyendo el plan y los insumos de Odoo… puede tardar un minuto la primera vez.</p>}
+    </Card>
   );
 }
 
@@ -462,21 +476,7 @@ function Contenido() {
         </Tabla>
       </Card>
 
-      <Card plegable titulo="N2.1 · N2.3 · N2.4 · Inventario por categoría ($M)" hint="Ordenado por valor · clic en una categoría para ver sus grupos, o en Sobra / Falta para ver los insumos">
-        <Tabla pie={<tr><td className={tdL}>Total</td><td className={td}>{M(tot)}</td><td className={td}>{M(inm)}</td><td className={td}>{M(faT)}</td><td className={td}>{M(idl)}</td><td className={td}>{P(inm / (tot || 1))}</td><td className={td}>{P(sum(R, (r) => r.smv) / (tot || 1))}</td><td className={td}>{rot.toLocaleString('es-AR', { maximumFractionDigits: 1 })}</td></tr>}>
-          <thead className="text-xs uppercase tracking-wide text-slate-400"><tr>
-            <Th left tip="Categoría de materia prima del insumo en el archivo de escenarios.">Categoría</Th><Th tip="Stock disponible × costo.">Estamos en</Th><Th tip="Capital inmovilizado de la categoría.">Sobra</Th><Th tip="Lo que falta para llegar al stock de seguridad de los insumos que están por debajo.">Falta</Th>
-            <Th tip="Seguridad + medio mes de consumo, a costo de hoy.">Objetivo</Th><Th tip="Inmovilizado ÷ stock de la categoría.">% sobra</Th><Th tip="Stock de insumos sin movimiento 3+ meses ÷ stock de la categoría.">% sin mov.</Th><Th tip="Consumo de 12 meses ÷ stock promedio (dato del libro).">Rotación</Th></tr></thead>
-          <tbody>{cats.map((c) => (
-            <tr key={c.c} tabIndex={0} className={trCls} onClick={() => abrir(`@cat:${c.c}`, c.rs)} onKeyDown={(e) => act(e, () => abrir(`@cat:${c.c}`, c.rs))}>
-              <td className={tdL}>{c.c}</td>
-              <td className={td}><span className="mr-2 inline-block h-1.5 w-16 overflow-hidden rounded bg-slate-800 align-middle"><i className="block h-full bg-sky-500" style={{ width: `${(c.v / maxCat) * 100}%` }} /></span>{M(c.v)}</td>
-              <td className={`${td} ${c.im >= 5e4 ? 'text-sky-400' : ''}`} onClick={(e) => { if (c.im >= 5e4) { e.stopPropagation(); abrir(`${c.c} · Sobra (capital inmovilizado)`, R.filter((r) => r.c === c.c && r.im > 0)); } }}>{c.im >= 5e4 ? <span className={link}>{M(c.im)}</span> : '–'}</td>
-              <td className={`${td} ${c.fa >= 5e4 ? 'text-status-red' : ''}`} onClick={(e) => { if (c.fa >= 5e4) { e.stopPropagation(); abrir(`${c.c} · Bajo seguridad`, R.filter((r) => r.c === c.c && r.g === 'ss'), 'ss'); } }}>{c.fa >= 5e4 ? <span className={link}>{M(c.fa)}</span> : '–'}</td>
-              <td className={`${td} text-slate-400`}>{M(c.id)}</td><td className={td}>{P(c.v ? c.im / c.v : 0)}</td><td className={td}>{P(c.v ? c.sm / c.v : 0)}</td>
-              <td className={td}>{c.sp ? (c.cr / c.sp).toLocaleString('es-AR', { maximumFractionDigits: 1 }) : '–'}</td></tr>))}</tbody>
-        </Tabla>
-      </Card>
+      <PorCategoriaPlan />
 
       {det && detalle && (
         <section ref={detRef} className={`${card} scroll-mt-4`} aria-label="Detalle">
