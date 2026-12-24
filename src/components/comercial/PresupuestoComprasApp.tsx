@@ -20,12 +20,14 @@ const SELECT = 'w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 
 const unidadCorta = (u: string) => (u === 'Unidades' ? 'u' : u === 'Unidad de Mil' ? 'mil u' : u === 'Par' ? 'pares' : u);
 const sum = <T,>(xs: T[], fn: (x: T) => number) => xs.reduce((a, x) => a + fn(x), 0);
 
-type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'consumoU' | 'stockCierreU' | 'pagoP' | 'respaldoU';
+type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'stockCierreU' | 'pagoP' | 'respaldoU';
 const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
   { v: 'ocEmitirU', label: 'OC a emitir (u)', pesos: false, tip: 'Cantidad a pedir en cada mes: la compra corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el mes en curso.' },
   { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × costo vigente de Odoo (sin IVA ni arancel).' },
   { v: 'compraU', label: 'Compra al llegar (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para no bajar de la seguridad: consumo hasta la próxima revisión + seguridad − lo que hay, redondeado al múltiplo y al mínimo por compra.' },
   { v: 'compraP', label: 'Compra al llegar ($)', pesos: true, tip: 'Compra al llegar × costo vigente de Odoo (sin IVA).' },
+  { v: 'ocLleganU', label: 'OC por llegar (u)', pesos: false, tip: 'OC ya emitidas en Odoo que todavía no llegaron, por mes de llegada prevista (como la planilla: mes en curso y los 3 siguientes; lo vencido o más lejano cae en el mes siguiente al actual). El detalle de cada OC está en Plan de ventas y compras MP › Detalle por insumo.' },
+  { v: 'ocLleganP', label: 'OC por llegar ($)', pesos: true, tip: 'OC por llegar × costo vigente de Odoo (sin IVA).' },
   { v: 'consumoU', label: 'Consumo proyectado (u)', pesos: false, tip: 'Coeficiente del insumo × driver del mes (producción de colchones, sillones, ventas de colchones, etc. según el plan de abajo). El mes en curso cuenta solo lo que falta.' },
   { v: 'stockCierreU', label: 'Stock al cierre (u)', pesos: false, tip: 'Stock de hoy + OC en camino + compras − consumo, al cierre de cada mes.' },
   { v: 'pagoP', label: 'Pago ($)', pesos: true, tip: 'Cuándo sale la plata: anticipo al emitir (ej. 30 % China) y el resto a los días de la condición desde la llegada; compras en «+» con 21 % de IVA. Incluye las OC en camino.' },
@@ -65,6 +67,8 @@ function serieDe(f: FilaInsumo, s: Serie, nm: number): number[] {
     case 'ocEmitirP': return p(f.ocEmitir);
     case 'compraU': return f.compra.slice(0, nm);
     case 'compraP': return p(f.compra);
+    case 'ocLleganU': return Array.from({ length: nm }, (_, i) => f.ocLlegan[i] ?? 0);
+    case 'ocLleganP': return Array.from({ length: nm }, (_, i) => (f.ocLlegan[i] ?? 0) * f.costo);
     case 'consumoU': return f.consumo.slice(0, nm);
     case 'stockCierreU': return f.stockCierre.slice(0, nm);
     case 'pagoP': return f.pago.slice(0, nm);
