@@ -5,6 +5,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import LogisticaSyncButton from '@/components/logistica/LogisticaSyncButton';
 import { useChartTheme } from '@/components/shared/useChartTheme';
+import ProduccionPlazoSection from '@/components/logistica/ProduccionPlazoSection';
 import PedidoRemitoSection from '@/components/logistica/PedidoRemitoSection';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
@@ -151,6 +152,7 @@ function Inner() {
   return (
     <div className="mb-8 flex flex-col gap-6">
       <PedidoRemitoSection year={year} onYearChange={setYear} periodo={per} onPeriodoChange={setPer} nMeses={nMeses} />
+      <ProduccionPlazoSection year={year} desde={desde} hasta={hasta} periodoTxt={periodoTxt} />
       <h3 className="mt-4 text-base font-semibold text-slate-100">Producción a remito (LOG-05) · {periodoTxt}</h3>
       <div className="flex flex-wrap items-center justify-end gap-3">
         <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />

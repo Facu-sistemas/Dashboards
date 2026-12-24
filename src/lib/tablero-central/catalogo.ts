@@ -16,7 +16,7 @@ export interface Indicador {
   tipo: TipoIndicador;
   nombre: string;
   descripcion: string;
-  unidad: '%' | '$M' | '$' | 'kg' | 'días' | 'pts' | 'OC' | 'NC';
+  unidad: '%' | '$M' | '$' | 'kg' | 'días' | 'pts' | 'OC' | 'NC' | 'u.';
   decimales: number;
   objetivo: number;
   /** '+' = más es mejor, '-' = menos es mejor. */
@@ -504,6 +504,26 @@ export const INDICADORES: Indicador[] = [
     fuenteDato: "Logística > Cumplimiento de entrega (remitos de salida de Odoo)",
     destino: "/logistica/cumplimiento",
     resolver: "desvioEntrega",
+  },
+  {
+    id: 'plazo-produccion',
+    area: 'prod',
+    sector: 'Producción',
+    tipo: 'd',
+    nombre: 'Fabricado fuera de plazo',
+    descripcion: 'Unidades fabricadas con más de 45 días (sillones) o 20 (colchones) desde el pedido',
+    unidad: 'u.',
+    decimales: 0,
+    objetivo: 0,
+    direccion: '-',
+    tolerancia: 0,
+    acumulado: false,
+    formula: 'Unidades de órdenes de producción terminadas en el mes, hechas para un pedido de venta, cuyos días corridos desde la fecha del pedido hasta el fin de la orden superan el máximo de su categoría. Trimestre y acumulado suman los meses. No incluye órdenes para stock ni las todavía sin terminar',
+    frecuencia: 'Mensual',
+    responsable: 'Gerente de Producción',
+    fuenteDato: 'Logística > Cumplimiento de entrega (pedidos y órdenes de producción de Odoo)',
+    destino: '/logistica/cumplimiento',
+    resolver: 'plazoProduccion',
   },
   {
     id: 'prev-vs-correctivo',

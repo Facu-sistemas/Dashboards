@@ -19,6 +19,7 @@ export const ANCLAS: Record<string, string> = {
   'stock-rotacion': 'Stock con ',
   'demora-produccion-remito': 'Demora de producción a remito',
   'desvio-entrega': 'Cumplimiento por mes',
+  'plazo-produccion': 'Cumplimiento de plazo de producción',
   'carga-m3': 'Resultado del período',
   'auditoria-5s-3s': 'Línea 3S',
   'auditoria-5s-4s': 'Línea 4S',

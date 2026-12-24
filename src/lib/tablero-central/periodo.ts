@@ -21,7 +21,7 @@ export function etiquetaPeriodo(periodo: Periodo, mes: string): string | null {
   return periodo === 'trimestre' ? `T${Math.floor((Number(mes.slice(5, 7)) - 1) / 3) + 1} ${mes.slice(0, 4)} (${rango})` : `Acumulado ${mes.slice(0, 4)} (${rango})`;
 }
 
-const SE_SUMA: Indicador['unidad'][] = ['$M', '$', 'kg', 'OC'];
+const SE_SUMA: Indicador['unidad'][] = ['$M', '$', 'kg', 'OC', 'u.'];
 
 export interface ValorPeriodo {
   valor: number | null;
