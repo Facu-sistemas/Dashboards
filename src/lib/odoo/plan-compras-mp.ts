@@ -322,35 +322,6 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     }),
     leerPreciosEditados().catch(() => ({ disponible: false, precios: [] })),
   ]);
-  const ultimaOcUsd = await conCache(`oc-usd-v2:${hoy}:${idsClave}`, avisos, async (av) => {
-    const mapa = new Map<string, { precio: number; fecha: string; orden: string; proveedor: string }[]>();
-    const desdeOc = addDaysIso(hoy, -540);
-    type L = { product_id: [number, string]; partner_id: [number, string] | false; order_id: [number, string]; price_unit: number; product_qty: number; product_uom_qty: number; date_order: string };
-    try {
-      for (let x = 0; x < ids.length; x += 300) {
-        const ls = await searchReadAll<L>({
-          model: 'purchase.order.line',
-          domain: [['product_id', 'in', ids.slice(x, x + 300)], ['state', 'in', ['purchase', 'done']], ['currency_id.name', '=', 'USD'], ['date_order', '>=', `${desdeOc} 00:00:00`], ['price_unit', '>', 0]],
-          fields: ['product_id', 'partner_id', 'order_id', 'price_unit', 'product_qty', 'product_uom_qty', 'date_order'],
-          order: 'date_order desc, id desc',
-        });
-        for (const l of ls) {
-          const prov = l.partner_id ? l.partner_id[1].trim() : '';
-          const key = `${l.product_id[0]}|${prov.toLowerCase()}`;
-          // Precio por unidad del producto (la línea puede estar en otra unidad de compra).
-          const porUnidad = l.product_uom_qty > 0 && l.product_qty > 0 ? (l.price_unit * l.product_qty) / l.product_uom_qty : l.price_unit;
-          const lista = mapa.get(key) ?? [];
-          lista.push({ precio: porUnidad, fecha: String(l.date_order).slice(0, 19), orden: l.order_id[1], proveedor: prov });
-          mapa.set(key, lista);
-        }
-      }
-      // date_order de la línea no está guardado en la base: Odoo no ordena por él, se ordena acá (más nueva primero).
-      for (const lista of mapa.values()) lista.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0));
-    } catch (e) {
-      av.push(`No se pudieron leer las últimas OC en dólares: ${e instanceof Error ? e.message : e}`);
-    }
-    return mapa;
-  });
   if (!preciosEd.disponible) avisos.push('Falta crear la tabla de precios editados en Supabase (docs/plan-compras-precios.sql): se usan los precios de Odoo y no se pueden editar.');
   const edDe = new Map(preciosEd.precios.map((x) => [`${x.productId}:${x.rol}`, x]));
   const aArs = (precio: number, moneda: string) => (esUsd(moneda) ? precio * tipoCambioUsd : precio);
@@ -461,45 +432,20 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     if (exc?.claseFija) pol.cf = exc.claseFija;
     previas.push({ leadTime, multiplo, minimoCompra, mu: num(pol.mu), mi: num(pol.mi), cmPlanilla });
     const costoBase = pol.ca && pol.ca > 0 ? pol.ca : i.costo;
-    // Precio del principal: el de su línea en la pestaña Compra si está en dólares (importación); si no, el costo del producto.
-    // Precio del respaldo local: el costo del producto. Los dos se pueden editar en la web con más decimales que Odoo.
+    // Precio: el costo del producto en Odoo (el de la planilla si lo tiene). Se puede editar en la web, en pesos o en dólares
+    // (los dólares se pasan a pesos con el dólar de Odoo). El respaldo local usa el mismo costo.
     const provOdooLista: ProveedorOdoo[] = i.proveedores.map((x) => ({ proveedor: x.nombre, precio: x.precio, moneda: esUsd(x.moneda) ? 'USD' : 'ARS', plazo: x.delay }));
-    const supPrin = i.proveedores.find((x) => x.nombre.trim().toLowerCase() === nombreProv.trim().toLowerCase());
-    // Un precio en USD se acepta si, pasado a pesos, queda entre 1/3 y 3 veces el costo (filtra cargas en pesos marcadas como USD y precios viejos o por mil).
-    const razonable = (usd: number) => costoBase <= 0 || (usd * tipoCambioUsd <= costoBase * 3 && usd * tipoCambioUsd >= costoBase / 3);
-    const ocsUsd = tipoCambioUsd ? ultimaOcUsd.get(`${i.productId}|${nombreProv.trim().toLowerCase()}`) ?? [] : [];
-    const ocUsd = ocsUsd.find((o) => razonable(o.precio));
-    const descartes: string[] = [];
-    const masNueva = ocsUsd[0];
-    if (masNueva && masNueva !== ocUsd) descartes.push(`la OC ${masNueva.orden} (${masNueva.fecha.slice(0, 10)}) dice ${masNueva.precio} USD = $${fmt(masNueva.precio * tipoCambioUsd)}, muy lejos del costo`);
-    const pestanaUsd = supPrin && esUsd(supPrin.moneda) && supPrin.precio > 0 && tipoCambioUsd ? supPrin.precio : 0;
-    if (!ocUsd && pestanaUsd && !razonable(pestanaUsd)) descartes.push(`la pestaña Compra dice ${pestanaUsd} USD = $${fmt(pestanaUsd * tipoCambioUsd)}, muy lejos del costo`);
-    const refPestana = supPrin ? ` Pestaña Compra: ${supPrin.precio} ${esUsd(supPrin.moneda) ? 'USD' : 'ARS'}.` : '';
-    const notaDescarte = descartes.length ? ` Se descartó: ${descartes.join('; ')} (revisar en Odoo).` : '';
-    let odooPrin: PrecioCompra['odoo'];
-    if (ocUsd) odooPrin = { precio: ocUsd.precio, moneda: 'USD', detalle: `Última OC en dólares a ${ocUsd.proveedor}: ${ocUsd.orden} del ${ocUsd.fecha.slice(0, 10)}, ${ocUsd.precio} USD por unidad.${refPestana}${notaDescarte}` };
-    else if (pestanaUsd && razonable(pestanaUsd)) odooPrin = { precio: pestanaUsd, moneda: 'USD', detalle: `Precio de ${supPrin!.nombre} en la pestaña Compra del producto en Odoo (sin OC en dólares en los últimos 18 meses).${notaDescarte}` };
-    else odooPrin = { precio: costoBase, moneda: 'ARS', detalle: (supPrin ? `Costo del producto en Odoo (${supPrin.nombre} cotiza en pesos, sin precio o con un precio que no cierra).${refPestana}` : `Costo del producto en Odoo (${nombreProv || 'sin proveedor'} no está en la pestaña Compra).`) + notaDescarte };
-    const tieneRespaldo = pol.o === 'China' && !!pol.r;
-    const localOdoo = i.proveedores
-      .filter((x) => !esUsd(x.moneda) && x.nombre.trim().toLowerCase() !== nombreProv.trim().toLowerCase())
-      .sort((a, b) => Math.abs(a.precio - costoBase) - Math.abs(b.precio - costoBase))[0];
-    const armarPrecio = (rol: 'principal' | 'respaldo', proveedor: string, odoo: PrecioCompra['odoo']): PrecioCompra => {
-      const ed = edDe.get(`${i.productId}:${rol}`);
-      if (ed && (ed.moneda === 'ARS' || tipoCambioUsd)) {
-        return { proveedor: ed.proveedor || proveedor, precio: ed.precio, moneda: ed.moneda, precioArs: aArs(ed.precio, ed.moneda), de: 'Editado', odoo, editado: { por: ed.actualizadoPor, en: ed.actualizadoEn, motivo: ed.motivo } };
-      }
-      return { proveedor, precio: odoo.precio, moneda: odoo.moneda, precioArs: aArs(odoo.precio, odoo.moneda), de: odoo.moneda === 'USD' ? 'Proveedor en Odoo' : 'Costo Odoo', odoo, editado: null };
-    };
-    const precioP = armarPrecio('principal', supPrin?.nombre ?? nombreProv, odooPrin);
-    const precioR = tieneRespaldo
-      ? armarPrecio('respaldo', localOdoo?.nombre ?? `Respaldo ${pol.r}`, { precio: costoBase, moneda: 'ARS', detalle: `Costo del producto en Odoo.${i.proveedores.filter((x) => !esUsd(x.moneda)).map((x) => ` ${x.nombre}: ${x.precio} ARS en la pestaña Compra.`).join('')}` })
-      : null;
+    const odooPrin: PrecioCompra['odoo'] = { precio: costoBase, moneda: 'ARS', detalle: pol.ca && pol.ca > 0 ? 'Costo de la planilla (hoja ABC).' : 'Costo del producto en Odoo.' };
+    const ed = edDe.get(`${i.productId}:principal`);
+    const precioP: PrecioCompra = ed && (ed.moneda === 'ARS' || tipoCambioUsd)
+      ? { proveedor: ed.proveedor || nombreProv, precio: ed.precio, moneda: ed.moneda, precioArs: aArs(ed.precio, ed.moneda), de: 'Editado', odoo: odooPrin, editado: { por: ed.actualizadoPor, en: ed.actualizadoEn, motivo: ed.motivo } }
+      : { proveedor: nombreProv, precio: costoBase, moneda: 'ARS', precioArs: costoBase, de: 'Costo Odoo', odoo: odooPrin, editado: null };
+    const precioR: PrecioCompra | null = null;
     const oc = acumPrecioOc.get(i.productId);
     const ocMes = acumPrecioOcMes.get(i.productId);
     const precioOcPromedio = oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs;
     precios.push({ p: precioP, r: precioR, lista: provOdooLista, oc: precioOcPromedio, ocMes: [0, 1, 2, 3].map((m) => (ocMes && ocMes[m]!.u > 0 ? ocMes[m]!.pesos / ocMes[m]!.u : precioOcPromedio)) });
-    entradas.push({ pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, proveedor: tablaProv.get(nombreProv.trim()), ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: precioR?.precioArs ?? costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
+    entradas.push({ pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, proveedor: tablaProv.get(nombreProv.trim()), ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
     insumos.push(i);
     enPolitica.push(!nueva);
   }

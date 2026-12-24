@@ -68,7 +68,7 @@ export async function descargarExcelPresupuesto(x: ExportPresupuesto) {
   if (x.enPesos) ws.addRow(['Total', ...x.encabezadoSerie.slice(1).map(() => null), ...totales, totales.reduce((a, v) => a + v, 0)]).font = { bold: true };
   for (let c = 2; c <= nId + x.meses.length + 1; c++) {
     const col = ws.getColumn(c);
-    if (c <= nId) col.width = /Proveedor|Local|Categoría/.test(x.encabezadoSerie[c - 1] ?? '') ? 24 : /Precio/.test(x.encabezadoSerie[c - 1] ?? '') ? 16 : 10;
+    if (c <= nId) col.width = /Proveedor|Local|Categoría/.test(x.encabezadoSerie[c - 1] ?? '') ? 24 : /Precio|Costo/.test(x.encabezadoSerie[c - 1] ?? '') ? 16 : 10;
     else { col.width = 13; col.numFmt = x.enPesos ? '"$"#,##0' : '#,##0.##'; }
   }
 

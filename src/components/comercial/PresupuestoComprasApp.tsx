@@ -85,6 +85,16 @@ const ORDEN_CLASE: Record<string, number> = { A: 0, B: 1, C: 2, 'Sin consumo': 3
 
 function Contenido() {
   const q = useApiQuery<PlanComprasMp>(['plan-compras-mp'], '/api/plan-compras-mp');
+  const forzarSync = async () => {
+    setForzando(true);
+    try {
+      const r = await fetch('/api/plan-compras-mp?refresh=1', { headers: { Accept: 'application/json' } });
+      const j = await r.json();
+      if (r.ok) qc.setQueryData(['plan-compras-mp'], j?.data ?? j);
+    } finally {
+      setForzando(false);
+    }
+  };
   const qc = useQueryClient();
   const [categoria, setCategoria] = useState('');
   const [clase, setClase] = useState('');
@@ -103,6 +113,7 @@ function Contenido() {
   const [recalculando, setRecalculando] = useState(false);
   const [errorEsc, setErrorEsc] = useState('');
   const [exportando, setExportando] = useState<'' | 'excel' | 'pdf'>('');
+  const [forzando, setForzando] = useState(false);
   const [precioEdit, setPrecioEdit] = useState<{ productId: number; rol: 'principal' | 'respaldo'; precio: string; moneda: 'ARS' | 'USD'; motivo: string } | null>(null);
   const [guardandoPrecio, setGuardandoPrecio] = useState(false);
   const [errorPrecio, setErrorPrecio] = useState('');
@@ -191,10 +202,10 @@ function Contenido() {
     meses: meses.map((m) => m.etiqueta),
     encabezado: [...ENCABEZADO, 'Motivo del inmovilizado', 'Falta para la seguridad ($)'],
     filas: filas.map((f) => ({ datos: [...datosFila(f), f.motivoInmovilizado, Math.round(f.faltaPesos)] })),
-    encabezadoSerie: ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Proveedor principal', 'Precio principal', 'Local / respaldo', 'Precio respaldo'],
+    encabezadoSerie: ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Proveedor principal', 'Costo'],
     filasSerie: filasOc.map((f) => {
       const pr = (x: PrecioCompra | null) => (x ? `${x.moneda} ${x.precio.toLocaleString('es-AR', { maximumFractionDigits: 6 })}${x.editado ? ' (editado)' : ''}` : '');
-      return { datos: [f.nombre, f.categoria, f.clase, unidadCorta(f.unidad), f.origen, f.precioPrincipal.proveedor, pr(f.precioPrincipal), f.precioRespaldo?.proveedor ?? '', pr(f.precioRespaldo)], serie: serieDe(f, serie, nm).map((x) => Math.round(x * 100) / 100) };
+      return { datos: [f.nombre, f.categoria, f.clase, unidadCorta(f.unidad), f.origen, f.precioPrincipal.proveedor, pr(f.precioPrincipal)], serie: serieDe(f, serie, nm).map((x) => Math.round(x * 100) / 100) };
     }),
     colsPesos: [9, 18, 21],
     plan: FILAS_PLAN.map(([k, label]) => ({ concepto: label, valores: meses.map((m) => m[k]) })),
@@ -360,6 +371,9 @@ function Contenido() {
           <button type="button" disabled={!!exportando} onClick={() => void exportarArchivo('pdf')} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">{exportando === 'pdf' ? 'Armando…' : 'Descargar PDF'}</button>
         </Tip>
         <button type="button" onClick={exportar} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-800">CSV</button>
+        <Tip text="Las lecturas de Odoo (stock, OC, costos, dólar, consumo) se guardan un rato para que la página cargue rápido. Este botón las descarta y vuelve a leer todo de Odoo ahora. Tarda unos segundos.">
+          <button type="button" disabled={forzando} onClick={() => void forzarSync()} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">{forzando ? 'Sincronizando…' : 'Forzar sincronización'}</button>
+        </Tip>
         <span>{N(filas.length)} insumos</span>
         <span className="ml-auto"><LastUpdated dataUpdatedAt={q.dataUpdatedAt} /></span>
       </div>
@@ -410,14 +424,13 @@ function Contenido() {
                 <Th className="bg-slate-900 text-left">Unidad</Th>
                 <Th tip={TIP.clase} className="bg-slate-900">Clase</Th>
                 <Th className="bg-slate-900 text-left">Origen</Th>
-                <Th tip="Proveedor principal y precio con el que se valoriza lo que se le compra: el de la pestaña Compra de Odoo si cotiza en dólares (× dólar de Odoo); si no, el costo del producto. El punto ámbar marca un precio editado en la web." className="bg-slate-900 text-left">Principal</Th>
-                <Th tip="Proveedor local de respaldo (insumos de China con respaldo) y su precio: el costo del producto en Odoo, o el editado en la web (punto ámbar)." className="bg-slate-900 text-left">Local / respaldo</Th>
+                <Th tip="Proveedor principal y precio con el que se valoriza lo que se compra: el costo del producto en Odoo (en pesos). Se puede editar en la web, en pesos o en dólares (los dólares se pasan a pesos con el dólar de Odoo). El punto ámbar marca un precio editado." className="bg-slate-900 text-left">Proveedor y costo</Th>
                 {thMeses}
                 <Th className="bg-slate-900 text-right">Total</Th>
               </tr>
               <tr className="border-b border-slate-700 bg-slate-900 font-medium text-slate-100">
                 <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filasOc.length)})</td>
-                <td colSpan={5} className="bg-slate-900" />
+                <td colSpan={4} className="bg-slate-900" />
                 {tdsTotalesMes}
               </tr>
             </thead>
@@ -429,7 +442,6 @@ function Contenido() {
                   <td className="px-2 py-1 text-center text-slate-400">{f.clase === 'Sin consumo' ? '—' : f.clase}</td>
                   <td className="px-2 py-1 text-slate-400">{f.origen}</td>
                   <CeldaPrecio f={f} rol="principal" />
-                  <CeldaPrecio f={f} rol="respaldo" />
                   {tdsMeses(f)}
                 </tr>
               ))}
