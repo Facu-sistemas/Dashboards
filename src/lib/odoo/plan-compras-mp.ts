@@ -27,7 +27,7 @@ import { leerEquivalencias } from '@/lib/supabase/presupuesto-mp-equivalencias';
 import { lastMonthKeys, monthBounds } from '@/lib/date';
 import { getOcPendientes } from './rotacion-gasto-detalle';
 import { abastecimientoDe, calcularMotor, type EntradaInsumo, type PagoOcEnCamino, type ParametrosMotor, type PoliticaInsumo, type ProveedorPago } from '@/lib/plan-compras-motor';
-import { POLITICA, type Clase, type CompraTipo, type Estado, type FilaInsumo, type Fuente, type OcImportacion, type Origen, type PlanComprasMp, type PlanMes } from '@/lib/plan-compras-mp-tipos';
+import { POLITICA, type Clase, type CompraTipo, type Estado, type FilaInsumo, type Fuente, type OcImportacion, type OcPendienteInsumo, type Origen, type PlanComprasMp, type PlanMes } from '@/lib/plan-compras-mp-tipos';
 import { leerPolitica, type PoliticaGuardada } from '@/lib/supabase/plan-compras-politica';
 import { leerReglasOdoo } from './reglas-reabastecimiento';
 import { getCumplimientoProveedores } from './cumplimiento-proveedores';
@@ -279,6 +279,15 @@ async function calcular(): Promise<PlanComprasMp> {
     }
   }
   ocImportacion.sort((a, b) => a.llegada.localeCompare(b.llegada));
+  // Lista de OC pendientes por insumo, para el detalle (todas las que tienen saldo, también las vencidas).
+  const ocListaPor = new Map<number, OcPendienteInsumo[]>();
+  for (const l of ocLineas) {
+    if (l.pendiente <= 0) continue;
+    const arr = ocListaPor.get(l.productId) ?? [];
+    arr.push({ orden: l.orden, proveedor: l.proveedor, pendiente: l.pendiente, pedida: l.pedida, llegada: l.fechaPrevista, remito: l.remitoAbierto, remitoFecha: l.recepcionProgramada });
+    ocListaPor.set(l.productId, arr);
+  }
+  for (const arr of ocListaPor.values()) arr.sort((a, b) => (a.llegada || '9').localeCompare(b.llegada || '9'));
   const ocPagoDe = (productId: number): PagoOcEnCamino => {
     const a = acumOc.get(productId);
     if (!a) return { pagada: 0, dias: 0, iva: 0 };
@@ -473,6 +482,7 @@ async function calcular(): Promise<PlanComprasMp> {
       stock: e.stock,
       ocLlegan: e.ocLlegan.map(r2),
       ocEnCamino: ocTotal,
+      ocLista: ocListaPor.get(i.productId) ?? [],
       consumoHistorico: e.consumoHistorico,
       coeficiente: s.coeficiente,
       consumo: s.consumo.slice(0, MESES_HORIZONTE).map(r2),

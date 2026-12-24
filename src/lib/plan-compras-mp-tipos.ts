@@ -131,6 +131,8 @@ export interface FilaInsumo {
   /** OC por llegar en los 4 primeros meses del horizonte (u). */
   ocLlegan: number[];
   ocEnCamino: number;
+  /** OC de Odoo con saldo pendiente de recibir (una por línea de OC), ordenadas por fecha de llegada. */
+  ocLista: OcPendienteInsumo[];
   /** Consumo histórico de los meses cerrados de la historia (u) y coeficiente (u por unidad del driver). */
   consumoHistorico: number;
   coeficiente: number;
@@ -179,6 +181,19 @@ export interface FilaInsumo {
 }
 
 /** OC de importación todavía en camino, por fecha prevista de llegada (valor a costo vigente). */
+export interface OcPendienteInsumo {
+  orden: string;
+  proveedor: string;
+  /** Pendiente de recibir, en la unidad del producto. */
+  pendiente: number;
+  pedida: number;
+  /** date_planned de la línea de la OC (AAAA-MM-DD). */
+  llegada: string;
+  /** Remito de entrada abierto y su fecha programada, si hay. */
+  remito: string;
+  remitoFecha: string;
+}
+
 export interface OcImportacion {
   orden: string;
   proveedor: string;

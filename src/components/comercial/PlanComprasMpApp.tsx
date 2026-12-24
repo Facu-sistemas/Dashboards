@@ -9,6 +9,7 @@ import { ESTADOS, type CompraTipo, type Estado, type FilaInsumo, type PlanCompra
 import PlanComprasPolitica, { COLOR_FUENTE, ConFuente, ExcepcionForm, LeyendaMarcas, Punto } from './PlanComprasPolitica';
 
 const M = (x: number) => (x / 1e6).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const hoyIso = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
 const N = (x: number) => Math.round(x).toLocaleString('es-AR');
 const D = (x: number) => (Math.abs(x) >= 100 ? N(x) : (Math.round(x * 100) / 100).toLocaleString('es-AR'));
 const sum = <T,>(a: T[], f: (r: T) => number) => a.reduce((s, r) => s + (f(r) || 0), 0);
@@ -262,9 +263,9 @@ function Contenido() {
       <section className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Kpi label="Insumos" value={N(filas.length)} nota={`${N(conPolitica.length)} con consumo proyectado`} tip="Insumos de materia prima y reventa que cumplen los filtros de arriba (los mismos de Compras › Descargas: activos y archivados con stock)." />
         <Kpi label="Valor del stock" value={`$${M(sum(filas, (f) => f.stockPesos))}M`} nota="stock disponible × costo" tip={TIP.stock} />
-        <Kpi label={`Compra ${anioFin} (al llegar)`} value={`$${M(sum(filas, (f) => enAnio(f.compra) * f.costo))}M`} nota={`${N(sum(filas, (f) => (enAnio(f.compra) > 0 ? 1 : 0)))} insumos con compra`} tip={TIP.compra} />
-        <Kpi label={`OC a emitir ${anioFin}`} value={`$${M(sum(filas, (f) => enAnio(f.ocEmitir) * f.costo))}M`} nota="mes en que se pide cada OC" tip={TIP.ocEmitir} />
         <Kpi label="Falta para la seguridad" value={`$${M(sum(filas, (f) => f.faltaPesos))}M`} nota={`${N(filas.filter((f) => f.estado.startsWith('Bajo seguridad')).length)} insumos bajo seguridad`} tip={TIP.falta} />
+        <Kpi label={`OC a emitir ${anioFin}`} value={`$${M(sum(filas, (f) => enAnio(f.ocEmitir) * f.costo))}M`} nota="mes en que se pide cada OC" tip={TIP.ocEmitir} />
+        <Kpi label={`Compra ${anioFin} (al llegar)`} value={`$${M(sum(filas, (f) => enAnio(f.compra) * f.costo))}M`} nota={`${N(sum(filas, (f) => (enAnio(f.compra) > 0 ? 1 : 0)))} insumos con compra`} tip={TIP.compra} />
         <Kpi label="Capital inmovilizado" value={`$${M(sum(filas, (f) => f.sobraPesos))}M`} nota={`${conPolitica.length ? Math.round((dentro / conPolitica.length) * 100) : 0}% de los que tienen consumo, en política`} tip={TIP.sobra} />
       </section>
 
@@ -578,6 +579,39 @@ function Contenido() {
                               <b>Consumo histórico</b> ({data.historia.meses.length} meses cerrados): {D(f.consumoHistorico)} u · driver <b>{f.driver || '—'}</b> · método <b>{f.metodo || '—'}</b> · coeficiente <b>{f.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })}</b> por unidad del driver.
                             </p>
                             <p><b>Costo</b> ${N(f.costo)} · <b>Proveedor</b> {f.proveedor || 'sin proveedor'} ({f.compraTipo}) · <b>OC que llegan en los 4 primeros meses</b> {f.ocLlegan.map((x) => D(x)).join(' / ')}</p>
+                            <div className="rounded border border-slate-800 p-2">
+                              <Tip text="Líneas de órdenes de compra confirmadas en Odoo (purchase.order.line) con cantidad pendiente de recibir = pedida − recibida, en la unidad del producto. Llegada = fecha prevista de la línea de la OC; remito = la recepción abierta en Inventario y su fecha programada. Incluye las vencidas que todavía no llegaron.">
+                                <b className="cursor-help text-slate-200">OC pendientes de recibir en Odoo</b>
+                              </Tip>
+                              {f.ocLista.length === 0 ? (
+                                <p className="mt-1 text-slate-500">No hay OC con saldo pendiente.</p>
+                              ) : (
+                                <table className="mt-1 w-full text-left">
+                                  <thead className="text-slate-500">
+                                    <tr>
+                                      <th className="px-2 py-1 font-medium">OC</th>
+                                      <th className="px-2 py-1 font-medium">Proveedor</th>
+                                      <th className="px-2 py-1 text-right font-medium">Pendiente</th>
+                                      <th className="px-2 py-1 text-right font-medium">Pedido</th>
+                                      <th className="px-2 py-1 font-medium">Llegada</th>
+                                      <th className="px-2 py-1 font-medium">Remito</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {f.ocLista.map((o, k) => (
+                                      <tr key={`${o.orden}-${k}`} className="border-t border-slate-800">
+                                        <td className="whitespace-nowrap px-2 py-1 font-medium text-slate-200">{o.orden}</td>
+                                        <td className="px-2 py-1">{o.proveedor}</td>
+                                        <td className="whitespace-nowrap px-2 py-1 text-right">{D(o.pendiente)} {f.unidad}</td>
+                                        <td className="whitespace-nowrap px-2 py-1 text-right text-slate-400">{D(o.pedida)}</td>
+                                        <td className={`whitespace-nowrap px-2 py-1 ${o.llegada && o.llegada < hoyIso ? 'text-accent-rose' : ''}`}>{o.llegada ? o.llegada.split('-').reverse().join('/') : '—'}{o.llegada && o.llegada < hoyIso ? ' (vencida)' : ''}</td>
+                                        <td className="whitespace-nowrap px-2 py-1 text-slate-400">{o.remito ? `${o.remito}${o.remitoFecha ? ` · ${o.remitoFecha.split('-').reverse().join('/')}` : ''}` : '—'}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              )}
+                            </div>
                             <div className="grid gap-1 rounded border border-slate-800 p-2 sm:grid-cols-2">
                               <b className="sm:col-span-2 text-slate-200">De dónde sale cada dato de su política <span className="font-normal text-slate-500">(color: <span className={COLOR_FUENTE.Excepción}>excepción</span> · <span className={COLOR_FUENTE.Odoo}>Odoo</span> · <span className={COLOR_FUENTE.Planilla}>planilla</span> · <span className={COLOR_FUENTE.Política}>política</span> · <span className={COLOR_FUENTE.Calculado}>calculado</span>)</span></b>
                               {([
