@@ -146,7 +146,7 @@ function hoverDe(ind: Indicador, valor: number | null, objetivo: number, tieneAc
     `${ind.nombre}${ind.descripcion ? ` — ${ind.descripcion}` : ''}`,
     `Cómo se calcula: ${ind.formula}`,
     `Fuente: ${ind.fuenteDato}`,
-    `Objetivo${objetivo !== ind.objetivo ? ' del mes (sale de Odoo)' : ''}: ${ind.direccion === '+' ? 'al menos' : 'hasta'} ${formatearValor(ind, objetivo)} · alerta dentro del ${Math.round(ind.tolerancia * 100)}%`,
+    `Objetivo${objetivo !== ind.objetivo ? ` del mes (sale de ${ind.origenObjetivo ?? 'Odoo'})` : ''}: ${ind.direccion === '+' ? 'al menos' : 'hasta'} ${formatearValor(ind, objetivo)} · alerta dentro del ${Math.round(ind.tolerancia * 100)}%`,
     `Frecuencia: ${ind.frecuencia} · Responsable: ${ind.responsable}`,
   ];
   if (detalle) l.push(`Cruce de este mes: ${detalle}`);

@@ -1,3 +1,4 @@
+import { BASE_SIN_PEDIDO } from '../stock-sin-pedido-objetivo';
 import { TOLERANCIA_INDICE_MIX } from './resolvers/calculos-comercial';
 
 /**
@@ -41,6 +42,8 @@ export interface Indicador {
   etiquetaDestacado?: string;
   /** Con destacarSecundario: lo que sigue al valor en el renglón chico (por defecto «de la facturación»). */
   sufijoDestacado?: string;
+  /** De dónde sale el objetivo del mes cuando no es el fijo (por defecto «Odoo»). */
+  origenObjetivo?: string;
   /** Clave en resolvers/index.ts. null = todavía sin dato real. */
   resolver: string | null;
 }
@@ -894,5 +897,27 @@ export const INDICADORES: Indicador[] = [
     destino: "/gestion-calidad/sgc-iso",
     filtro: { vista: 'hallazgos', dueno: 'administracion' },
     resolver: "ncAbiertasAdministracion",
+  },
+  {
+    id: 'stock-sin-pedido',
+    area: 'com',
+    sector: 'Ventas',
+    tipo: 'c',
+    nombre: 'Stock sin pedido',
+    descripcion: 'Plata inmovilizada en stock No Kanban que ningún pedido cubre',
+    unidad: '$M',
+    decimales: 1,
+    objetivo: BASE_SIN_PEDIDO / 1_000_000,
+    direccion: '-',
+    tolerancia: 0.1,
+    acumulado: false,
+    serieAcumulada: true,
+    formula: 'Valor a costo del stock No Kanban sin pedido al cierre del mes. Objetivo: en 2027 baja en partes iguales desde el cierre de 2026 hasta $ 0 en diciembre',
+    origenObjetivo: 'plan de reducción 2027',
+    frecuencia: 'Mensual',
+    responsable: 'Gerente Comercial',
+    fuenteDato: 'Comercial > Stock sin pedido (stock valorizado y pedidos de venta de Odoo)',
+    destino: '/comercial/stock-sin-pedido',
+    resolver: 'stockSinPedido',
   },
 ];

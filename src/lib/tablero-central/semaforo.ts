@@ -25,6 +25,7 @@ export function formatearValor(ind: Pick<Indicador, 'unidad' | 'decimales'>, v: 
 
 export function desvio(v: number, o: number): string {
   if (!o) return '';
-  const p = ((v - o) / o) * 100;
+  // Redondeado antes de armar el texto, para que no salga «-0%».
+  const p = Math.round(((v - o) / o) * 1000) / 10 || 0;
   return `${p > 0 ? '+' : ''}${p.toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`;
 }

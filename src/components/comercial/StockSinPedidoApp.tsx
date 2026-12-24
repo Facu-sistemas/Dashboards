@@ -5,6 +5,10 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { aniosDisponibles, idxsForPeriodo, periodoActual, TRIMESTRES } from '@/components/gerencia/PeriodPicker';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { FilaSinPedido } from '@/lib/stock-sin-pedido';
+import { ANIO_OBJETIVO, BASE_SIN_PEDIDO, objetivoSinPedido } from '@/lib/stock-sin-pedido-objetivo';
+import { INDICADORES } from '@/lib/tablero-central/catalogo';
+import { ETIQUETA, desvio, estadoDe } from '@/lib/tablero-central/semaforo';
+import { COL, SOFT } from '@/components/tablero-central/estilos';
 
 interface Resp {
   year: number;
@@ -48,6 +52,16 @@ function Variacion({ actual, base }: { actual: number; base: number | null }) {
   );
 }
 
+const IND = INDICADORES.find((i) => i.id === 'stock-sin-pedido')!;
+
+/** Semáforo y desvío contra el objetivo del mes. Con objetivo $0 no hay %: se muestra lo que falta. */
+function contraObjetivo(valor: number, mes: string) {
+  const objetivo = objetivoSinPedido(mes);
+  const estado = estadoDe(IND, valor, objetivo);
+  return { objetivo, estado, color: COL[estado], texto: objetivo ? desvio(valor, objetivo) : valor > 0 ? `+${pesosM(valor)}` : '0%' };
+}
+const claveMes = (anio: number, i: number) => `${anio}-${String(i + 1).padStart(2, '0')}`;
+
 const card = 'rounded-lg border border-slate-800 bg-slate-900 p-4';
 const rotulo = 'text-xs font-semibold uppercase tracking-wide text-slate-400';
 
@@ -90,6 +104,7 @@ function Inner() {
     .sort((x, y) => sumar(y.filas, 'valor') - sumar(x.filas, 'valor'));
   const porMes = MESES.map((_, i) => (meses[i] ? sumar(meses[i]!.productos, 'valor') : null));
   const maximo = Math.max(1, ...porMes.map((v) => v ?? 0));
+  const meta = contraObjetivo(valor, claveMes(year, m));
   const enPeriodo = (i: number) => (per === 'ACU' ? i < nMeses : idxs.includes(i));
   const boton = (activo: boolean) => `px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${activo ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`;
   const alternar = (c: string) => setAbiertas((a) => (a.includes(c) ? a.filter((x) => x !== c) : [...a, c]));
@@ -151,6 +166,55 @@ function Inner() {
       {q.isLoading && !q.data && <div className="h-48 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />}
       {q.data && !meses[m] && <p className={`${card} text-sm text-slate-400`}>Todavía no hay datos para {year}.</p>}
 
+      {(year === ANIO_OBJETIVO || thisYear < ANIO_OBJETIVO) && (
+        <div className={card}>
+          <h4 className="text-sm font-semibold text-slate-100">Camino a cero {ANIO_OBJETIVO}</h4>
+          <p className="mb-3 text-xs text-slate-400">
+            Desde {pesosM(BASE_SIN_PEDIDO)} al cierre de {ANIO_OBJETIVO - 1}, baja {pesosM(BASE_SIN_PEDIDO / 12)} por mes. Millones de pesos. Verde: en objetivo o por debajo; amarillo: hasta 10% arriba; rojo: más de 10%.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs tabular-nums">
+              <thead className="text-slate-400">
+                <tr>
+                  <th />
+                  {MESES.map((nombre) => (
+                    <th key={nombre} className="px-2 py-1 text-right">
+                      {nombre}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="text-slate-200">
+                {['Objetivo', 'Real', 'Desvío'].map((fila) => (
+                  <tr key={fila} className="border-t border-slate-800">
+                    <td className="py-1.5 pr-2 text-slate-400">{fila}</td>
+                    {MESES.map((nombre, i) => {
+                      const real = year === ANIO_OBJETIVO && meses[i] ? sumar(meses[i]!.productos, 'valor') : null;
+                      const c = real === null ? null : contraObjetivo(real, claveMes(ANIO_OBJETIVO, i));
+                      return (
+                        <td key={nombre} className="whitespace-nowrap px-2 py-1.5 text-right">
+                          {fila === 'Objetivo' ? (
+                            n1.format(objetivoSinPedido(claveMes(ANIO_OBJETIVO, i)) / 1_000_000)
+                          ) : !c ? (
+                            <span className="text-slate-600">—</span>
+                          ) : fila === 'Real' ? (
+                            n1.format(real! / 1_000_000)
+                          ) : (
+                            <span className="rounded-full px-2 py-0.5 font-bold" style={{ color: c.color, background: SOFT[c.estado] }}>
+                              {c.texto}
+                            </span>
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {meses[m] && (
         <>
           <div className={card}>
@@ -196,11 +260,26 @@ function Inner() {
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className={card}>
-              <p className={rotulo}>Plata inmovilizada sin pedido</p>
-              <p className="mt-2 text-3xl font-semibold text-slate-100">{pesosM(valor)}</p>
+            <div className={card} style={{ borderTop: `3px solid ${meta.color}` }}>
+              <div className="flex items-center justify-between gap-2">
+                <p className={rotulo}>Plata inmovilizada sin pedido</p>
+                <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold" style={{ color: meta.color, background: SOFT[meta.estado] }}>
+                  <span className="h-2 w-2 rounded-full" style={{ background: meta.color }} />
+                  {ETIQUETA[meta.estado]}
+                </span>
+              </div>
+              <p className="mt-2 text-3xl font-semibold tabular-nums" style={{ color: meta.color }}>
+                {pesosM(valor)}
+              </p>
+              <p className="mt-1 text-sm text-slate-400">
+                {year < ANIO_OBJETIVO ? 'Línea base' : `Objetivo ${MESES[m]}`} {pesosM(meta.objetivo)}
+                <span className="ml-2 font-bold tabular-nums" style={{ color: meta.color }}>
+                  {meta.texto}
+                </span>
+              </p>
               <p className="mt-1 text-xs text-slate-400">
-                Objetivo comercial: $0 · <Variacion actual={valor} base={deBase(() => true, 'valor')} />
+                {iBase === null ? '' : `vs ${MESES[iBase]} `}
+                <Variacion actual={valor} base={deBase(() => true, 'valor')} />
               </p>
             </div>
             <div className={card}>
