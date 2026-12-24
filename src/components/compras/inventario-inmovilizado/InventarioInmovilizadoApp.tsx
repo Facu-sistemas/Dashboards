@@ -83,7 +83,19 @@ function Sw({ g }: { g: Grupo }) {
   return <span aria-hidden="true" className={`mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle ${GC[g]}`} />;
 }
 
-function Card({ titulo, hint, children }: { titulo: string; hint?: ReactNode; children: ReactNode }) {
+function Card({ titulo, hint, children, plegable }: { titulo: string; hint?: ReactNode; children: ReactNode; plegable?: boolean }) {
+  if (plegable) {
+    // Plegable, arranca cerrado.
+    return (
+      <details className={`${card} group`}>
+        <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
+          <h3 className="text-base font-semibold text-slate-100"><span className="mr-2 inline-block text-slate-500 transition-transform group-open:rotate-90">▸</span>{titulo}</h3>
+          {hint && <span className="text-xs text-slate-400">{hint}</span>}
+        </summary>
+        <div className="mt-3 overflow-x-auto" role="region" aria-label={titulo} tabIndex={0}>{children}</div>
+      </details>
+    );
+  }
   return (
     <section className={card}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -290,8 +302,10 @@ function Contenido() {
   const act = (e: React.KeyboardEvent, fn: () => void) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
   const trCls = 'cursor-pointer border-t border-slate-800 hover:bg-slate-800/40 focus-visible:outline focus-visible:outline-1 focus-visible:outline-slate-400';
 
+  const reventaFilas = q.data?.reventa ?? [];
+  const totReventa = sum(reventaFilas, (r) => r.valor);
   const kp: [string, string, string, string][] = [
-    ['Valor del inventario', `$${M(tot)}M`, `${a.nSku} insumos de Odoo · hoy`, 'Stock disponible para uso de Odoo (free_qty) × costo, de todos los insumos de Materia Prima de Odoo (activos y archivados con stock).'],
+    ['Valor del inventario', `$${M(tot + totReventa)}M`, `MP $${M(tot)}M (${a.nSku}) + reventa $${M(totReventa)}M (${reventaFilas.length}) · hoy`, `Stock disponible para uso de Odoo (free_qty) × costo, de Materia Prima ($${M(tot)}M, ${a.nSku} insumos) y Reventa ($${M(totReventa)}M, ${reventaFilas.length} productos con stock), activos y archivados con stock. Es el mismo valor del stock de Compras › Plan de ventas y compras MP. El capital inmovilizado, el ideal y los % de abajo son solo de Materia Prima (la reventa no tiene política todavía).`],
     ['Ideal según política', `$${M(idl)}M`, 'Seguridad + medio mes de consumo', 'Suma de (seguridad + medio mes de consumo proyectado) × costo de cada insumo.'],
     ['Capital inmovilizado', `$${M(inm)}M`, `${P(inm / tot)} del inventario`, 'Sin movimiento 3+ meses, discontinuado, y el exceso sobre el punto de pedido + 1 mes de consumo.'],
     ['Dentro de la política', P(dentro.length / (pol.length || 1)), `${dentro.length} de ${pol.length} con política`, 'Insumos con política cuyo stock + OC en camino está entre el punto de pedido y el punto de pedido + 1 mes (o bajo el punto de pedido pero sobre la seguridad).'],
@@ -394,7 +408,7 @@ function Contenido() {
 
       <section className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
         {kp.map(([l, v, n, tip]) => (
-          <Tip key={l} text={tip} className="cursor-help"><div className="grid gap-1 rounded-lg border border-slate-800 bg-slate-900 p-3"><span className="text-xs text-slate-400">{l}</span><span className="text-2xl font-medium tabular-nums text-slate-100">{v}</span><span className="text-xs text-slate-400">{n}</span></div></Tip>
+          <Tip key={l} text={tip} className="block h-full cursor-help"><div className="grid h-full grid-rows-[auto_auto_1fr] gap-1 rounded-lg border border-slate-800 bg-slate-900 p-3"><span className="text-xs text-slate-400">{l}</span><span className="text-2xl font-medium tabular-nums text-slate-100">{v}</span><span className="text-xs text-slate-400">{n}</span></div></Tip>
         ))}
       </section>
 
@@ -448,7 +462,7 @@ function Contenido() {
         </Tabla>
       </Card>
 
-      <Card titulo="N2.1 · N2.3 · N2.4 · Inventario por categoría ($M)" hint="Ordenado por valor · clic en una categoría para ver sus grupos, o en Sobra / Falta para ver los insumos">
+      <Card plegable titulo="N2.1 · N2.3 · N2.4 · Inventario por categoría ($M)" hint="Ordenado por valor · clic en una categoría para ver sus grupos, o en Sobra / Falta para ver los insumos">
         <Tabla pie={<tr><td className={tdL}>Total</td><td className={td}>{M(tot)}</td><td className={td}>{M(inm)}</td><td className={td}>{M(faT)}</td><td className={td}>{M(idl)}</td><td className={td}>{P(inm / (tot || 1))}</td><td className={td}>{P(sum(R, (r) => r.smv) / (tot || 1))}</td><td className={td}>{rot.toLocaleString('es-AR', { maximumFractionDigits: 1 })}</td></tr>}>
           <thead className="text-xs uppercase tracking-wide text-slate-400"><tr>
             <Th left tip="Categoría de materia prima del insumo en el archivo de escenarios.">Categoría</Th><Th tip="Stock disponible × costo.">Estamos en</Th><Th tip="Capital inmovilizado de la categoría.">Sobra</Th><Th tip="Lo que falta para llegar al stock de seguridad de los insumos que están por debajo.">Falta</Th>
