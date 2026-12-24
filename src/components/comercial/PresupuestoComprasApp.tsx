@@ -122,6 +122,12 @@ function Contenido() {
   const data = escenario ?? base;
   const meses: PlanMes[] = data?.meses ?? [];
   const nm = meses.length;
+  const anioPlan = (() => {
+    const c = new Map<string, number>();
+    for (const m of meses) c.set(m.mes.slice(0, 4), (c.get(m.mes.slice(0, 4)) ?? 0) + 1);
+    return [...c.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? '';
+  })();
+  const idxAnio = meses.map((m, i) => (m.mes.startsWith(anioPlan) ? i : -1)).filter((i) => i >= 0);
   const planOdoo = base?.meses ?? [];
 
   useEffect(() => {
@@ -199,16 +205,16 @@ function Contenido() {
       soloConValor && 'solo con valor en algún mes',
     ].filter(Boolean).join(' · '),
     escenario: !!escenario,
-    meses: meses.map((m) => m.etiqueta),
+    meses: idxAnio.map((i) => meses[i]!.etiqueta),
     encabezado: [...ENCABEZADO, 'Motivo del inmovilizado', 'Falta para la seguridad ($)'],
     filas: filas.map((f) => ({ datos: [...datosFila(f), f.motivoInmovilizado, Math.round(f.faltaPesos)] })),
-    encabezadoSerie: ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Proveedor principal', 'Costo'],
+    encabezadoSerie: ['Insumo', 'Categoría'],
     filasSerie: filasOc.map((f) => {
-      const pr = (x: PrecioCompra | null) => (x ? `${x.moneda} ${x.precio.toLocaleString('es-AR', { maximumFractionDigits: 6 })}${x.editado ? ' (editado)' : ''}` : '');
-      return { datos: [f.nombre, f.categoria, f.clase, unidadCorta(f.unidad), f.origen, f.precioPrincipal.proveedor, pr(f.precioPrincipal)], serie: serieDe(f, serie, nm).map((x) => Math.round(x * 100) / 100) };
+      const v = serieDe(f, serie, nm);
+      return { datos: [f.nombre, f.categoria], serie: idxAnio.map((i) => Math.round((v[i] ?? 0) * 100) / 100) };
     }),
     colsPesos: [9, 18, 21],
-    plan: FILAS_PLAN.map(([k, label]) => ({ concepto: label, valores: meses.map((m) => m[k]) })),
+    plan: FILAS_PLAN.map(([k, label]) => ({ concepto: label, valores: idxAnio.map((i) => meses[i]![k]) })),
   });
   const exportarArchivo = async (tipoArchivo: 'excel' | 'pdf') => {
     setExportando(tipoArchivo);
@@ -252,22 +258,6 @@ function Contenido() {
       `Odoo: ${x.odoo.moneda === 'USD' ? 'US$' : '$'}${x.odoo.precio.toLocaleString('es-AR', { maximumFractionDigits: 6 })} · ${x.odoo.detalle}`,
       data.puedeEditar ? 'Clic para editar.' : '',
     ].filter(Boolean).join('\n');
-  const CeldaPrecio = ({ f, rol }: { f: FilaInsumo; rol: 'principal' | 'respaldo' }) => {
-    const x = rol === 'principal' ? f.precioPrincipal : f.precioRespaldo;
-    if (!x) return <td className="px-2 py-1 text-slate-600">—</td>;
-    const abrir = () => data.puedeEditar && data.preciosEditablesDisponible && setPrecioEdit({ productId: f.productId, rol, precio: String(x.precio), moneda: x.moneda, motivo: x.editado?.motivo ?? '' });
-    return (
-      <td className="whitespace-nowrap px-2 py-1">
-        <Tip text={tipPrecio(x, rol === 'principal' ? 'Proveedor principal' : 'Local / respaldo')} className="block">
-          <button type="button" onClick={abrir} className={`flex max-w-52 items-center gap-1.5 text-left ${data.puedeEditar ? 'cursor-pointer hover:underline' : 'cursor-help'}`}>
-            {x.editado && <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-accent-amber" />}
-            <span className="truncate text-slate-400">{x.proveedor || '—'}</span>
-            <span className={`tabular-nums ${x.editado ? 'font-medium text-accent-amber' : 'text-slate-200'}`}>{fmtPrecio(x)}</span>
-          </button>
-        </Tip>
-      </td>
-    );
-  };
   const thPolitica = (
     <>
       <Th className="bg-slate-900 text-left">Categoría</Th>
@@ -332,6 +322,12 @@ function Contenido() {
       <td className={`${cel} bg-slate-900`}>{def.pesos ? `$${M(sum(totalesMes, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesMes, (x) => x))}</span>}</td>
     </>
   );
+  const tipAnio = `${def.tip} Se muestran los 12 meses de ${anioPlan}; el Total es la suma de esos 12 meses.${def.pesos ? ' En pesos, desde $100.000 se muestra en millones (pasá el mouse para ver el número exacto; el Excel trae los valores completos).' : ''}`;
+  const celAnio = 'whitespace-nowrap px-1.5 py-1 text-right';
+  const totalesAnio = idxAnio.map((i) => totalesMes[i] ?? 0);
+  // En pesos, desde $100.000 se muestra en millones para que el cuadro entre en pantalla; el valor exacto va en el hover.
+  const fmtAnio = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? (Math.abs(x) >= 100_000 ? `$${M(x)}M` : `$${N(x)}`) : D(x));
+  const exactoAnio = (x: number) => (def.pesos && Math.abs(x) >= 100_000 ? `$${N(x)}` : undefined);
   const editado = precioEdit ? (data.filas.find((f) => f.productId === precioEdit.productId) ?? null) : null;
 
   return (
@@ -417,34 +413,45 @@ function Contenido() {
           </div>
         )}
         <div className="max-h-[65vh] overflow-auto rounded-lg border border-slate-800">
-          <table className="w-full text-xs">
+          <table className="w-full table-fixed text-[11px]">
+            <colgroup>
+              <col className="w-60" />
+              {idxAnio.map((i) => <col key={i} />)}
+              <col className="w-24" />
+            </colgroup>
             <thead className="sticky top-0 z-20">
               <tr className="border-b border-slate-800 bg-slate-900">
-                <Th className="sticky left-0 z-30 min-w-56 bg-slate-900 text-left">Insumo</Th>
-                <Th className="bg-slate-900 text-left">Unidad</Th>
-                <Th tip={TIP.clase} className="bg-slate-900">Clase</Th>
-                <Th className="bg-slate-900 text-left">Origen</Th>
-                <Th tip="Proveedor principal y precio con el que se valoriza lo que se compra: el costo del producto en Odoo (en pesos). Se puede editar en la web, en pesos o en dólares (los dólares se pasan a pesos con el dólar de Odoo). El punto ámbar marca un precio editado." className="bg-slate-900 text-left">Proveedor y costo</Th>
-                {thMeses}
-                <Th className="bg-slate-900 text-right">Total</Th>
+                <Th tip="Clic en el insumo para ver o editar el costo con el que se valoriza (punto ámbar = costo editado en la web)." className="sticky left-0 z-30 bg-slate-900 text-left">Insumo</Th>
+                {idxAnio.map((i) => <Th key={i} tip={tipAnio} className="bg-slate-900 text-right">{meses[i]!.etiqueta}</Th>)}
+                <Th tip={`Total ${anioPlan}: suma de los 12 meses.`} className="bg-slate-900 text-right">Total {anioPlan}</Th>
               </tr>
               <tr className="border-b border-slate-700 bg-slate-900 font-medium text-slate-100">
                 <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filasOc.length)})</td>
-                <td colSpan={4} className="bg-slate-900" />
-                {tdsTotalesMes}
+                {totalesAnio.map((x, k) => <td key={k} title={exactoAnio(x)} className={`${celAnio} bg-slate-900`}>{def.pesos ? `$${M(x)}M` : <span className="text-slate-500" title="Suma de unidades distintas: solo de referencia">{D(x)}</span>}</td>)}
+                <td className={`${celAnio} bg-slate-900`}>{def.pesos ? `$${M(sum(totalesAnio, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesAnio, (x) => x))}</span>}</td>
               </tr>
             </thead>
             <tbody className="tabular-nums">
-              {visiblesOc.map((f) => (
-                <tr key={f.productId} className="border-b border-slate-800/60">
-                  <td className="sticky left-0 z-10 max-w-72 truncate bg-slate-900 px-2 py-1 text-slate-200" title={f.nombre}>{f.nombre}</td>
-                  <td className="whitespace-nowrap px-2 py-1 text-slate-400">{unidadCorta(f.unidad)}</td>
-                  <td className="px-2 py-1 text-center text-slate-400">{f.clase === 'Sin consumo' ? '—' : f.clase}</td>
-                  <td className="px-2 py-1 text-slate-400">{f.origen}</td>
-                  <CeldaPrecio f={f} rol="principal" />
-                  {tdsMeses(f)}
-                </tr>
-              ))}
+              {visiblesOc.map((f) => {
+                const v = serieDe(f, serie, nm);
+                const va = idxAnio.map((i) => v[i] ?? 0);
+                const x = f.precioPrincipal;
+                const abrir = () => data.puedeEditar && data.preciosEditablesDisponible && setPrecioEdit({ productId: f.productId, rol: 'principal', precio: String(x.precio), moneda: x.moneda, motivo: x.editado?.motivo ?? '' });
+                return (
+                  <tr key={f.productId} className="border-b border-slate-800/60">
+                    <td className="sticky left-0 z-10 bg-slate-900 px-2 py-1 text-slate-200">
+                      <Tip text={`${f.nombre} (${unidadCorta(f.unidad) || 'u'})\n${tipPrecio(x, 'Proveedor principal')}`} className="block">
+                        <button type="button" onClick={abrir} className={`flex w-full items-center gap-1.5 text-left ${data.puedeEditar ? 'cursor-pointer hover:underline' : 'cursor-help'}`}>
+                          {x.editado && <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-accent-amber" />}
+                          <span className="truncate">{f.nombre}</span>
+                        </button>
+                      </Tip>
+                    </td>
+                    {va.map((y, k) => <td key={k} title={exactoAnio(y)} className={`${celAnio} ${Math.abs(y) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtAnio(y)}</td>)}
+                    <td title={exactoAnio(sum(va, (y) => y))} className={`${celAnio} font-medium text-slate-100`}>{fmtAnio(sum(va, (y) => y))}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
