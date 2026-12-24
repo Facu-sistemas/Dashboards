@@ -6,7 +6,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { descargarCsv } from '@/components/finanzas-test/ui';
 import { ESTADOS, type CompraTipo, type Estado, type FilaInsumo, type PlanComprasMp } from '@/lib/plan-compras-mp-tipos';
-import PlanComprasPolitica, { COLOR_FUENTE, ConFuente, ExcepcionForm, LeyendaMarcas, Punto } from './PlanComprasPolitica';
+import { COLOR_FUENTE, ConFuente, ExcepcionForm, LeyendaMarcas, Punto } from './PlanComprasPolitica';
 
 const M = (x: number) => (x / 1e6).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const hoyIso = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Argentina/Buenos_Aires' });
@@ -673,33 +673,7 @@ function Contenido() {
         </p>
       </section>
 
-      <details className="group rounded-lg border border-slate-800">
-        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-900/60">
-          <span className="inline-block transition-transform group-open:rotate-90">▸</span>
-          <Tip text={TIP.plan} className="cursor-help border-b border-dotted border-slate-600">4. Plan consensuado (Equipo de gestión · Odoo) y política de inventario</Tip>
-          <span className="text-xs font-normal text-slate-500">de dónde salen los números: plan de Comercial, política, excepciones</span>
-        </summary>
-        <div className="space-y-6 border-t border-slate-800 p-3">
-          <section>
-            <div className="overflow-x-auto rounded-lg border border-slate-800">
-              <table className="w-full text-sm">
-                <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Concepto</Th>{meses.map((m) => <Th key={m.mes} className="text-right">{m.etiqueta}{m.factor < 1 ? ' *' : ''}</Th>)}<Th className="text-right">Total</Th></tr></thead>
-                <tbody className="tabular-nums">
-                  {([['Producción de colchones (u)', 'produccionColchones'], ['Producción de sillones (u. equivalentes)', 'produccionSillones'], ['Ventas de colchones (u)', 'ventasColchones']] as const).map(([l, k]) => (
-                    <tr key={k} className="border-b border-slate-800/60">
-                      <td className="whitespace-nowrap px-2 py-1.5 text-slate-300">{l}</td>
-                      {meses.map((m) => <td key={m.mes} className={`px-2 py-1.5 text-right ${m.conPlan ? 'text-slate-200' : 'text-slate-600'}`}>{N(m[k])}</td>)}
-                      <td className="px-2 py-1.5 text-right font-medium text-slate-100">{N(sum(meses, (m) => m[k]))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">* {hoy.etiqueta} cuenta solo la parte que falta del mes (días hábiles restantes). Historia para el coeficiente: {data.historia.meses.join(', ')}.</p>
-          </section>
-          <PlanComprasPolitica data={data} onGuardado={recalcular} />
-        </div>
-      </details>
+      <p className="text-xs text-slate-500">El plan de producción, la política de inventario y las excepciones se ven y se editan en Compras › Presupuesto de compras (abajo de todo).</p>
     </div>
   );
 }
