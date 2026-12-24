@@ -467,6 +467,7 @@ async function calcular(): Promise<PlanComprasMp> {
       driver: e.pol.d ?? '',
       clase: s.clase as Clase,
       costo: e.costo,
+      unidad: i.unidad,
       stock: e.stock,
       ocLlegan: e.ocLlegan.map(r2),
       ocEnCamino: ocTotal,

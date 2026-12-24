@@ -112,6 +112,9 @@ function Contenido() {
   const aranc = Math.max(0, Number(arancelPct.replace(',', '.')) || 0) / 100;
   const [abierto, setAbierto] = useState<number | null>(null);
   const [excepcionDe, setExcepcionDe] = useState<number | null>(null);
+  const [verCat, setVerCat] = useState<'pesos' | 'unidades' | 'ambos'>('pesos');
+  const [catAbiertas, setCatAbiertas] = useState<Set<string>>(new Set());
+  const [todasOc, setTodasOc] = useState(false);
   const recalcular = () => { void qc.invalidateQueries({ queryKey: ['plan-compras-mp'] }); };
 
   const forzar = async () => {
@@ -167,10 +170,29 @@ function Contenido() {
   const TIPOS: [string, CompraTipo | undefined][] = [['Total', undefined], ['Compras en +', '+'], ['Compras en −', '−'], ['Importación', 'Importación']];
 
   // Por categoría (sección 5 del tablero de la planilla).
+  const enUnidades = (f: FilaInsumo, pesosV: number) => (f.costo > 0 ? pesosV / f.costo : 0);
   const porCategoria = [...new Set(filas.map((f) => (f.tipo === 'Reventa' ? `Reventa / ${f.categoria}` : f.categoria)))].sort((a, b) => a.localeCompare(b, 'es')).map((c) => {
     const g = filas.filter((f) => (f.tipo === 'Reventa' ? `Reventa / ${f.categoria}` : f.categoria) === c);
-    return { c, stock: sum(g, (f) => f.stockPesos), sobra: sum(g, (f) => f.sobraPesos), falta: sum(g, (f) => f.faltaPesos), compra: sum(g, (f) => enAnio(f.compra) * f.costo) };
+    const unidades = [...new Set(g.map((f) => f.unidad || 'u'))];
+    return {
+      c,
+      stock: sum(g, (f) => f.stockPesos), sobra: sum(g, (f) => f.sobraPesos), falta: sum(g, (f) => f.faltaPesos), compra: sum(g, (f) => enAnio(f.compra) * f.costo),
+      // Las unidades solo se suman si toda la categoría usa la misma (no se suman metros con kilos).
+      unidad: unidades.length === 1 ? unidades[0]! : null,
+      stockU: sum(g, (f) => f.stock), sobraU: sum(g, (f) => enUnidades(f, f.sobraPesos)), faltaU: sum(g, (f) => enUnidades(f, f.faltaPesos)), compraU: sum(g, (f) => enAnio(f.compra)),
+      insumos: [...g].sort((x, y) => enAnio(y.compra) * y.costo - enAnio(x.compra) * x.costo || y.stockPesos - x.stockPesos),
+    };
   });
+  const marcarCat = (c: string) => setCatAbiertas((s0) => { const n = new Set(s0); if (n.has(c)) n.delete(c); else n.add(c); return n; });
+  /** Celda de la tabla por categoría según el switch: $, unidades o los dos. unidad null = mezcla de unidades (no se suman). */
+  const celdaCat = (pesosV: number, u: number, unidad: string | null) => {
+    const p = pesosV > 0 ? `$${N(pesosV)}` : '—';
+    const corta = unidad === null ? null : (({ Unidades: 'u', Unidad: 'u', 'Unidad de Mil': 'mil u', Par: 'pares' }) as Record<string, string>)[unidad] ?? unidad;
+    const uTxt = corta === null ? null : u > 0 ? `${N(u)} ${corta}` : '—';
+    if (verCat === 'pesos') return p;
+    if (verCat === 'unidades') return uTxt ?? <Tip text="Mezcla unidades de medida (ej. metros y kilos), así que no se suman: abrí la categoría para ver cada insumo en su unidad." className="cursor-help text-slate-500">varias</Tip>;
+    return <span className="flex flex-col items-end leading-tight"><span>{p}</span><span className="text-[11px] text-slate-500">{uTxt ?? 'varias unidades'}</span></span>;
+  };
 
   const exportarMinMax = () =>
     descargarCsv(
@@ -228,27 +250,6 @@ function Contenido() {
 
       {data.avisos.map((a) => <p key={a} className="rounded border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">{a}</p>)}
 
-      <section>
-        <h3 className="mb-2 text-sm font-semibold text-slate-200"><Tip text={TIP.plan} className="cursor-help border-b border-dotted border-slate-600">1. Plan consensuado (Equipo de gestión · Odoo)</Tip></h3>
-        <div className="overflow-x-auto rounded-lg border border-slate-800">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Concepto</Th>{meses.map((m) => <Th key={m.mes} className="text-right">{m.etiqueta}{m.factor < 1 ? ' *' : ''}</Th>)}<Th className="text-right">Total</Th></tr></thead>
-            <tbody className="tabular-nums">
-              {([['Producción de colchones (u)', 'produccionColchones'], ['Producción de sillones (u. equivalentes)', 'produccionSillones'], ['Ventas de colchones (u)', 'ventasColchones']] as const).map(([l, k]) => (
-                <tr key={k} className="border-b border-slate-800/60">
-                  <td className="whitespace-nowrap px-2 py-1.5 text-slate-300">{l}</td>
-                  {meses.map((m) => <td key={m.mes} className={`px-2 py-1.5 text-right ${m.conPlan ? 'text-slate-200' : 'text-slate-600'}`}>{N(m[k])}</td>)}
-                  <td className="px-2 py-1.5 text-right font-medium text-slate-100">{N(sum(meses, (m) => m[k]))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-1 text-xs text-slate-500">* {hoy.etiqueta} cuenta solo la parte que falta del mes (días hábiles restantes). Historia para el coeficiente: {data.historia.meses.join(', ')}.</p>
-      </section>
-
-      <PlanComprasPolitica data={data} onGuardado={recalcular} />
-
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
         <Kpi label="Insumos" value={N(filas.length)} nota={`${N(conPolitica.length)} con consumo proyectado`} tip="Insumos de materia prima y reventa que cumplen los filtros de arriba (los mismos de Compras › Descargas: activos y archivados con stock)." />
         <Kpi label="Valor del stock" value={`$${M(sum(filas, (f) => f.stockPesos))}M`} nota="stock disponible × costo" tip={TIP.stock} />
@@ -259,7 +260,7 @@ function Contenido() {
       </section>
 
       <section>
-        <h3 className="mb-2 text-sm font-semibold text-slate-200">2. Presupuesto de compras</h3>
+        <h3 className="mb-2 text-sm font-semibold text-slate-200">1. Presupuesto de compras</h3>
         <div className="overflow-x-auto rounded-lg border border-slate-800">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Concepto ($)</Th>{meses.map((m) => <Th key={m.mes} className="text-right">{m.etiqueta}</Th>)}<Th className="text-right">Total {anioFin}</Th></tr></thead>
@@ -323,25 +324,48 @@ function Contenido() {
           </table>
         </div>
         <p className="mt-1 text-xs text-slate-500">Pago posterior al horizonte: ${M(pagoPorMes()[nm] ?? 0)}M. Millones de pesos, a costo vigente y sin inflación. Sobre los insumos que cumplen los filtros de arriba.</p>
-        <div className="mt-3 overflow-x-auto rounded-lg border border-slate-800">
+        <div className="mt-3 mb-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          <span>Por categoría · ver en</span>
+          <span className="inline-flex overflow-hidden rounded border border-slate-700" role="group" aria-label="Ver en pesos, unidades o ambos">
+            {([['pesos', 'Pesos'], ['unidades', 'Unidades'], ['ambos', 'Ambos']] as const).map(([k, l]) => (
+              <button key={k} type="button" aria-pressed={verCat === k} onClick={() => setVerCat(k)} className={`px-3 py-1 ${verCat === k ? 'bg-slate-200 text-slate-900' : 'text-slate-300 hover:bg-slate-800'}`}>{l}</button>
+            ))}
+          </span>
+          <span className="text-slate-500">· hacé clic en una categoría para ver sus insumos</span>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-slate-800">
           <table className="w-full text-sm">
-            <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Categoría</Th><Th className="text-right" tip={TIP.stock}>Estamos en ($)</Th><Th className="text-right" tip={TIP.sobra}>Inmovilizado ($)</Th><Th className="text-right" tip={TIP.falta}>Falta ($)</Th><Th className="text-right" tip={TIP.compra}>Compra {anioFin} ($)</Th></tr></thead>
+            <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Categoría</Th><Th className="text-right" tip={TIP.stock}>Estamos en</Th><Th className="text-right" tip={TIP.sobra}>Inmovilizado</Th><Th className="text-right" tip={TIP.falta}>Falta</Th><Th className="text-right" tip={TIP.compra}>Compra {anioFin}</Th></tr></thead>
             <tbody className="tabular-nums">
-              {porCategoria.map((c) => (
-                <tr key={c.c} className="border-b border-slate-800/60">
-                  <td className="px-2 py-1.5 text-slate-200">{c.c}</td>
-                  <td className="px-2 py-1.5 text-right">{c.stock > 0 ? `$${N(c.stock)}` : '—'}</td>
-                  <td className="px-2 py-1.5 text-right">{c.sobra > 0 ? `$${N(c.sobra)}` : '—'}</td>
-                  <td className="px-2 py-1.5 text-right">{c.falta > 0 ? `$${N(c.falta)}` : '—'}</td>
-                  <td className="px-2 py-1.5 text-right">{c.compra > 0 ? `$${N(c.compra)}` : '—'}</td>
-                </tr>
-              ))}
+              {porCategoria.map((c) => {
+                const abierta = catAbiertas.has(c.c);
+                return (
+                  <Fragment key={c.c}>
+                    <tr onClick={() => marcarCat(c.c)} className={`cursor-pointer border-b border-slate-800/60 hover:bg-slate-800/40 ${abierta ? 'bg-slate-900/50' : ''}`} aria-expanded={abierta}>
+                      <td className="px-2 py-1.5 text-slate-200"><span className={`mr-1.5 inline-block text-slate-500 transition-transform ${abierta ? 'rotate-90' : ''}`}>▸</span>{c.c} <span className="text-xs text-slate-500">({c.insumos.length})</span></td>
+                      <td className="px-2 py-1.5 text-right">{celdaCat(c.stock, c.stockU, c.unidad)}</td>
+                      <td className="px-2 py-1.5 text-right">{celdaCat(c.sobra, c.sobraU, c.unidad)}</td>
+                      <td className="px-2 py-1.5 text-right">{celdaCat(c.falta, c.faltaU, c.unidad)}</td>
+                      <td className="px-2 py-1.5 text-right">{celdaCat(c.compra, c.compraU, c.unidad)}</td>
+                    </tr>
+                    {abierta && c.insumos.map((f) => (
+                      <tr key={f.productId} className="border-b border-slate-800/40 bg-slate-900/30 text-xs">
+                        <td className="py-1 pl-7 pr-2 text-slate-300" title={`${f.nombre} · ${f.unidad || 'u'} · costo $${N(f.costo)}`}>{f.nombre}</td>
+                        <td className="px-2 py-1 text-right text-slate-300">{celdaCat(f.stockPesos, f.stock, f.unidad || 'u')}</td>
+                        <td className="px-2 py-1 text-right text-slate-300">{celdaCat(f.sobraPesos, enUnidades(f, f.sobraPesos), f.unidad || 'u')}</td>
+                        <td className="px-2 py-1 text-right text-slate-300">{celdaCat(f.faltaPesos, enUnidades(f, f.faltaPesos), f.unidad || 'u')}</td>
+                        <td className="px-2 py-1 text-right text-slate-300">{celdaCat(enAnio(f.compra) * f.costo, enAnio(f.compra), f.unidad || 'u')}</td>
+                      </tr>
+                    ))}
+                  </Fragment>
+                );
+              })}
               <tr className="bg-slate-900/60 font-medium text-slate-100">
                 <td className="px-2 py-1.5">Total</td>
-                <td className="px-2 py-1.5 text-right">${N(sum(porCategoria, (c) => c.stock))}</td>
-                <td className="px-2 py-1.5 text-right">${N(sum(porCategoria, (c) => c.sobra))}</td>
-                <td className="px-2 py-1.5 text-right">${N(sum(porCategoria, (c) => c.falta))}</td>
-                <td className="px-2 py-1.5 text-right">${N(sum(porCategoria, (c) => c.compra))}</td>
+                <td className="px-2 py-1.5 text-right">{celdaCat(sum(porCategoria, (c) => c.stock), 0, null)}</td>
+                <td className="px-2 py-1.5 text-right">{celdaCat(sum(porCategoria, (c) => c.sobra), 0, null)}</td>
+                <td className="px-2 py-1.5 text-right">{celdaCat(sum(porCategoria, (c) => c.falta), 0, null)}</td>
+                <td className="px-2 py-1.5 text-right">{celdaCat(sum(porCategoria, (c) => c.compra), 0, null)}</td>
               </tr>
             </tbody>
           </table>
@@ -376,12 +400,12 @@ function Contenido() {
             </tbody>
           </table>
         </div>
-        <p className="mt-1 text-xs text-slate-500">Millones de pesos. OC de importación todavía en camino (primeras 30 por llegada prevista; valor a costo vigente):</p>
+        <p className="mt-1 text-xs text-slate-500">Millones de pesos. OC de importación todavía en camino, por llegada prevista (valor a costo vigente):</p>
         <div className="mt-2 overflow-x-auto rounded-lg border border-slate-800">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">OC</Th><Th className="text-left">Proveedor</Th><Th className="text-left">Insumo</Th><Th className="text-left" tip="Fecha prevista de recepción cargada en la OC de Odoo.">Llegada</Th><Th className="text-right">Pendiente (u)</Th><Th className="text-right" tip="Unidades pendientes × costo vigente del insumo.">Valor ($)</Th><Th className="text-left" tip="Condición de pago de la OC en Odoo; si dice anticipo se la considera pagada.">Condición</Th></tr></thead>
             <tbody className="tabular-nums">
-              {ocImp.slice(0, 30).map((o, i) => (
+              {ocImp.slice(0, todasOc ? ocImp.length : 3).map((o, i) => (
                 <tr key={`${o.orden}-${i}`} className="border-b border-slate-800/60">
                   <td className="whitespace-nowrap px-2 py-1.5 text-slate-200">{o.orden}</td>
                   <td className="px-2 py-1.5 text-slate-300">{o.proveedor}</td>
@@ -396,10 +420,13 @@ function Contenido() {
             </tbody>
           </table>
         </div>
+        {ocImp.length > 3 && (
+          <button type="button" onClick={() => setTodasOc(!todasOc)} className="mt-1.5 text-xs text-sky-400 hover:underline">{todasOc ? 'Ver solo las próximas 3' : `Ver todas (${ocImp.length})`}</button>
+        )}
       </section>
 
       <section>
-        <h3 className="mb-2 text-sm font-semibold text-slate-200"><Tip text={TIP.estado} className="cursor-help border-b border-dotted border-slate-600">3. Dónde estamos respecto de la política</Tip></h3>
+        <h3 className="mb-2 text-sm font-semibold text-slate-200"><Tip text={TIP.estado} className="cursor-help border-b border-dotted border-slate-600">2. Dónde estamos respecto de la política</Tip></h3>
         <div className="overflow-x-auto rounded-lg border border-slate-800">
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Grupo</Th><Th className="text-right">Insumos</Th><Th className="text-right">Stock ($)</Th><Th className="text-right" tip={TIP.falta}>Falta ($)</Th><Th className="text-right" tip={TIP.sobra}>Inmovilizado ($)</Th><Th className="text-left">Qué hay que hacer</Th></tr></thead>
@@ -475,7 +502,7 @@ function Contenido() {
 
       <section>
         <div className="mb-2 flex flex-wrap items-center gap-3">
-          <h3 className="text-sm font-semibold text-slate-200">4. Detalle por insumo ({N(filas.length)}){estado ? ` · ${estado}` : ''}</h3>
+          <h3 className="text-sm font-semibold text-slate-200">3. Detalle por insumo ({N(filas.length)}){estado ? ` · ${estado}` : ''}</h3>
           {estado && <button type="button" onClick={() => setEstado('')} className="text-xs text-sky-400 hover:underline">Quitar filtro de estado</button>}
           <label className="ml-auto flex items-center gap-1.5 text-xs text-slate-400">Ver por mes:
             <select className={SELECT} value={vista} onChange={(e) => setVista(e.target.value as Vista)}>
@@ -581,6 +608,34 @@ function Contenido() {
           Mismo motor que la planilla Presupuesto_MP_Escenarios: coeficiente por driver, clase ABC, seguridad, compra mes a mes y OC a emitir un lead time antes. Lo que carga Compras a mano (método, driver, múltiplos, origen) viene de esa planilla; el plan, el stock, el costo, las OC y el consumo son de Odoo de hoy. ● = insumo que la planilla no tiene. El pago en $ usa los plazos y anticipos de la hoja Proveedores y la condición real de las OC en camino; el arancel es un porcentaje que completás en «Comercio exterior».
         </p>
       </section>
+
+      <details className="group rounded-lg border border-slate-800">
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-900/60">
+          <span className="inline-block transition-transform group-open:rotate-90">▸</span>
+          <Tip text={TIP.plan} className="cursor-help border-b border-dotted border-slate-600">4. Plan consensuado (Equipo de gestión · Odoo) y política de inventario</Tip>
+          <span className="text-xs font-normal text-slate-500">de dónde salen los números: plan de Comercial, política, excepciones</span>
+        </summary>
+        <div className="space-y-6 border-t border-slate-800 p-3">
+          <section>
+            <div className="overflow-x-auto rounded-lg border border-slate-800">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Concepto</Th>{meses.map((m) => <Th key={m.mes} className="text-right">{m.etiqueta}{m.factor < 1 ? ' *' : ''}</Th>)}<Th className="text-right">Total</Th></tr></thead>
+                <tbody className="tabular-nums">
+                  {([['Producción de colchones (u)', 'produccionColchones'], ['Producción de sillones (u. equivalentes)', 'produccionSillones'], ['Ventas de colchones (u)', 'ventasColchones']] as const).map(([l, k]) => (
+                    <tr key={k} className="border-b border-slate-800/60">
+                      <td className="whitespace-nowrap px-2 py-1.5 text-slate-300">{l}</td>
+                      {meses.map((m) => <td key={m.mes} className={`px-2 py-1.5 text-right ${m.conPlan ? 'text-slate-200' : 'text-slate-600'}`}>{N(m[k])}</td>)}
+                      <td className="px-2 py-1.5 text-right font-medium text-slate-100">{N(sum(meses, (m) => m[k]))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">* {hoy.etiqueta} cuenta solo la parte que falta del mes (días hábiles restantes). Historia para el coeficiente: {data.historia.meses.join(', ')}.</p>
+          </section>
+          <PlanComprasPolitica data={data} onGuardado={recalcular} />
+        </div>
+      </details>
     </div>
   );
 }

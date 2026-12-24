@@ -125,6 +125,8 @@ export interface FilaInsumo {
   driver: string;
   clase: Clase;
   costo: number;
+  /** Unidad de medida de Odoo (u, m, kg…). */
+  unidad: string;
   stock: number;
   /** OC por llegar en los 4 primeros meses del horizonte (u). */
   ocLlegan: number[];
