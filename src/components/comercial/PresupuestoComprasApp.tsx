@@ -7,6 +7,7 @@ import { descargarCsv } from '@/components/finanzas-test/ui';
 import type { FilaInsumo, PlanComprasMp, PlanMes } from '@/lib/plan-compras-mp-tipos';
 import { COLOR_ESTADO, Th } from './PlanComprasMpApp';
 import { ConFuente } from './PlanComprasPolitica';
+import type { ExportPresupuesto } from './presupuesto-compras-export';
 
 // Presupuesto de compras: la hoja ABC de la planilla Presupuesto_MP_Compras, dinámica. Una fila por insumo con su identificación,
 // la política y una serie mensual a elección (OC a emitir, compra, consumo, stock, pago), con filtros por clase, categoría y origen.
@@ -95,6 +96,7 @@ function Contenido() {
   const [escenario, setEscenario] = useState<PlanComprasMp | null>(null);
   const [recalculando, setRecalculando] = useState(false);
   const [errorEsc, setErrorEsc] = useState('');
+  const [exportando, setExportando] = useState<'' | 'excel' | 'pdf'>('');
 
   const base = q.data;
   const data = escenario ?? base;
@@ -151,15 +153,46 @@ function Contenido() {
   const totalesMes = meses.map((_, i) => sum(filas, (f) => serieDe(f, serie, nm)[i] ?? 0));
   const visibles = filas.slice(0, limite);
 
+  const ENCABEZADO = ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Respaldo', 'Proveedor', 'Compra + / −', 'Plazo de pago (días)', 'Costo ($)', 'Lead time (días)', 'Seguridad (sem)', 'Punto de pedido (sem)', 'Múltiplo de compra (u)', 'Mínimo por compra (u)', '% por respaldo', 'Punto de pedido (u)', 'Stock hoy (u)', 'Stock hoy ($)', 'Estado del stock'];
+  const datosFila = (f: FilaInsumo): (string | number)[] => [f.nombre, f.categoria, f.clase, unidadCorta(f.unidad), f.origen, respaldoDe(f), f.proveedor, f.compraTipo, Math.round(f.diasPago), f.costo, f.leadTimeDias, f.seguridadSemanas, Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10, f.multiplo, f.minimoCompra, Math.round(pctRespaldo(f, nm) * 1000) / 10, Math.round(f.puntoPedidoU), f.stock, Math.round(f.stockPesos), f.estado];
   const exportar = () =>
     descargarCsv(
       `presupuesto_compras_${serie}.csv`,
-      ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Respaldo', 'Proveedor', 'Compra + / −', 'Plazo de pago (días)', 'Costo ($)', 'Lead time (días)', 'Seguridad (sem)', 'Punto de pedido (sem)', 'Múltiplo de compra (u)', 'Mínimo por compra (u)', '% por respaldo', 'Punto de pedido (u)', 'Stock hoy (u)', 'Stock hoy ($)', 'Estado del stock', ...meses.map((m) => `${def.label} ${m.etiqueta}`), 'Total'],
+      [...ENCABEZADO, ...meses.map((m) => `${def.label} ${m.etiqueta}`), 'Total'],
       filas.map((f) => {
         const v = serieDe(f, serie, nm);
-        return [f.nombre, f.categoria, f.clase, f.unidad, f.origen, respaldoDe(f), f.proveedor, f.compraTipo, Math.round(f.diasPago), f.costo, f.leadTimeDias, f.seguridadSemanas, Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10, f.multiplo, f.minimoCompra, Math.round(pctRespaldo(f, nm) * 1000) / 10, Math.round(f.puntoPedidoU), f.stock, Math.round(f.stockPesos), f.estado, ...v.map((x) => Math.round(x * 100) / 100), Math.round(sum(v, (x) => x) * 100) / 100];
+        return [...datosFila(f), ...v.map((x) => Math.round(x * 100) / 100), Math.round(sum(v, (x) => x) * 100) / 100];
       }),
     );
+  const paraExportar = (): ExportPresupuesto => ({
+    titulo: 'Presupuesto de compras',
+    serie: def.label,
+    enPesos: def.pesos,
+    filtros: [
+      tipo === 'todo' ? 'materia prima + reventa' : tipo === 'Materia Prima' ? 'solo materia prima' : 'solo reventa',
+      categoria && `categoría ${categoria}`,
+      clase && `clase ${clase}`,
+      origen && `origen ${origen}`,
+      buscar.trim() && `búsqueda «${buscar.trim()}»`,
+      soloConValor && 'solo con valor en algún mes',
+    ].filter(Boolean).join(' · '),
+    escenario: !!escenario,
+    meses: meses.map((m) => m.etiqueta),
+    encabezado: ENCABEZADO,
+    filas: filas.map((f) => ({ datos: datosFila(f), serie: serieDe(f, serie, nm).map((x) => Math.round(x * 100) / 100) })),
+    colsPesos: [9, 18],
+    plan: FILAS_PLAN.map(([k, label]) => ({ concepto: label, valores: meses.map((m) => m[k]) })),
+  });
+  const exportarArchivo = async (tipoArchivo: 'excel' | 'pdf') => {
+    setExportando(tipoArchivo);
+    try {
+      const mod = await import('./presupuesto-compras-export');
+      if (tipoArchivo === 'excel') await mod.descargarExcelPresupuesto(paraExportar());
+      else await mod.descargarPdfPresupuesto(paraExportar(), [0, 1, 2, 3, 4, 6, 17, 19]);
+    } finally {
+      setExportando('');
+    }
+  };
 
   const cel = 'whitespace-nowrap px-2 py-1 text-right';
   return (
@@ -198,7 +231,13 @@ function Contenido() {
       </div>
       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={soloConValor} onChange={(e) => setSoloConValor(e.target.checked)} />Solo insumos con «{def.label}» en algún mes</label>
-        <button type="button" onClick={exportar} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Descargar (CSV)</button>
+        <Tip text="Excel con todas las columnas (identificación, política y la serie elegida en «Ver por mes»), con los filtros de arriba; trae también una hoja con el plan de producción usado.">
+          <button type="button" disabled={!!exportando} onClick={() => void exportarArchivo('excel')} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">{exportando === 'excel' ? 'Armando…' : 'Descargar Excel'}</button>
+        </Tip>
+        <Tip text="PDF A3 apaisado con insumo, categoría, clase, unidad, origen, proveedor, stock y estado, más la serie elegida mes a mes. Las columnas de política completas van en el Excel.">
+          <button type="button" disabled={!!exportando} onClick={() => void exportarArchivo('pdf')} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">{exportando === 'pdf' ? 'Armando…' : 'Descargar PDF'}</button>
+        </Tip>
+        <button type="button" onClick={exportar} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-400 hover:bg-slate-800">CSV</button>
         <span>{N(filas.length)} insumos</span>
         <span className="ml-auto"><LastUpdated dataUpdatedAt={q.dataUpdatedAt} /></span>
       </div>
