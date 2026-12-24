@@ -134,7 +134,7 @@ function Reventa({ filas }: { filas: ReventaFila[] }) {
   }, [filas]);
   const vis = todos ? filas : filas.slice(0, 25);
   return (
-    <Card titulo="Reventa · stock y valor en Odoo" hint="Sin política de inventario todavía: solo stock, costo y OC en camino">
+    <Card plegable titulo="Reventa · stock y valor en Odoo" hint="Sin política de inventario todavía: solo stock, costo y OC en camino">
       <p className="mb-3 text-sm text-slate-300">
         <Tip text="Stock disponible para uso (free_qty, el mismo de la columna «Cantidad disponible para uso» del Excel IN_Base) × costo estándar de cada producto de la categoría Reventa de Odoo, activos y archivados con stock. Es la misma lista de Test › Descargas de Compras > Reventa." className="cursor-help border-b border-dotted border-slate-600">Valor del stock de Reventa</Tip>: <b>${M(total)}M</b> en {filas.length} productos con stock.
       </p>
@@ -178,7 +178,7 @@ function Discontinuados({ data, onCambio }: { data: InventarioInmovilizado; onCa
   const sugeridos = q.length >= 2 ? (data.candidatos ?? []).filter((s) => s.toUpperCase().includes(q)).slice(0, 8) : [];
   const total = sum(data.discontinuados, (d) => d.valor);
   return (
-    <Card titulo={`Discontinuados · ${data.discontinuados.length} insumos`} hint={<>Su stock cuenta entero como inmovilizado: ${M(total)}M</>}>
+    <Card plegable titulo={`Discontinuados · ${data.discontinuados.length} insumos`} hint={<>Su stock cuenta entero como inmovilizado: ${M(total)}M</>}>
       <p className="mb-3 text-xs text-slate-400">
         <Tip text="Sin marca manual, un insumo es discontinuado si venía marcado en el archivo de escenarios o si el producto está archivado en Odoo. La marca manual (Marcar / Quitar) manda sobre ese criterio y la ven todos." className="cursor-help border-b border-dotted border-slate-600">Cómo se decide</Tip>
         {editar ? ': marcá o quitá desde acá (la marca queda con tu usuario).' : '. Lo edita Compras.'}
