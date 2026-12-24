@@ -25,6 +25,8 @@ export interface Indicador {
   tolerancia: number;
   /** El objetivo se mide sobre el acumulado del año (no por mes). */
   acumulado: boolean;
+  /** Cada punto mensual ya es el acumulado de enero a ese mes: trimestre y acumulado muestran el último, no el promedio. */
+  serieAcumulada?: boolean;
   formula: string;
   frecuencia: string;
   responsable: string;
@@ -528,15 +530,16 @@ export const INDICADORES: Indicador[] = [
     area: 'prod',
     sector: "Almacén",
     tipo: 'q',
-    nombre: "Diferencia de inventario",
-    descripcion: "Diferencia de inventario de materiales por todos los motivos",
+    nombre: "Diferencia de inventario (acumulado)",
+    descripcion: "Diferencia de inventario de materiales por todos los motivos, acumulada en el año",
     unidad: "%",
-    decimales: 1,
+    decimales: 2,
     objetivo: 2,
     direccion: '-',
     tolerancia: 0.1,
-    acumulado: false,
-    formula: "Diferencia valorizada de inventario de materiales (todos los motivos) / consumo valorizado del mes × 100",
+    acumulado: true,
+    serieAcumulada: true,
+    formula: "Ajustes netos de materia prima e intermedios de enero al mes / materia prima consumida en el mismo lapso × 100. Objetivo: promedio de los objetivos mensuales de la hoja «Objetivos Inventario»",
     frecuencia: "Mensual",
     responsable: "Jefe de Almacén",
     fuenteDato: "ERP: stock, recetas, consumos y ajustes de inventario",

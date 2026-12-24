@@ -7,6 +7,7 @@ import TendenciaPreciosTab from '@/components/comercial/TendenciaPreciosTab.astr
 import CostosTab from '@/components/comercial/CostosTab.astro';
 import CarteraClientesTab from '@/components/comercial/CarteraClientesTab.astro';
 import ClientesActivosTab from '@/components/comercial/ClientesActivosTab.astro';
+import StockSinPedidoTab from '@/components/comercial/StockSinPedidoTab.astro';
 import SeguimientoMoTab from '@/components/manufactura/SeguimientoMoTab.astro';
 import MasDetallesTab from '@/components/manufactura/MasDetallesTab.astro';
 import LineasDotacionTab from '@/components/manufactura/LineasDotacionTab.astro';
@@ -187,6 +188,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'planta' && tabSlug === 'ajustes-inventario' && <AjustesInventarioTab />}
   {area.slug === 'planta' && tabSlug === 'mantenimiento' && <MantenimientoTab />}
   {area.slug === 'comercial' && tabSlug === 'clientes-activos' && <ClientesActivosTab />}
+  {area.slug === 'comercial' && tabSlug === 'stock-sin-pedido' && <StockSinPedidoTab />}
   {area.slug === 'rrhh' && tabSlug === 'resumen' && <ResumenRrhhTab />}
   {area.slug === 'rrhh' && tabSlug === 'vacaciones' && <VacacionesTab />}
   {area.slug === 'rrhh' && tabSlug === 'horas' && <QuincenaTab />}

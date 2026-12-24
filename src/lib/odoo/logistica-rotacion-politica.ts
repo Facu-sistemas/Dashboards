@@ -6,10 +6,10 @@ import type { ProductoRotacion } from './logistica-rotacion';
 
 /**
  * Política de reposición de cada producto de Logística > Rotación de stock. Solo lectura.
- *  - Kanban = producto que está en el tablero Kanban (colchón activo y vendible sin la ruta MTO). Todo lo demás es No Kanban.
+ *  - Kanban = producto de cualquier categoría, activo y vendible, sin la ruta MTO en Odoo. Todo lo demás es No Kanban.
  *  - Pedido pendiente = outgoing_qty de Odoo hoy (pedidos confirmados todavía no entregados). Sirve para partir el stock No Kanban en
  *    "con pedido" (lo que ya tiene dueño: debería salir) y "sin pedido" (stock que nadie compró: el objetivo comercial es llevarlo a 0).
- *  - Ideal (solo Kanban) = nivel máximo del Kanban, ya ajustado por capacidad. Faltante = lo que falta para llegar a ese ideal; diferencia = stock − ideal.
+ *  - Ideal (solo productos del tablero Kanban de colchones) = nivel máximo del Kanban, ya ajustado por capacidad. Faltante = lo que falta para llegar a ese ideal; diferencia = stock − ideal.
  */
 
 /** Categoría "Reventa" de Odoo (la misma que usa Rotación). */
@@ -39,6 +39,9 @@ interface ProdRow extends Record<string, unknown> {
   id: number;
   categ_id: [number, string] | false;
   outgoing_qty: number;
+  route_ids: number[];
+  active: boolean;
+  sale_ok: boolean;
 }
 interface CategRow extends Record<string, unknown> {
   id: number;
@@ -64,11 +67,13 @@ async function calcular(productos: ProductoRotacion[]): Promise<ProductoRotacion
   const ids = productos.map((p) => p.id);
   const filas: ProdRow[] = [];
   for (let i = 0; i < ids.length; i += 800) {
-    filas.push(...(await searchReadAll<ProdRow>({ model: 'product.product', domain: [['id', 'in', ids.slice(i, i + 800)]], fields: ['categ_id', 'outgoing_qty'], context: { active_test: false } })));
+    filas.push(...(await searchReadAll<ProdRow>({ model: 'product.product', domain: [['id', 'in', ids.slice(i, i + 800)]], fields: ['categ_id', 'outgoing_qty', 'route_ids', 'active', 'sale_ok'], context: { active_test: false } })));
   }
   const fila = new Map(filas.map((f) => [f.id, f]));
   const familias = await familiasDeCategorias([...new Set(filas.flatMap((f) => (f.categ_id ? [f.categ_id[0]] : [])))]);
-  // Si el Kanban no responde (hoja o Odoo), no se rompe la pantalla: se muestra todo como No Kanban.
+  const rutas = await searchReadAll<{ id: number; name: string } & Record<string, unknown>>({ model: 'stock.route', domain: [], fields: ['name'], context: { active_test: false } });
+  const mto = new Set(rutas.filter((r) => /MTO|sobre pedido/i.test(r.name)).map((r) => r.id));
+  // El tablero de colchones solo aporta el ideal. Si no responde (hoja o Odoo), no se rompe la pantalla: queda sin ideal.
   const kanban = new Map((await getKanbanData().catch(() => null))?.productos.map((p) => [p.id, p]) ?? []);
 
   return productos.map((p) => {
@@ -80,7 +85,7 @@ async function calcular(productos: ProductoRotacion[]): Promise<ProductoRotacion
     return {
       ...p,
       familia: (f?.categ_id ? familias.get(f.categ_id[0]) : undefined) ?? 'otros',
-      kanban: !!k,
+      kanban: !!f && f.active && f.sale_ok && !f.route_ids.some((r) => mto.has(r)),
       pendiente: r1(pendiente),
       stockConPedido: r1(stockConPedido),
       stockSinPedido: r1(p.stock - stockConPedido),
@@ -94,5 +99,5 @@ async function calcular(productos: ProductoRotacion[]): Promise<ProductoRotacion
 /** Agrega la política (Kanban / No Kanban, familia, pedidos pendientes, ideal) a los productos del detalle de rotación. */
 export function enriquecerConPolitica(productos: ProductoRotacion[]): Promise<ProductoRotacionPolitica[]> {
   // Los pedidos pendientes son los de hoy: se cachea poco para que la pantalla no quede desactualizada.
-  return withTtlCache(`logistica:rotacion-politica:${productos.length}:${productos.reduce((a, p) => a + p.id * 31 + Math.round(p.stock), 0)}`, 5 * 60_000, () => calcular(productos));
+  return withTtlCache(`logistica:rotacion-politica-v2:${productos.length}:${productos.reduce((a, p) => a + p.id * 31 + Math.round(p.stock), 0)}`, 5 * 60_000, () => calcular(productos));
 }

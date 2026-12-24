@@ -21,6 +21,12 @@ export interface MesCumplimiento {
   enCurso: boolean;
 }
 
+/** Regla de color propia de una pestaña; sin esto se usa la estándar (verde ≥100, amarillo 85–99, rojo <85). */
+export interface ReglaSemaforo {
+  estado: (pct: number | null) => EstadoSemaforo;
+  leyenda: string;
+}
+
 interface Props {
   titulo: string;
   anio: number;
@@ -34,10 +40,14 @@ interface Props {
   /** Ene..Dic del año elegido. */
   meses: MesCumplimiento[];
   acumulado: { hasta: number; pct: number | null; detalle: { label: string; pct: number | null }[] };
+  semaforo?: ReglaSemaforo;
 }
 
 /** Cabecera: selector de período + evolutivo mensual de cumplimiento + anillo del acumulado, en una sola fila. */
-export default function CabeceraPeriodo({ titulo, anio, onAnioChange, nMeses, periodo, onChange, indicador, meses, acumulado }: Props) {
+export default function CabeceraPeriodo({ titulo, anio, onAnioChange, nMeses, periodo, onChange, indicador, meses, acumulado, semaforo }: Props) {
+  const colorDe = semaforo?.estado ?? estadoDe;
+  // Con regla propia: si redondear cambiaría de color (89,6% se leería "90%" estando en rojo), se trunca.
+  const texto0 = (p: number | null) => textoPct(p !== null && colorDe(Math.round(p)) !== colorDe(p) ? Math.floor(p) : p);
   const { data: aniosOdoo } = useApiQuery<number[]>(['anios-objetivos'], '/api/anios-objetivos');
   const anios = [...new Set([...aniosDisponibles(), ...(aniosOdoo ?? []), anio])].sort((a, b) => a - b);
 
@@ -96,10 +106,10 @@ export default function CabeceraPeriodo({ titulo, anio, onAnioChange, nMeses, pe
         </span>
         <div className="flex max-w-full items-end gap-1 overflow-x-auto pt-1">
           {meses.map((m, i) => {
-            const e = estadoDe(m.pct);
+            const e = colorDe(m.pct);
             const col = COLOR[e];
             const rayado = m.enCurso && m.pct !== null;
-            const texto = `${MESES[i]} ${anio}: ${m.pct === null ? 'sin dato' : `${textoPct(m.pct)} del objetivo (${ETIQUETA_ESTADO[e]})`}${m.enCurso ? '. Mes en curso: contra el objetivo prorrateado a días hábiles.' : ''}`;
+            const texto = `${MESES[i]} ${anio}: ${m.pct === null ? 'sin dato' : `${texto0(m.pct)} del objetivo (${ETIQUETA_ESTADO[e]})`}${m.enCurso ? '. Mes en curso: contra el objetivo prorrateado a días hábiles.' : ''}`;
             return (
               <button
                 key={i}
@@ -110,7 +120,7 @@ export default function CabeceraPeriodo({ titulo, anio, onAnioChange, nMeses, pe
                 aria-label={texto}
                 className={`flex w-9 shrink-0 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${periodo === `M${i}` ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
               >
-                <span className="text-[10px] font-bold tabular-nums text-slate-400">{textoPct(m.pct)}</span>
+                <span className="text-[10px] font-bold tabular-nums text-slate-400">{texto0(m.pct)}</span>
                 <i
                   className="block w-4 rounded-sm"
                   style={{
@@ -125,17 +135,17 @@ export default function CabeceraPeriodo({ titulo, anio, onAnioChange, nMeses, pe
             );
           })}
         </div>
-        <span className="text-[10px] text-slate-500">Verde ≥100% · amarillo 85–99% · rojo &lt;85% · rayado = mes en curso</span>
+        <span className="text-[10px] text-slate-500">{semaforo?.leyenda ?? 'Verde ≥100% · amarillo 85–99% · rojo <85%'} · rayado = mes en curso</span>
       </div>
 
       <div className="flex items-center justify-start gap-4 xl:justify-end">
         <div className="flex flex-col items-center gap-1">
           <span
             className="relative inline-flex h-[96px] w-[96px] shrink-0 rounded-full"
-            style={{ background: `conic-gradient(${COLOR[estadoDe(acumulado.pct)]} 0deg ${grados}deg, rgb(var(--slate-500) / 0.3) ${grados}deg 360deg)` }}
+            style={{ background: `conic-gradient(${COLOR[colorDe(acumulado.pct)]} 0deg ${grados}deg, rgb(var(--slate-500) / 0.3) ${grados}deg 360deg)` }}
           >
             <span className="absolute inset-[11px] flex flex-col items-center justify-center rounded-full bg-slate-950 text-2xl font-extrabold tabular-nums text-slate-100">
-              {textoPct(acumulado.pct)}
+              {texto0(acumulado.pct)}
             </span>
           </span>
           <span className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
@@ -145,8 +155,8 @@ export default function CabeceraPeriodo({ titulo, anio, onAnioChange, nMeses, pe
         <div className="flex flex-col gap-1 text-[13px] font-bold">
           {acumulado.detalle.map((d) => (
             <span key={d.label} className="flex items-center gap-2">
-              <i className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR[estadoDe(d.pct)] }} />
-              <b className="w-11 text-right text-base tabular-nums text-slate-100">{textoPct(d.pct)}</b>
+              <i className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR[colorDe(d.pct)] }} />
+              <b className="w-11 text-right text-base tabular-nums text-slate-100">{texto0(d.pct)}</b>
               <span className="text-slate-500">{d.label}</span>
             </span>
           ))}

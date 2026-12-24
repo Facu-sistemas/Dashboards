@@ -37,7 +37,13 @@ export interface ValorPeriodo {
  * porcentajes, días y puntos = promedio de los meses con dato; montos y kilos = suma (el objetivo también). Para un porcentaje es
  * una aproximación (promedio de los meses, no el cálculo sobre el total del período).
  */
-export function valorDelPeriodo(ind: Pick<Indicador, 'unidad' | 'objetivo'>, meses: string[], mesesSerie: string[], serie: (number | null)[] | undefined, objetivos: (number | null)[] | undefined): ValorPeriodo {
+export function valorDelPeriodo(ind: Pick<Indicador, 'unidad' | 'objetivo' | 'serieAcumulada'>, meses: string[], mesesSerie: string[], serie: (number | null)[] | undefined, objetivos: (number | null)[] | undefined): ValorPeriodo {
+  // Serie ya acumulada: el valor del período es el del último mes, sin promediar.
+  if (ind.serieAcumulada) {
+    const k = mesesSerie.indexOf(meses[meses.length - 1]!);
+    const v = k >= 0 ? (serie?.[k] ?? null) : null;
+    return { valor: v, objetivo: (k >= 0 ? objetivos?.[k] : null) ?? ind.objetivo, conDato: v == null ? 0 : meses.length, total: meses.length, suma: false };
+  }
   const suma = SE_SUMA.includes(ind.unidad);
   const pares: { v: number; o: number }[] = [];
   for (const m of meses) {

@@ -212,6 +212,7 @@ export const AREAS: AreaConfig[] = [
     tabs: [
       { slug: 'salud-cartera', name: 'Salud de la Cartera' },
       { slug: 'clientes-activos', name: 'Clientes Activos' },
+      { slug: 'stock-sin-pedido', name: 'Stock sin pedido' },
       { slug: 'costos', name: 'Costos' },
       { slug: 'tendencia-precios', name: 'Tendencia de Precios' },
       { slug: 'detalle-produccion', name: 'Detalle de Producción' },

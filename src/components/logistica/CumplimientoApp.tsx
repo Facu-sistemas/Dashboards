@@ -5,9 +5,8 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import LogisticaSyncButton from '@/components/logistica/LogisticaSyncButton';
 import { useChartTheme } from '@/components/shared/useChartTheme';
-import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
+import PedidoRemitoSection from '@/components/logistica/PedidoRemitoSection';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
-import { resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicador';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
 import { estadoDe } from '@/lib/tablero-central/semaforo';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
@@ -144,17 +143,6 @@ function Inner() {
   // Evolutivo con los mismos filtros.
   const serie = meses.map((m) => ({ mes: m.mes, nombre: etiquetaMes(m.mes), ...estadisticas(sumarGrupos(m.productos.filter(pasa).map((p) => p.g))) }));
 
-  const hoyMes = new Date().toISOString().slice(0, 7);
-  const cab = resumenCabeceraIndicador(
-    LOG05,
-    LOG05.objetivo,
-    Array.from({ length: 12 }, (_, i) => {
-      const m = meses.find((x) => x.mes === `${year}-${String(i + 1).padStart(2, '0')}`);
-      return { valor: m ? estadisticas(sumarGrupos(m.productos.map((p) => p.g))).promedio : null, enCurso: m?.mes === hoyMes };
-    }),
-    nMeses,
-    idxs,
-  );
   const ordenar = (k: Orden, descPrimero = true) => setOrden((o) => (o.k === k ? { k, desc: !o.desc } : { k, desc: descPrimero }));
   const flecha = (k: Orden) => (orden.k === k ? (orden.desc ? ' ↓' : ' ↑') : '');
   const ord = (k: Orden, descPrimero = true) => ({ onClick: () => ordenar(k, descPrimero), style: { cursor: 'pointer' } as const });
@@ -162,16 +150,8 @@ function Inner() {
 
   return (
     <div className="mb-8 flex flex-col gap-6">
-      <CabeceraPeriodo
-        titulo="Cumplimiento de entrega"
-        anio={year}
-        onAnioChange={setYear}
-        nMeses={nMeses}
-        periodo={per}
-        onChange={setPer}
-        indicador={`demora de producción a remito vs objetivo ${LOG05.objetivo} días`}
-        {...cab}
-      />
+      <PedidoRemitoSection year={year} onYearChange={setYear} periodo={per} onPeriodoChange={setPer} nMeses={nMeses} />
+      <h3 className="mt-4 text-base font-semibold text-slate-100">Producción a remito (LOG-05) · {periodoTxt}</h3>
       <div className="flex flex-wrap items-center justify-end gap-3">
         <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
         <LogisticaSyncButton />

@@ -218,7 +218,7 @@ function Inner() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-xs" title="Kanban = productos del tablero Kanban (colchones activos y vendibles sin la ruta MTO en Odoo), que se reponen por stock ideal. No Kanban = todo lo demás, que se fabrica o compra contra pedido. Filtra KPIs y tabla.">
+      <div className="flex flex-wrap items-center gap-2 text-xs" title="Kanban = productos de cualquier categoría, activos y vendibles, sin la ruta MTO en Odoo. No Kanban = el resto (con MTO, inactivos o no vendibles). El ideal existe solo para los del tablero Kanban de colchones. Filtra KPIs y tabla.">
         <span className="font-semibold uppercase tracking-wide text-slate-400">Política</span>
         {([['todos', 'Todos'], ['kanban', 'Kanban'], ['no-kanban', 'No Kanban']] as const).map(([k, n]) => (
           <button key={k} type="button" onClick={() => setPolitica(k)} className={`rounded border px-2 py-1 ${politica === k ? 'border-slate-100 bg-slate-100 text-slate-900' : 'border-slate-700 text-slate-300'}`}>
@@ -396,7 +396,7 @@ function Inner() {
                   <tr>
                     <th className={th} title="Producto final con stock valorizado al corte." {...thOrd('nombre')}>Producto{flecha('nombre')}</th>
                     <th className={th} title="Categoría de producto en Odoo.">Categoría</th>
-                    <th className={th} title="Kanban: producto del tablero Kanban (sin ruta MTO), se repone por stock ideal. No Kanban: contra pedido.">Política</th>
+                    <th className={th} title="Kanban: producto sin la ruta MTO en Odoo. No Kanban: con MTO, inactivo o no vendible.">Política</th>
                     <th className={thR} title="Unidades en stock al corte (suma de las capas de valoración de Odoo).">Stock</th>
                     <th className={thR} title="Valor a costo del stock: suma de las capas de valoración de Odoo." {...thOrd('valor', true)}>Valor a costo{flecha('valor')}</th>
                     <th className={thR} title="Unidades de pedidos de venta confirmados todavía no entregados (cantidad saliente de Odoo, hoy). De acá sale 'con pedido' / 'sin pedido'." {...thOrd('pendiente', true)}>Pedido pend.{flecha('pendiente')}</th>

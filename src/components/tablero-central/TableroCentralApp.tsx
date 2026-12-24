@@ -507,7 +507,9 @@ function Contenido() {
         detalle =
           p.valor == null
             ? `${etiquetaPeriodo(periodo, mes)}: ningún mes del período tiene dato`
-            : `${etiquetaPeriodo(periodo, mes)}: ${p.suma ? 'suma' : 'promedio'} de ${p.conDato} de ${p.total} meses con dato${p.suma ? '' : ' (aproximación: promedio de los meses, no el cálculo sobre el total)'}`;
+            : ind.serieAcumulada
+              ? (detalle ?? 'Acumulado desde enero')
+              : `${etiquetaPeriodo(periodo, mes)}: ${p.suma ? 'suma' : 'promedio'} de ${p.conDato} de ${p.total} meses con dato${p.suma ? '' : ' (aproximación: promedio de los meses, no el cálculo sobre el total)'}`;
       }
       return {
         ind,

@@ -34,3 +34,11 @@ describe('valorDelPeriodo', () => {
     expect(valorDelPeriodo({ unidad: '%', objetivo: 90 }, ['2026-10'], mesesSerie, [null, null, null, null], undefined).valor).toBeNull();
   });
 });
+
+describe('valorDelPeriodo con serie ya acumulada', () => {
+  it('toma el último mes del período, sin promediar', () => {
+    const r = valorDelPeriodo({ unidad: '%', objetivo: 2, serieAcumulada: true }, ['2026-01', '2026-02'], ['2026-01', '2026-02'], [5, 2.91], [2.5, 2.5]);
+    expect(r.valor).toBe(2.91);
+    expect(r.objetivo).toBe(2.5);
+  });
+});

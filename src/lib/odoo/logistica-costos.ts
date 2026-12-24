@@ -475,6 +475,8 @@ export interface PuntoGastos {
   facturacion: number;
   pct: number | null;
   porCuenta: Record<string, number>;
+  /** Recupero de flete del mes (lo despachado a clientes), para el evolutivo de ganancia / pérdida. */
+  recupero: number;
 }
 
 export interface CostosLogisticosPeriodo {
@@ -501,11 +503,11 @@ export async function getCostosLogisticosPeriodo(year: number, desde: number, ha
   const todos = mesesDe(year, 0, 11);
   const elegidos = rango ? [] : mesesDe(year, desde, hasta);
   const fact = await getFacturacionGerencia(year);
-  const [gastos, despacho, apuntes] = await Promise.all([enLotes(todos, getGastosLogisticaMes), enLotes(elegidos, getDespachoValorizadoMes), enLotes(elegidos, getApuntesLogisticaMes)]);
+  const [gastos, despacho, apuntes] = await Promise.all([enLotes(todos, getGastosLogisticaMes), enLotes(todos, getDespachoValorizadoMes), enLotes(elegidos, getApuntesLogisticaMes)]);
   const serie: PuntoGastos[] = todos.map((mes, i) => {
     const facturacion = fact.real.totalPesos[Number(mes.slice(5, 7)) - 1] ?? 0;
     const g = gastos[i]!;
-    return { mes, gastos: g.total, facturacion, pct: facturacion > 0 && Object.keys(g.porCuenta).length > 0 ? (g.total / facturacion) * 100 : null, porCuenta: g.porCuenta };
+    return { mes, gastos: g.total, facturacion, pct: facturacion > 0 && Object.keys(g.porCuenta).length > 0 ? (g.total / facturacion) * 100 : null, porCuenta: g.porCuenta, recupero: despacho[i]!.recupero };
   });
   const sel = serie.filter((p) => elegidos.includes(p.mes));
   const porCuenta: Record<string, number> = {};
@@ -516,8 +518,9 @@ export async function getCostosLogisticosPeriodo(year: number, desde: number, ha
   }
   const totalGastos = sel.reduce((a, p) => a + p.gastos, 0);
   const totalFact = sel.reduce((a, p) => a + p.facturacion, 0);
-  const dFact = despacho.reduce((a, d) => a + d.facturacion, 0);
-  const dRec = despacho.reduce((a, d) => a + d.recupero, 0);
+  const despachoSel = despacho.filter((d) => elegidos.includes(d.mes));
+  const dFact = despachoSel.reduce((a, d) => a + d.facturacion, 0);
+  const dRec = despachoSel.reduce((a, d) => a + d.recupero, 0);
   if (rango) return { year, desde, hasta, serie, periodo: await periodoPorRango(rango) };
   return {
     year,
