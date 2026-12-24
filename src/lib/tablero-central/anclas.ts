@@ -19,6 +19,7 @@ export const ANCLAS: Record<string, string> = {
   'stock-rotacion': 'No Kanban con pedido · valor',
   'stock-sin-pedido': 'Plata inmovilizada sin pedido',
   'demora-produccion-remito': 'LOG 05Demora logística de despacho',
+  'participacion-kanban': 'Stock físico Kanban',
   'desvio-entrega': 'Cumplimiento por mes',
   'plazo-produccion': 'Cumplimiento de plazo de producción',
   'carga-m3': 'Resultado del período',

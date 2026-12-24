@@ -6,6 +6,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import type { EstadoKanban, KanbanData, KanbanOp, KanbanProducto } from '@/lib/odoo/kanban';
 import { desvioKanban } from '@/lib/odoo/kanban-desvio';
+import { OBJETIVO_PARTICIPACION_KANBAN, participacionKanban, type ProductoStockFisico } from '@/lib/kanban-participacion';
 import { CAPACIDAD_FISICA, RESERVA_NO_KANBAN, capacidadKanban, escenario } from '@/lib/odoo/kanban-capacidad';
 
 /** Mismos colores que la medida "Color Kanban (Cap)" del Power BI. */
@@ -86,6 +87,53 @@ function TablaOps({ titulo, hint, ops, vacio }: { titulo: string; hint: string; 
   );
 }
 
+function StockFisicoKanban() {
+  const [corte, setCorte] = useState('');
+  const url = `/api/logistica-composicion-stock${corte ? `?corte=${corte}` : ''}`;
+  const q = useApiQuery<{ corte: string; productos: ProductoStockFisico[] }>(['logistica-composicion-stock', corte || 'hoy'], url);
+  const r = useMemo(() => (q.data ? participacionKanban(q.data.productos) : null), [q.data]);
+  const fecha = q.data ? q.data.corte.split('-').reverse().join('/') : '';
+  const cumple = r?.pct != null && r.pct >= OBJETIVO_PARTICIPACION_KANBAN;
+  return (
+    <section>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-sm font-medium text-slate-200" title="Unidades físicas de la macro Colchones (espuma, EPS, resortes y bases) al corte, reconstruidas desde las capas de valoración de Odoo. Solo unidades: no usa dinero ni volumen equivalente.">
+          Stock físico Kanban · Colchones (incluye bases)
+        </h3>
+        <label className="flex items-center gap-2 text-xs text-slate-400">
+          Corte
+          <input type="date" value={corte} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setCorte(e.target.value)} className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200" />
+          {corte && (
+            <button type="button" onClick={() => setCorte('')} className="text-sky-400 hover:underline">
+              Hoy
+            </button>
+          )}
+        </label>
+      </div>
+      {q.isLoading && <p className="text-sm text-slate-400">Calculando el stock físico al corte…</p>}
+      {q.isError && <p className="text-sm text-red-300">No se pudo consultar Odoo ({(q.error as Error).message}).</p>}
+      {r && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Kpi label="Kanban físico" valor={`${n0.format(r.kanban)} un.`} color="rgb(var(--status-green))" hint={`Unidades físicas de colchones Kanban (sin ruta MTO en Odoo) al ${fecha}. ${r.pct != null ? n1.format(r.pct) : '—'} % del total de Colchones. Clasificación de hoy: no hay historial de política.`} />
+            <Kpi label="No Kanban físico" valor={`${n0.format(r.noKanban)} un.`} color="rgb(var(--status-red))" hint={`Unidades físicas de colchones con MTO al ${fecha}: ${r.pctNoKanban != null ? n1.format(r.pctNoKanban) : '—'} % del total. La reserva No Kanban prevista es de ${n0.format(RESERVA_NO_KANBAN)} un.`} />
+            <Kpi
+              label="Participación Kanban"
+              valor={r.pct != null ? `${n1.format(r.pct)} %` : 'Sin datos'}
+              color={r.pct == null ? undefined : cumple ? 'rgb(var(--status-green))' : 'rgb(var(--status-red))'}
+              hint={`${n0.format(r.kanban)} Kanban / ${n0.format(r.total)} unidades físicas de Colchones al ${fecha}. Objetivo inicial ≥ ${OBJETIVO_PARTICIPACION_KANBAN} %, configurable. Resultado compartido con Planificación y Producción, no solo de Logística.`}
+            />
+            <Kpi label="Objetivo" valor={`≥ ${OBJETIVO_PARTICIPACION_KANBAN} %`} hint="Objetivo inicial de participación física Kanban. No confundir con la cobertura elegible de demanda (~80 %)." />
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Corte {fecha} · {n0.format(r.kanban)} Kanban / {n0.format(r.total)} unidades de Colchones. Este mix es responsabilidad compartida. La cobertura de demanda a 90 días y el universo elegible todavía no están.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Inner() {
   const t = useChartTheme();
   const q = useApiQuery<KanbanData>(['logistica-kanban'], '/api/logistica-kanban');
@@ -111,6 +159,7 @@ function Inner() {
 
   return (
     <div className="flex flex-col gap-6">
+      <StockFisicoKanban />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           className="flex flex-wrap items-center gap-2 text-sm"
