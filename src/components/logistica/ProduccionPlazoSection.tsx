@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import { FAMILIAS_PLAZO, fueraDePlazo, MAXIMO_DIAS, resumir, type FamiliaPlazo, type OrdenPlazo } from '@/lib/produccion-plazo';
 
@@ -11,6 +11,11 @@ const MAX_FILAS = 300;
 /** Dos tarjetas de unidades fabricadas fuera de plazo (objetivo 0) y el detalle. */
 export default function ProduccionPlazoSection({ year, desde, hasta, periodoTxt }: { year: number; desde: number; hasta: number; periodoTxt: string }) {
   const [sel, setSel] = useState<FamiliaPlazo | null>(null);
+  // La tarjeta del Tablero central abre con ?familia=... para dejar su detalle ya filtrado.
+  useEffect(() => {
+    const familia = new URLSearchParams(location.search).get('familia');
+    if (familia === 'sillones' || familia === 'colchones') setSel(familia);
+  }, []);
   const q = useApiQuery<{ ordenes: OrdenPlazo[] }>(['logistica-produccion-plazo', year, desde, hasta], `/api/logistica-produccion-plazo?year=${year}&desde=${desde}&hasta=${hasta}`);
   const ordenes = q.data?.ordenes ?? [];
   const r = resumir(ordenes);

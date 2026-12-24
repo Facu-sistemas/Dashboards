@@ -22,6 +22,7 @@ export const ANCLAS: Record<string, string> = {
   'participacion-kanban': 'Stock físico Kanban',
   'desvio-entrega': 'Cumplimiento por mes',
   'plazo-produccion': 'Cumplimiento de plazo de producción',
+  'plazo-produccion-colchones': 'Cumplimiento de plazo de producción',
   'carga-m3': 'Resultado del período',
   'auditoria-5s-3s': 'Línea 3S',
   'auditoria-5s-4s': 'Línea 4S',

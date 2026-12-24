@@ -152,6 +152,7 @@ export const AREAS: AreaConfig[] = [
     icon: ICONS.gear,
     tabs: [
       { slug: 'plan-produccion', name: 'Plan de Producción' },
+      { slug: 'entrega-produccion', name: 'Entrega producción' },
       { slug: 'productividad', name: 'Productividad' },
       { slug: 'scrap', name: 'Scrap' },
       { slug: 'seguimiento-mo', name: 'Seguimiento MO' },

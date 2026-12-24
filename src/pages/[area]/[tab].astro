@@ -12,6 +12,7 @@ import SeguimientoMoTab from '@/components/manufactura/SeguimientoMoTab.astro';
 import MasDetallesTab from '@/components/manufactura/MasDetallesTab.astro';
 import LineasDotacionTab from '@/components/manufactura/LineasDotacionTab.astro';
 import PlanProduccionTab from '@/components/manufactura/PlanProduccionTab.astro';
+import EntregaProduccionTab from '@/components/manufactura/EntregaProduccionTab.astro';
 import ProductividadTab from '@/components/manufactura/ProductividadTab.astro';
 import ScrapTab from '@/components/manufactura/ScrapTab.astro';
 import MapaDepositoTab from '@/components/almacen/MapaDepositoTab.astro';
@@ -151,6 +152,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'manufactura' && tabSlug === 'seguimiento-mo' && <SeguimientoMoTab />}
   {area.slug === 'manufactura' && tabSlug === 'lineas-dotacion' && <LineasDotacionTab />}
   {area.slug === 'manufactura' && tabSlug === 'plan-produccion' && <PlanProduccionTab />}
+  {area.slug === 'manufactura' && tabSlug === 'entrega-produccion' && <EntregaProduccionTab />}
   {area.slug === 'manufactura' && tabSlug === 'productividad' && <ProductividadTab />}
   {area.slug === 'manufactura' && tabSlug === 'scrap' && <ScrapTab />}
   {area.slug === 'almacen' && tabSlug === 'mapa-deposito' && <MapaDepositoTab />}
