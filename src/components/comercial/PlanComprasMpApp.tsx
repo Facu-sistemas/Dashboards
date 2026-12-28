@@ -325,7 +325,7 @@ function Contenido() {
           </table>
         </div>
         <p className="mt-1 text-xs text-slate-500">Pago posterior al horizonte: ${M(pagoPorMes()[nm] ?? 0)}M. Millones de pesos, a costo vigente y sin inflación. Sobre los insumos que cumplen los filtros de arriba.</p>
-        <p className="mt-2 text-xs text-slate-500">El detalle por categoría (estamos en, inmovilizado, falta y compra del año) está en Compras › Inventario inmovilizado.</p>
+        <p className="mt-2 text-xs text-slate-500">El detalle por categoría (estamos en, inmovilizado, falta, objetivo, % inmovilizado, % sin movimiento y compra del año) está en Compras › Inventario inmovilizado.</p>
       </section>
 
       <section>

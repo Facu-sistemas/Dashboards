@@ -3,7 +3,7 @@ import { fmtNum } from './calculos-comercial';
 import type { Resolver } from './tipos';
 
 /**
- * Stock inmovilizado de materia prima en $M: la misma suma que Compras > Inventario inmovilizado (Σ del inmovilizado de cada insumo:
+ * Stock inmovilizado de materia prima y reventa en $M: la misma suma que Compras > Inventario inmovilizado (Σ del inmovilizado de cada insumo:
  * todo el stock si no se mueve hace 3+ meses o está discontinuado, y el exceso sobre punto de pedido + 1 mes de consumo).
  * Es una foto de hoy (stock y OC de Odoo en vivo): solo tiene sentido para el mes en curso; los meses cerrados leen la foto guardada.
  */
@@ -14,6 +14,6 @@ export const inventarioInmovilizado: Resolver = async () => {
   const pct = tot > 0 ? (inm / tot) * 100 : 0;
   return {
     valor: inm / 1e6,
-    detalle: `Inmovilizado $${fmtNum(inm)} de $${fmtNum(tot)} de stock de materia prima (${pct.toFixed(1)}%)`,
+    detalle: `Inmovilizado $${fmtNum(inm)} de $${fmtNum(tot)} de stock de materia prima y reventa (${pct.toFixed(1)}%)`,
   };
 };
