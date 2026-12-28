@@ -25,7 +25,7 @@ describe('inventario desde el plan', () => {
     expect(r.g).toBe('ex');
     expect(r.m).toBe('abs');
     expect(r.im).toBe(1200);
-    expect(r.c1).toBe(20); // máximo − punto de pedido
+    expect(r.c1).toBe(20); // 1 mes de consumo (máximo de política − punto de pedido)
     expect(r.pos).toBe(60);
     expect(r.oc).toBe(1000);
     expect(r.c3).toBe(600); // OC a emitir en los próximos 3 meses

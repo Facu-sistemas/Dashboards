@@ -14,6 +14,8 @@ const D = (x: number) => (Math.abs(x) >= 100 ? Math.round(x).toLocaleString('es-
 const SELECT = 'rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200';
 const BTN = 'rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50';
 const POR_ENVIO = 120;
+/** «Metros» → «m», «kg» → «kg», «Unidades» → «u»; el resto tal cual en minúscula. */
+const unidadCorta = (u: string) => (/^metros?$/i.test(u) ? 'm' : /^(kg|kilos?|kilogramos?)$/i.test(u) ? 'kg' : /^unidad(es)?$/i.test(u) ? 'u' : u.toLowerCase());
 const ORDEN_CLASE: Record<string, number> = { A: 0, B: 1, C: 2, 'Sin consumo': 3 };
 const fecha = (iso: string) => new Date(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -166,7 +168,7 @@ function Contenido() {
               <th className="px-1.5 py-2 text-right font-medium"><Tip text="Lo que calcula el plan con la política de inventario. Pasá el mouse por cada número para ver la cuenta y de dónde sale cada dato." className="cursor-help border-b border-dotted border-slate-600">Propuesto<br /><span className="font-normal">mín / máx · múlt.</span></Tip></th>
               <th className="px-1.5 py-2 text-right font-medium"><Tip text="Cuánto cambia el mínimo propuesto respecto del de Odoo." className="cursor-help border-b border-dotted border-slate-600">Cambio<br />mín.</Tip></th>
               <th className="px-1.5 py-2 text-left font-medium">Nota</th>
-              <th className="px-1.5 py-2 text-left font-medium"><Tip text="Para un insumo que no sigue la regla general (ej. MDF): cambiar su lead time, dejar el mín/máx que tiene Odoo, poner uno propio o no mandarlo. Queda como excepción con su motivo, visible para todos." className="cursor-help border-b border-dotted border-slate-600">Caso<br />especial</Tip></th>
+              <th className="px-1.5 py-2 text-left font-medium"><Tip text="Ajustar un insumo que no sigue la regla general: su lote mínimo de compra (ej. tela que se compra de a 400 m), el múltiplo, el lead time, dejar el mín/máx que tiene Odoo, poner uno propio o no mandarlo. Queda como excepción con su motivo, visible para todos." className="cursor-help border-b border-dotted border-slate-600">Ajustar</Tip></th>
             </tr>
           </thead>
           <tbody className="tabular-nums">
@@ -188,8 +190,12 @@ function Contenido() {
                     <ConFuente f={f.fuentes.multiplo}><span className={COLOR_FUENTE[f.fuentes.multiplo.de]}>×{D(f.propuesto.multiplo)}</span></ConFuente>
                   </td>
                   <td className={`px-1.5 py-1.5 text-right ${c === null ? 'text-slate-600' : c > 0 ? 'text-accent-orange' : c < 0 ? 'text-accent-cyan' : 'text-slate-500'}`}>{c === null ? '—' : !Number.isFinite(c) ? 'nuevo' : `${c > 0 ? '+' : ''}${Math.round(c * 100)}%`}</td>
-                  <td className="px-1.5 py-1.5 leading-tight text-slate-500">{!f.exportable ? f.motivoNoExportable : igual(f) ? 'Ya está igual en Odoo' : <ConFuente f={f.fuentes.leadTime}><span className={COLOR_FUENTE[f.fuentes.leadTime.de]}>lead time {f.fuentes.leadTime.de.toLowerCase()}</span></ConFuente>}</td>
-                  <td className="px-1.5 py-1.5 leading-tight"><button type="button" className="text-left text-accent-orange hover:underline" onClick={() => setEspecial(especial === f.productId ? null : f.productId)}>{especial === f.productId ? 'Cerrar' : f.excepcion ? 'Editar' : 'Tratar aparte'}</button></td>
+                  <td className="px-1.5 py-1.5 leading-tight text-slate-500">
+                    {!f.exportable ? f.motivoNoExportable : igual(f) ? 'Ya está igual en Odoo' : <ConFuente f={f.fuentes.leadTime}><span className={COLOR_FUENTE[f.fuentes.leadTime.de]}>lead time {f.fuentes.leadTime.de.toLowerCase()}</span></ConFuente>}
+                    {f.lote > 0 && <span className="block"><ConFuente f={f.fuentes.minimoCompra}><span className={COLOR_FUENTE[f.fuentes.minimoCompra.de]}>lote {D(f.lote)} {unidadCorta(f.unidad)}</span></ConFuente></span>}
+                    {f.multiplo > 1 && <span className="block"><ConFuente f={f.fuentes.multiplo}><span className={COLOR_FUENTE[f.fuentes.multiplo.de]}>de a {D(f.multiplo)}</span></ConFuente></span>}
+                  </td>
+                  <td className="px-1.5 py-1.5 leading-tight"><button type="button" className="text-left text-accent-orange hover:underline" onClick={() => setEspecial(especial === f.productId ? null : f.productId)}>{especial === f.productId ? 'Cerrar' : f.excepcion ? 'Editar' : 'Ajustar'}</button></td>
                 </tr>
                 {especial === f.productId && (
                   <tr className="border-b border-slate-800"><td colSpan={10} className="p-2">

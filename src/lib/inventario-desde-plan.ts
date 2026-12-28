@@ -43,7 +43,9 @@ export function filaDesdePlan(f: FilaInsumo, iSig: number, nHist: number): FilaI
   const vp = Math.max(0, f.stockPesos);
   const oe = Math.max(0, f.ocEnCamino);
   const cm = f.consumo[iSig] ?? 0; // consumo mensual proyectado
-  const c1 = f.maximo > f.puntoPedidoU ? f.maximo - f.puntoPedidoU : cm; // máximo = punto de pedido + 1 mes de consumo
+  // Máximo de política = punto de pedido + 1 mes de consumo (el mismo contra el que el plan marca «Exceso»). No se usa f.maximo,
+  // que es lo que va a Odoo y puede venir inflado por el lote mínimo de compra o redondeado al múltiplo.
+  const c1 = cm;
   const m = MOTIVO[f.motivoInmovilizado] ?? '';
   const im = Math.max(0, f.sobraPesos);
   return {
@@ -58,7 +60,7 @@ export function filaDesdePlan(f: FilaInsumo, iSig: number, nHist: number): FilaI
     co: cost,
     ss: f.seguridadU,
     pp: f.puntoPedidoU,
-    mx: f.maximo,
+    mx: f.puntoPedidoU + cm,
     c1,
     cm,
     pos: u + oe,

@@ -24,6 +24,11 @@ export interface FilaReabastecimiento {
   stock: number;
   ocEnCamino: number;
   consumoMes: number;
+  /** Unidad de medida de Odoo (para mostrar el lote y el múltiplo). */
+  unidad: string;
+  /** Mínimo por compra (lote) y múltiplo, 0 si no hay. */
+  lote: number;
+  multiplo: number;
   propuesto: { min: number; max: number; multiplo: number };
   odoo: ReglaOdoo | null;
   exportable: boolean;
@@ -70,6 +75,9 @@ export const GET: APIRoute = async ({ locals }) => {
         stock: f.stock,
         ocEnCamino: f.ocEnCamino,
         consumoMes: f.consumo[1] ?? 0,
+        unidad: f.unidad,
+        lote: f.minimoCompra,
+        multiplo: f.multiplo,
         propuesto: propuestoDe(f),
         odoo: reglas.get(f.productId) ?? null,
         exportable: f.exportable && reglas.has(f.productId),

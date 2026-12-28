@@ -31,6 +31,7 @@ import { abastecimientoDe, calcularMotor, type EntradaInsumo, type PagoOcEnCamin
 import { POLITICA, type Clase, type CompraTipo, type Estado, type FilaInsumo, type Fuente, type OcIgnoradaLinea, type OcImportacion, type OcPendienteInsumo, type Origen, type PrecioCompra, type ProveedorOdoo, type PlanComprasMp, type PlanMes } from '@/lib/plan-compras-mp-tipos';
 import { leerPolitica, type PoliticaGuardada } from '@/lib/supabase/plan-compras-politica';
 import { leerReglasOdoo } from './reglas-reabastecimiento';
+import { minMaxParaOdoo } from '@/lib/minmax-odoo';
 import { getCumplimientoProveedores } from './cumplimiento-proveedores';
 import { addDaysIso } from '@/lib/date';
 import type { LeadTimeReal } from '@/lib/plan-compras-mp-tipos';
@@ -530,9 +531,14 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       : pv.cmPlanilla > 0
         ? { de: 'Planilla', detalle: `${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })}: coeficiente manual de la hoja Datos de la planilla.` }
         : { de: 'Calculado', detalle: `Consumo de ${etiqHistoria} en Odoo (${fmt(e.consumoHistorico)} u) ÷ driver «${e.pol.d ?? ''}» de esos meses = ${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })} por unidad. El 1.º de cada mes entra el mes que cerró y sale el más viejo.` };
-    const minimo = exc?.minFijo != null ? exc.minFijo : s.puntoPedidoU;
-    const maximo = Math.max(minimo, exc?.maxFijo != null ? exc.maxFijo : s.stockMaximoU);
-    const minMaxCalc = `Mínimo = punto de pedido = (lead time ${fmt(s.leadDias)} días ÷ 7 + seguridad ${fmt(s.seguridadSem)} sem) × consumo semanal ${fmt(s.consumoSemanal)} u = ${fmt(s.puntoPedidoU)}. Máximo = mínimo + 1 mes de consumo (${etiqMesSig}: ${fmt(s.consumo[1] ?? 0)} u) = ${fmt(s.stockMaximoU)}.`;
+    // Lo que va a la regla de Odoo: el lote mínimo sube el máximo (Odoo no tiene «lote mínimo») y se redondea para arriba al múltiplo o al entero.
+    // El estado (Exceso) y el inmovilizado siguen midiendo contra punto de pedido + 1 mes (s.stockMaximoU), no contra el máximo inflado por el lote.
+    const mm = minMaxParaOdoo({ minCalc: s.puntoPedidoU, maxCalc: s.stockMaximoU, minFijo: exc?.minFijo ?? null, maxFijo: exc?.maxFijo ?? null, multiplo: pv.mu, lote: pv.mi, unidad: i.unidad });
+    const minimo = mm.minimo;
+    const maximo = mm.maximo;
+    const minMaxLote = mm.porLote ? ` Lote mínimo de compra ${fmt(pv.mi)} (${pv.minimoCompra.de}): el máximo sube a mínimo + lote = ${fmt((exc?.minFijo ?? s.puntoPedidoU) + pv.mi)}, para que cuando el stock baje del mínimo Odoo pida al menos el lote.` : '';
+    const minMaxRedondeo = mm.redondeo === 'multiplo' ? ` Redondeado para arriba al múltiplo de ${fmt(pv.mu)} (${pv.multiplo.de}).` : mm.redondeo === 'entero' ? ` Redondeado para arriba al entero (se compra por ${i.unidad.toLowerCase()}).` : '';
+    const minMaxCalc = `Mínimo = punto de pedido = (lead time ${fmt(s.leadDias)} días ÷ 7 + seguridad ${fmt(s.seguridadSem)} sem) × consumo semanal ${fmt(s.consumoSemanal)} u = ${fmt(s.puntoPedidoU)}. Máximo = mínimo + 1 mes de consumo (${etiqMesSig}: ${fmt(s.consumo[1] ?? 0)} u) = ${fmt(s.stockMaximoU)}.${minMaxLote}${minMaxRedondeo} A Odoo va ${fmt(minimo)} / ${fmt(maximo)}.`;
     const minMax: Fuente = exc && (exc.minFijo != null || exc.maxFijo != null)
       ? { de: 'Excepción', detalle: `${exc.minFijo != null ? `Mínimo fijo ${fmt(exc.minFijo)}. ` : ''}${exc.maxFijo != null ? `Máximo fijo ${fmt(exc.maxFijo)}. ` : ''}Cargado como excepción.${motivoExc} Calculado sería: ${minMaxCalc}` }
       : { de: 'Calculado', detalle: minMaxCalc };
