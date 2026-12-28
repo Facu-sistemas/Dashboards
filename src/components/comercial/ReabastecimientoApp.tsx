@@ -36,7 +36,7 @@ function Contenido() {
   const [buscar, setBuscar] = useState('');
   const [clase, setClase] = useState('');
   const [categoria, setCategoria] = useState('');
-  const [ver, setVer] = useState<'diferencia' | 'exportables' | 'todos'>('diferencia');
+  const [ver, setVer] = useState<'diferencia' | 'exportables' | 'todos' | 'iguales' | 'sinRegla'>('diferencia');
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [confirmar, setConfirmar] = useState(false);
   const [enviando, setEnviando] = useState('');
@@ -51,7 +51,7 @@ function Contenido() {
     const t = buscar.trim().toLowerCase();
     return (data?.filas ?? [])
       .filter((f) => (!t || f.nombre.toLowerCase().includes(t)) && (!clase || f.clase === clase) && (!categoria || f.categoria === categoria))
-      .filter((f) => (ver === 'todos' ? true : ver === 'exportables' ? f.exportable : f.exportable && !igual(f)))
+      .filter((f) => (ver === 'todos' ? true : ver === 'exportables' ? f.exportable : ver === 'iguales' ? f.exportable && igual(f) : ver === 'sinRegla' ? !f.odoo && f.clase !== 'Sin consumo' : f.exportable && !igual(f)))
       // Primero los A, después B y C; dentro de cada clase, los que más cambian respecto de Odoo.
       .sort((a, b) => (ORDEN_CLASE[a.clase] ?? 9) - (ORDEN_CLASE[b.clase] ?? 9) || Math.min(Math.abs(cambioMin(b) ?? 0), 99) - Math.min(Math.abs(cambioMin(a) ?? 0), 99) || a.nombre.localeCompare(b.nombre, 'es'));
   }, [data, buscar, clase, categoria, ver]);
@@ -108,9 +108,16 @@ function Contenido() {
     <div className="space-y-5">
       {!data.registroDisponible && <p className="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-200">Falta crear las tablas en Supabase (docs/plan-compras-politica.sql). Sin el registro no se puede deshacer, así que no se manda nada a Odoo.</p>}
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs text-slate-400"><span className="block text-2xl font-medium text-slate-100 tabular-nums">{D(conDif)}</span>insumos con mín/máx distinto al de Odoo (y que se pueden mandar)</div>
-        <div className="rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs text-slate-400"><span className="block text-2xl font-medium text-slate-100 tabular-nums">{D(data.filas.filter((f) => f.exportable && igual(f)).length)}</span>ya iguales en Odoo</div>
-        <div className="rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs text-slate-400"><span className="block text-2xl font-medium text-slate-100 tabular-nums">{D(sinRegla)}</span>con consumo pero sin regla de reabastecimiento en Odoo (hay que crearla en Odoo; desde acá solo se actualizan las que existen)</div>
+        {([
+          ['diferencia', conDif, 'insumos con mín/máx distinto al de Odoo (y que se pueden mandar)', 'Mín/máx del plan distinto al de la regla de reabastecimiento de Odoo. Click para ver la lista.'],
+          ['iguales', data.filas.filter((f) => f.exportable && igual(f)).length, 'ya iguales en Odoo', 'La regla de Odoo ya tiene el mismo mínimo, máximo y múltiplo que calcula el plan. Click para ver cuáles son.'],
+          ['sinRegla', sinRegla, 'con consumo pero sin regla de reabastecimiento en Odoo (hay que crearla en Odoo; desde acá solo se actualizan las que existen)', 'Insumos con consumo (clase A, B o C) que no tienen regla de reabastecimiento en Odoo. Click para ver cuáles son.'],
+        ] as const).map(([k, n, texto, tip]) => (
+          <button key={k} type="button" title={tip} aria-pressed={ver === k} onClick={() => setVer(k)}
+            className={`rounded-lg border p-3 text-left text-xs text-slate-400 transition-colors hover:border-slate-600 ${ver === k ? 'border-sky-600 bg-slate-800' : 'border-slate-800 bg-slate-900'}`}>
+            <span className="block text-2xl font-medium text-slate-100 tabular-nums">{D(n)}</span>{texto}
+          </button>
+        ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -118,6 +125,8 @@ function Contenido() {
           <option value="diferencia">Solo los que cambian</option>
           <option value="exportables">Todos los que se pueden mandar</option>
           <option value="todos">Todos (también los que no se mandan)</option>
+          <option value="iguales">Ya iguales en Odoo</option>
+          <option value="sinRegla">Con consumo y sin regla en Odoo</option>
         </select>
         <select className={SELECT} value={categoria} onChange={(e) => setCategoria(e.target.value)}>
           <option value="">Todas las categorías</option>
