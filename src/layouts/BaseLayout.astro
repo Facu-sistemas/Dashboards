@@ -14,8 +14,6 @@ import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import '@/styles/estilo-industrial.css';
-import '@/styles/navidad.css';
-import Navidad from '@/components/nav/Navidad.astro';
 import manropeLatin from '@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2?url';
 import ScrollToTop from '@/components/nav/ScrollToTop.astro';
 import Analytics from '@vercel/analytics/astro';
@@ -62,15 +60,6 @@ const manifest = ruta.startsWith('/fichaje')
     <!-- Precarga la Manrope latina (la que usa casi todo el texto): arranca en paralelo al CSS y evita el salto de tipografía. -->
     <link rel="preload" href={manropeLatin} as="font" type="font/woff2" crossorigin />
     <title>{title}</title>
-    <script is:inline>
-      // Clima navideño: solo el 24 al 28/12/2026 (desde el 29 se apaga solo; igual se desactiva a mano antes). Se puede apagar con el botón 🎄.
-      (function () {
-        var d = new Date();
-        if (d.getFullYear() !== 2026 || d.getMonth() !== 11 || d.getDate() < 24 || d.getDate() > 28) return;
-        try { if (localStorage.getItem('navidad') === 'off') return; } catch (e) {}
-        document.documentElement.setAttribute('data-navidad', '');
-      })();
-    </script>
     <script is:inline>
       // Blocking (not type=module, not deferred) and first in <head> on
       // purpose: must run before first paint or the page flashes dark
@@ -293,7 +282,6 @@ const manifest = ruta.startsWith('/fichaje')
     </script>
 
     <slot />
-    <Navidad />
     <ScrollToTop />
     <!-- Vercel Web Analytics + Speed Insights: visitas por solapa y tiempos de carga reales; se ven en el panel de Vercel (Analytics / Speed Insights). Sin cookies, no identifican al usuario. -->
     <Analytics />
