@@ -178,7 +178,7 @@ export const AREAS: AreaConfig[] = [
   {
     slug: 'almacen',
     name: 'Almacén',
-    description: 'Mapa de ubicaciones de stock y etiquetas de proveedor',
+    description: 'Mapa de ubicaciones de stock, etiquetas y control de recepción',
     accent: 'cyan',
     icon: ICONS.box,
     tabs: [
@@ -186,6 +186,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'historial', name: 'Historial' },
       { slug: 'etiquetas-proveedor', name: 'Etiquetas de Proveedor' },
       { slug: 'gs1', name: 'GS1' },
+      { slug: 'control-recepcion', name: 'Control de Recepción' },
     ],
   },
   {

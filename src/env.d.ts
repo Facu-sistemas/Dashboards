@@ -13,6 +13,9 @@ interface ImportMetaEnv {
   readonly ODOO_CACHE_TTL_MS?: string;
   /** '1' = modo demo (datos inventados, sin Odoo ni Supabase). Solo en `astro dev`. Ver src/lib/demo/flag.ts. */
   readonly PUBLIC_DEMO_MODE?: string;
+  /** App web de Apps Script que escribe la hoja de Control de Recepción y su clave (ver lib/recepcion-sheet.ts). */
+  readonly RECEPCION_SCRIPT_URL?: string;
+  readonly RECEPCION_SCRIPT_CLAVE?: string;
   readonly PUBLIC_SUPABASE_URL: string;
   readonly PUBLIC_SUPABASE_ANON_KEY: string;
   readonly SUPABASE_SERVICE_ROLE_KEY: string;
