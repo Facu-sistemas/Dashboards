@@ -750,7 +750,7 @@ export const INDICADORES: Indicador[] = [
     formula: "Stock inmovilizado de materia prima: todo el stock de los insumos sin movimiento 3+ meses o discontinuados, más el exceso sobre punto de pedido + 1 mes de consumo, en $M",
     frecuencia: "Mensual",
     responsable: "Responsable de Compras",
-    fuenteDato: "Compras > Inventario inmovilizado (stock y OC de Odoo en vivo + política de escenarios MP). Es una foto de hoy",
+    fuenteDato: "Compras > Inventario inmovilizado (misma cuenta del Plan de ventas y compras MP: stock y OC de Odoo en vivo, materia prima y reventa). Es una foto de hoy",
     destino: "/compras/inventario-inmovilizado",
     resolver: "inventarioInmovilizado",
   },
