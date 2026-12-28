@@ -16,13 +16,20 @@ import { ETIQUETA, desvio, estadoDe, formatearValor, type Estado } from '@/lib/t
 /** Títulos que se muestran en las tarjetas en lugar del nombre del catálogo (solo texto: no cambia el cálculo). */
 const TITULO_VISIBLE: Record<string, string> = {
   'presupuesto-comercial': 'Presupuesto Área Comercial',
-  'auditoria-5s-3s': 'Orden y Limpieza · Línea 3S',
-  'auditoria-5s-almacen': 'Orden y Limpieza · Almacén 4S',
+  'auditoria-5s-3s': 'Orden y Limpieza "Línea 3S"',
+  'auditoria-5s-almacen': 'Orden y Limpieza "Almacén 4S"',
   'auditoria-calidad': 'Auditoría de calidad',
   'productividad-mo': 'Eficiencia Productiva',
   'cumpl-planificacion': 'Planificación vs Real',
   'plan-consensuado': 'Consensuado vs Real',
-  'costo-no-calidad-produccion': 'CNC - Producción',
+  'costo-no-calidad-produccion': 'CNC "Producción"',
+  'auditoria-5s-deposito': 'Orden y Limpieza "Depósito P. Terminado"',
+  'costo-no-calidad-logistica': 'CNC "Logística"',
+  'nc-abiertas-logistica': 'No Conformidades "Logística"',
+  'nc-abiertas-produccion': 'No Conformidades "Producción"',
+  'nc-abiertas-administracion': 'No Conformidades "Administración"',
+  'costo-no-calidad-comercial': 'CNC "Comercial"',
+  'plan-venta': 'Plan de Venta vs Real',
 };
 /** Grupo en el que se muestra la tarjeta cuando no es el del catálogo (solo ubicación en pantalla; el código no cambia). */
 const SECTOR_VISIBLE: Record<string, string> = {
@@ -30,7 +37,7 @@ const SECTOR_VISIBLE: Record<string, string> = {
   'plazo-produccion-colchones': 'Planta',
 };
 /** Tarjetas que no se muestran en el tablero ni cuentan en sus totales. Siguen en el catálogo, y las demás conservan su código. */
-const OCULTOS = new Set(['desvio-entrega']);
+const OCULTOS = new Set(['desvio-entrega', 'stock-rotacion', 'participacion-kanban', 'auditoria-5s-4s', 'nc-abiertas-comercial']);
 const INDICADORES_VISIBLES: Indicador[] = INDICADORES.map((ind) => ({ ...ind, nombre: TITULO_VISIBLE[ind.id] ?? ind.nombre, sector: SECTOR_VISIBLE[ind.id] ?? ind.sector }));
 
 interface Meta {
@@ -225,9 +232,11 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
   const chip = CHIP[ind.tipo];
   const color = COL[estado];
   // Indicadores que muestran primero los $ (cifra secundaria) y dejan el % abajo. Sin cifra secundaria (trimestre/acumulado) se ven como siempre.
-  // Excepción: LOG-01 (diferencias de inventario de producto final) muestra el % en grande y los $ abajo.
-  const destacado = ind.destacarSecundario && ind.id !== 'dif-inventario-pf' && valor != null ? f.secundario : undefined;
+  // Excepción: LOG-01 (diferencias de inventario de producto final) muestra las dos en grande, los $ arriba y el % de cumplimiento abajo.
+  const dosCifras = ind.id === 'dif-inventario-pf-monto' && valor != null && !!f.secundario;
+  const destacado = ind.destacarSecundario && !dosCifras && valor != null ? f.secundario : undefined;
   const cnc = montosCnc(f);
+  const cifraArriba = cnc ? cnc.perdida : dosCifras ? formatearValor(ind, valor!) : null;
   const cuerpo = (
     <div
       className="flex h-full min-h-[190px] flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-left transition hover:-translate-y-0.5 hover:bg-slate-900 hover:shadow-xl"
@@ -259,8 +268,8 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
           <div className="flex min-h-8 items-center justify-between gap-3">
             <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: valor == null ? 'rgb(var(--slate-600))' : color }}>
               {destacado && ind.etiquetaDestacado && <span className="mb-1 block text-[10px] font-bold leading-none tracking-normal text-slate-400">{ind.etiquetaDestacado}</span>}
-              {cnc && <span className="mb-1.5 block">{cnc.perdida}</span>}
-              {cnc ? f.secundario!.texto : destacado ? destacado.texto : valor == null ? '—' : formatearValor(ind, valor)}
+              {cifraArriba && <span className="mb-1.5 block">{cifraArriba}</span>}
+              {cifraArriba ? f.secundario!.texto : destacado ? destacado.texto : valor == null ? '—' : formatearValor(ind, valor)}
             </div>
             <Linea puntos={serie} color={color} />
           </div>
@@ -280,6 +289,8 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
             <div className={`mt-1 h-4 whitespace-nowrap text-xs font-semibold ${cnc ? 'text-slate-500' : 'text-slate-400'}`} title={f.secundario?.ayuda}>
               {cnc ? (
                 `Objetivo ${cnc.objetivo}`
+              ) : dosCifras ? (
+                'Diferencia neta y cumplimiento'
               ) : destacado ? (
                 <>
                   <span className="font-bold tabular-nums text-slate-200">{formatearValor(ind, valor!)}</span> {ind.sufijoDestacado ?? 'de la facturación'}
