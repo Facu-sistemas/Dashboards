@@ -11,6 +11,8 @@ interface ImportMetaEnv {
   readonly ODOO_USER_EMAIL_RRHH?: string;
   readonly ODOO_UID?: string;
   readonly ODOO_CACHE_TTL_MS?: string;
+  /** '1' = modo demo (datos inventados, sin Odoo ni Supabase). Solo en `astro dev`. Ver src/lib/demo/flag.ts. */
+  readonly PUBLIC_DEMO_MODE?: string;
   readonly PUBLIC_SUPABASE_URL: string;
   readonly PUBLIC_SUPABASE_ANON_KEY: string;
   readonly SUPABASE_SERVICE_ROLE_KEY: string;

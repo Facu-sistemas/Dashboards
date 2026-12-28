@@ -19,8 +19,19 @@ const TITULO_VISIBLE: Record<string, string> = {
   'auditoria-5s-3s': 'Orden y Limpieza · Línea 3S',
   'auditoria-5s-almacen': 'Orden y Limpieza · Almacén 4S',
   'auditoria-calidad': 'Auditoría de calidad',
+  'productividad-mo': 'Eficiencia Productiva',
+  'cumpl-planificacion': 'Planificación vs Real',
+  'plan-consensuado': 'Consensuado vs Real',
+  'costo-no-calidad-produccion': 'CNC - Producción',
 };
-const INDICADORES_VISIBLES: Indicador[] = INDICADORES.map((ind) => ({ ...ind, nombre: TITULO_VISIBLE[ind.id] ?? ind.nombre }));
+/** Grupo en el que se muestra la tarjeta cuando no es el del catálogo (solo ubicación en pantalla; el código no cambia). */
+const SECTOR_VISIBLE: Record<string, string> = {
+  'plazo-produccion': 'Planta',
+  'plazo-produccion-colchones': 'Planta',
+};
+/** Tarjetas que no se muestran en el tablero ni cuentan en sus totales. Siguen en el catálogo, y las demás conservan su código. */
+const OCULTOS = new Set(['desvio-entrega']);
+const INDICADORES_VISIBLES: Indicador[] = INDICADORES.map((ind) => ({ ...ind, nombre: TITULO_VISIBLE[ind.id] ?? ind.nombre, sector: SECTOR_VISIBLE[ind.id] ?? ind.sector }));
 
 interface Meta {
   mes: string;
@@ -197,13 +208,26 @@ interface Fila {
 /** Clave de sessionStorage que lee AreaLayout para mostrar "Volver al Tablero central" en la pestaña de detalle. */
 const CLAVE_VOLVER = 'fl-volver-tablero';
 
+/**
+ * Tarjetas vinculadas a Planta > Calidad (CNC): mismo formato que las de su semáforo ($ y cumplimiento en grande; % de la
+ * facturación y objetivo en $ en chico). Los $ ya vienen en la ayuda de la cifra secundaria; si ese texto cambia, o el período
+ * no es un mes, devuelve null y la tarjeta se ve con el formato general.
+ */
+function montosCnc(f: Fila): { perdida: string; objetivo: string } | null {
+  if (f.ind.destino !== '/planta/calidad-cnc' || f.valor == null) return null;
+  const m = /Objetivo \$([\d.]+) ÷ pérdida \$([\d.]+)/.exec(f.secundario?.ayuda ?? '');
+  return m ? { objetivo: `$ ${m[1]!.replace(/\.$/, '')}`, perdida: `$ ${m[2]!.replace(/\.$/, '')}` } : null;
+}
+
 function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { f: Fila; serie: (number | null)[] | undefined; volverA: string; areasPermitidas: string[]; mes: string; periodo: Periodo; acciones: Accion[] }) {
   const abiertas = acciones.filter(abierta).length;
   const { ind, estado, valor } = f;
   const chip = CHIP[ind.tipo];
   const color = COL[estado];
   // Indicadores que muestran primero los $ (cifra secundaria) y dejan el % abajo. Sin cifra secundaria (trimestre/acumulado) se ven como siempre.
-  const destacado = ind.destacarSecundario && valor != null ? f.secundario : undefined;
+  // Excepción: LOG-01 (diferencias de inventario de producto final) muestra el % en grande y los $ abajo.
+  const destacado = ind.destacarSecundario && ind.id !== 'dif-inventario-pf' && valor != null ? f.secundario : undefined;
+  const cnc = montosCnc(f);
   const cuerpo = (
     <div
       className="flex h-full min-h-[190px] flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 p-4 text-left transition hover:-translate-y-0.5 hover:bg-slate-900 hover:shadow-xl"
@@ -235,19 +259,28 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
           <div className="flex min-h-8 items-center justify-between gap-3">
             <div className="whitespace-nowrap text-2xl font-extrabold leading-none tracking-tight tabular-nums" style={{ color: valor == null ? 'rgb(var(--slate-600))' : color }}>
               {destacado && ind.etiquetaDestacado && <span className="mb-1 block text-[10px] font-bold leading-none tracking-normal text-slate-400">{ind.etiquetaDestacado}</span>}
-              {destacado ? destacado.texto : valor == null ? '—' : formatearValor(ind, valor)}
+              {cnc && <span className="mb-1.5 block">{cnc.perdida}</span>}
+              {cnc ? f.secundario!.texto : destacado ? destacado.texto : valor == null ? '—' : formatearValor(ind, valor)}
             </div>
             <Linea puntos={serie} color={color} />
           </div>
           <div className="min-w-0">
 
             <div className="mt-1.5 h-4 whitespace-nowrap text-xs font-semibold text-slate-500">
-              Objetivo {formatearValor(ind, f.objetivo)}
-              {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, f.objetivo)}</span>}
+              {cnc ? (
+                `${formatearValor(ind, valor!)} de la facturación`
+              ) : (
+                <>
+                  Objetivo {formatearValor(ind, f.objetivo)}
+                  {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, f.objetivo)}</span>}
+                </>
+              )}
             </div>
             {/* Renglón reservado aunque el indicador no tenga dato secundario, para que todas las cards queden alineadas. */}
-            <div className="mt-1 h-4 whitespace-nowrap text-xs font-semibold text-slate-400" title={f.secundario?.ayuda}>
-              {destacado ? (
+            <div className={`mt-1 h-4 whitespace-nowrap text-xs font-semibold ${cnc ? 'text-slate-500' : 'text-slate-400'}`} title={f.secundario?.ayuda}>
+              {cnc ? (
+                `Objetivo ${cnc.objetivo}`
+              ) : destacado ? (
                 <>
                   <span className="font-bold tabular-nums text-slate-200">{formatearValor(ind, valor!)}</span> {ind.sufijoDestacado ?? 'de la facturación'}
                 </>
@@ -409,7 +442,7 @@ function Contenido() {
     setMesPedido(`${y}-${String(Math.min(m, tope)).padStart(2, '0')}`);
   };
 
-  const conResolver = INDICADORES.filter((i) => i.resolver);
+  const conResolver = INDICADORES.filter((i) => i.resolver && !OCULTOS.has(i.id));
   const resultados = useQueries({
     queries: conResolver.map((i) => ({
       queryKey: ['tablero-central-ind', i.id, mes],
@@ -523,7 +556,7 @@ function Contenido() {
         calculadoEn: r?.calculadoEn,
         estado: estadoDe(ind, valor, objetivo),
       };
-    });
+    }).filter((f) => !OCULTOS.has(f.ind.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, periodo, series, objetivosSerie, mesesSerie, resultados.map((r) => `${r.isFetching}${r.data?.valor ?? 'x'}${r.data?.objetivo ?? ''}${r.data?.calculadoEn ?? ''}`).join('|')]);
 
@@ -552,6 +585,7 @@ function Contenido() {
   const lineasListas = conResolver.every((i) => series[i.id] !== undefined);
   const cerrados = mesesSerie.map((m, k) => ({ m, k })).filter((x) => x.m !== data?.mesActual);
   const base = INDICADORES.filter((ind) => {
+    if (OCULTOS.has(ind.id)) return false;
     const sr = series[ind.id];
     return !!sr && cerrados.length > 0 && cerrados.every(({ k }) => sr[k] != null);
   });
