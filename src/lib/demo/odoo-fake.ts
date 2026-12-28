@@ -115,6 +115,7 @@ function PREFIJO_DOC(campo: string, modelo: string): string {
 function valorCampo(modelo: string, campo: string, i: number, rnd: () => number): unknown {
   if (campo === 'id') return i + 1;
   if (campo === 'active') return true;
+  if (campo === 'x_studio_nota') return [(i % NOTAS_NC.length) + 1, NOTAS_NC[i % NOTAS_NC.length]];
   if (campo === 'display_name' || campo === 'name' || campo === 'complete_name' || campo === 'default_code' || campo === 'barcode') {
     if (campo === 'default_code') return `COD-${1000 + i}`;
     if (campo === 'barcode') return `${7790000000000 + i}`;
@@ -160,6 +161,26 @@ function valorCampo(modelo: string, campo: string, i: number, rnd: () => number)
   return false; // lo que Odoo devuelve para un campo vacío
 }
 
+/** Notas de N/C que usa Planta > Calidad (CNC), repartidas para que los cuatro dueños tengan casos. */
+const NOTAS_NC = ['Garantía real', 'No entregado', 'Garantía no real', 'Cambio de facturación', 'Error de carga', 'N/C por descuento', 'Servicio post venta', 'Error de pedido', 'Rotura camionero', 'N/C por descuento'];
+
+/** Objetivos mensuales inventados de CNC en $ (hoja "CNC" del tablero de gestión, id 40): dan verdes, amarillos y rojos. Finanzas no tiene fila, igual que en la hoja real. */
+const OBJETIVOS_CNC: [string, number][] = [['Empresa', 8_900_000], ['Producción', 1_100_000], ['Comercial', 3_300_000], ['Logística', 4_500_000]];
+const MESES_HOJA = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
+
+function planillaCnc(): string {
+  const cells: Record<string, { content: string }> = { A1: { content: 'Objetivos' } };
+  MESES_HOJA.forEach((mes, m) => {
+    const col = String.fromCharCode(66 + m); // B..M
+    cells[`${col}1`] = { content: mes };
+    OBJETIVOS_CNC.forEach(([area, monto], f) => {
+      cells[`A${f + 2}`] = { content: area };
+      cells[`${col}${f + 2}`] = { content: String(monto) };
+    });
+  });
+  return Buffer.from(JSON.stringify({ sheets: [{ id: 'cnc', name: 'CNC', cells }] }), 'utf8').toString('base64');
+}
+
 const CAMPOS_BASE = ['id', 'name', 'display_name', 'create_date', 'write_date', 'state', 'partner_id', 'product_id', 'amount_total', 'product_qty', 'date'];
 
 const FILAS_POR_MODELO = 60;
@@ -176,6 +197,8 @@ export function fakeSearchRead<T extends Record<string, unknown>>(p: SearchReadP
   const total = Math.min(p.limit ?? FILAS_POR_MODELO, FILAS_POR_MODELO);
   const desde = p.offset ?? 0;
   if (desde > 0) return [];
+  if (p.model === 'spreadsheet.dashboard' && JSON.stringify(p.domain) === '[["id","=",40]]') return [{ id: 40, spreadsheet_snapshot: planillaCnc() }] as unknown as T[];
+  if (p.model === 'spreadsheet.revision' && JSON.stringify(p.domain).includes('["res_id","=",40]')) return [];
   const filas: Record<string, unknown>[] = [];
   for (let i = 0; i < total; i++) {
     const fila: Record<string, unknown> = { id: i + 1 };
