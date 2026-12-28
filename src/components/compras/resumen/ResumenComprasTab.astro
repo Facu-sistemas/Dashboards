@@ -1,0 +1,14 @@
+---
+import ResumenComprasApp from './ResumenComprasApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Resumen de compras</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Lo que había que comprar en el mes contra lo que realmente entró de proveedores, por categoría, y cuánto de cada una está inmovilizado hoy. Es el detalle de la tarjeta «Cumplimiento del presupuesto de compras» del Tablero central. Pasá el mouse por los títulos para ver de dónde sale cada número. Solo lectura.
+    </p>
+  </header>
+
+  <ResumenComprasApp client:only="react" />
+</div>

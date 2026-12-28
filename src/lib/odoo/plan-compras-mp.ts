@@ -446,6 +446,10 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     else if (num(pol.mi) > 0) minimoCompra = { de: 'Planilla', detalle: `Mínimo ${fmt(pol.mi!)} por compra: hoja ABC de la planilla. ${miRefs}` };
     else minimoCompra = { de: 'Política', detalle: `Sin mínimo por compra. ${miRefs}` };
 
+    // El coeficiente que Compras cargó a mano en la planilla solo se usa mientras no haya historia: con movimiento en 3 de los meses
+    // de la historia, lo calcula el motor con el consumo real de Odoo.
+    const mesesConConsumo = historiaMeses.filter((m) => consumoDe(i.productId, esReventa, [m]) > 0).length;
+    if (mesesConConsumo >= Math.min(3, historiaMeses.length)) pol.cm = undefined;
     const cmPlanilla = num(pol.cm);
     if (exc?.coeficiente != null) pol.cm = exc.coeficiente;
     if (exc?.seguridadSemanas != null) pol.sg = exc.seguridadSemanas;
@@ -529,8 +533,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const coeficiente: Fuente = exc?.coeficiente != null
       ? { de: 'Excepción', detalle: `${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })} por unidad del driver, cargado como excepción.${motivoExc}` }
       : pv.cmPlanilla > 0
-        ? { de: 'Planilla', detalle: `${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })}: coeficiente manual de la hoja Datos de la planilla.` }
-        : { de: 'Calculado', detalle: `Consumo de ${etiqHistoria} en Odoo (${fmt(e.consumoHistorico)} u) ÷ driver «${e.pol.d ?? ''}» de esos meses = ${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })} por unidad. El 1.º de cada mes entra el mes que cerró y sale el más viejo.` };
+        ? { de: 'Planilla', detalle: `${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })}: cargado a mano por Compras en su planilla de Google «Presupuesto_MP_Compras» (hoja Datos), copiada a la web el 22/12/2026. Se usa porque el insumo todavía no tiene historia en Odoo (${etiqHistoria}: ${fmt(e.consumoHistorico)} en total); cuando tenga consumo en 3 de los últimos ${historiaMeses.length} meses se calcula solo. Para cambiarlo: botón «Ajustar» de Mín/máx a Odoo (coeficiente).` }
+        : { de: 'Calculado', detalle: `Consumo de ${etiqHistoria} en Odoo (${fmt(e.consumoHistorico)} u) ÷ ${e.pol.d === 'Mes' ? `${historiaMeses.length} meses` : `driver «${e.pol.d ?? ''}» de esos meses`} = ${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })} por ${e.pol.d === 'Mes' ? 'mes' : 'unidad'}. El 1.º de cada mes entra el mes que cerró y sale el más viejo.` };
     // Lo que va a la regla de Odoo: el lote mínimo sube el máximo (Odoo no tiene «lote mínimo») y se redondea para arriba al múltiplo o al entero.
     // El estado (Exceso) y el inmovilizado siguen midiendo contra punto de pedido + 1 mes (s.stockMaximoU), no contra el máximo inflado por el lote.
     const mm = minMaxParaOdoo({ minCalc: s.puntoPedidoU, maxCalc: s.stockMaximoU, minFijo: exc?.minFijo ?? null, maxFijo: exc?.maxFijo ?? null, multiplo: pv.mu, lote: pv.mi, unidad: i.unidad });

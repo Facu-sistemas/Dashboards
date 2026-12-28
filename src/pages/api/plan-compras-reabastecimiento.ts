@@ -7,7 +7,7 @@ import { CACHE_PREFIX_PLAN_COMPRAS, getPlanComprasMp } from '@/lib/odoo/plan-com
 import { leerReglasOdoo } from '@/lib/odoo/reglas-reabastecimiento';
 import { actualizarReglas, type CambioRegla } from '@/lib/odoo/reabastecimiento-write';
 import { leerCambios, leerLote, marcarDeshecho, registrarCambios } from '@/lib/supabase/plan-compras-politica';
-import type { FilaExcepcion, FilaInsumo, ReglaOdoo } from '@/lib/plan-compras-mp-tipos';
+import type { FilaExcepcion, FilaInsumo, Fuente, PlanMes, ReglaOdoo } from '@/lib/plan-compras-mp-tipos';
 
 export const prerender = false;
 
@@ -24,6 +24,8 @@ export interface FilaReabastecimiento {
   stock: number;
   ocEnCamino: number;
   consumoMes: number;
+  /** La cuenta del consumo del mes, para el hover. */
+  fuenteConsumo: Fuente;
   /** Unidad de medida de Odoo (para mostrar el lote y el múltiplo). */
   unidad: string;
   /** Mínimo por compra (lote) y múltiplo, 0 si no hay. */
@@ -52,6 +54,28 @@ export interface EnvioOdoo {
 
 const propuestoDe = (f: FilaInsumo) => ({ min: Math.round(f.minimo * 100) / 100, max: Math.round(f.maximo * 100) / 100, multiplo: f.multiplo > 0 ? Math.round(f.multiplo * 100) / 100 : 1 });
 
+const num = (x: number, dec = 2) => x.toLocaleString('es-AR', { maximumFractionDigits: dec });
+
+/** Consumo proyectado del mes que viene = coeficiente × driver del mes (la misma cuenta del motor del plan). */
+function fuenteConsumo(f: FilaInsumo, mes: PlanMes | undefined): Fuente {
+  const consumo = f.consumo[1] ?? 0;
+  const de = f.fuentes.coeficiente.de;
+  if (!mes) return { de, detalle: 'Sin plan para el mes que viene.' };
+  if (!(f.coeficiente > 0)) return { de, detalle: `Consumo proyectado de ${mes.etiqueta}: ${num(consumo)}. El insumo no tiene coeficiente de consumo.` };
+  const plan = 'plan de Equipo de gestión en Odoo';
+  const DRIVERS: Record<string, [number, string]> = {
+    'Prod Colchones': [mes.produccionColchones, `colchones a producir (${plan})`],
+    'Prod Sillones': [mes.produccionSillones, `sillones a producir (${plan})`],
+    'Prod Total': [mes.produccionColchones + mes.produccionSillones, `colchones + sillones a producir (${plan})`],
+    Mes: [1, 'mes (cantidad fija por mes, no depende del plan de producción)'],
+  };
+  // Los demás drivers (Sommier, EPS…) no viajan con el plan: su valor del mes sale de la misma cuenta al revés.
+  const [cantidad, texto] = DRIVERS[f.driver] ?? [consumo / f.coeficiente, `del driver «${f.driver}»`];
+  const teorico = f.coeficiente * cantidad;
+  const tope = teorico - consumo > 0.01 ? ` = ${num(teorico)}, pero queda en ${num(consumo)}: es un insumo a agotar y no se proyecta más que el stock y las OC en camino que quedan` : ` = ${num(consumo)}`;
+  return { de, detalle: `Consumo proyectado de ${mes.etiqueta} = coeficiente ${num(f.coeficiente, 6)} × ${num(cantidad, f.driver in DRIVERS ? 2 : 1)} ${texto}${tope}.\nCoeficiente: ${f.fuentes.coeficiente.detalle}` };
+}
+
 /** Después de escribir: la próxima lectura trae las reglas nuevas (y el plan, que usa el múltiplo de Odoo). */
 const limpiarCache = () => { invalidateByPrefix('search_read::'); invalidateByPrefix(CACHE_PREFIX_PLAN_COMPRAS); };
 
@@ -75,6 +99,7 @@ export const GET: APIRoute = async ({ locals }) => {
         stock: f.stock,
         ocEnCamino: f.ocEnCamino,
         consumoMes: f.consumo[1] ?? 0,
+        fuenteConsumo: fuenteConsumo(f, plan.meses[1]),
         unidad: f.unidad,
         lote: f.minimoCompra,
         multiplo: f.multiplo,

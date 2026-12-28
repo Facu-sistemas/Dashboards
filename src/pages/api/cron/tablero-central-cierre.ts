@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { jsonResponse } from '@/lib/api-helpers';
 import { esUltimoDiaDelMes, hoyArgentina, mesAnterior, mesDe } from '@/lib/calidad-sgc-mes';
 import { calcularMes } from '@/lib/tablero-central/calcular';
+import { fotografiarPresupuestoSiguiente } from '@/lib/odoo/compras-resumen';
 import { guardarCierreTablero, leerCierresTablero } from '@/lib/supabase/tablero-central';
 
 export const prerender = false;
@@ -31,7 +32,12 @@ export const GET: APIRoute = async ({ request }) => {
       await guardarCierreTablero(mes, await calcularMes(mes), { usuario: 'cierre automático', automatico: true });
       hechos.push(mes);
     }
-    return jsonResponse({ ok: true, data: { hoy, cerrados: hechos } });
+    // Presupuesto de compras del mes siguiente (Compras > Resumen): se pisa cada noche hasta que el mes empieza. Si falla no afecta al cierre.
+    const presupuestoCompras = await fotografiarPresupuestoSiguiente().catch((err) => {
+      console.error('[cron tablero-central-cierre] presupuesto de compras', err);
+      return null;
+    });
+    return jsonResponse({ ok: true, data: { hoy, cerrados: hechos, presupuestoCompras } });
   } catch (err) {
     console.error('[cron tablero-central-cierre]', err);
     return jsonResponse({ ok: false, error: (err as Error).message }, { status: 500 });

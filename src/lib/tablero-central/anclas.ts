@@ -40,5 +40,4 @@ export const ANCLAS: Record<string, string> = {
   'presupuesto-comercial': 'del presupuesto usado',
   'presupuesto-produccion': 'del presupuesto usado',
   'presupuesto-rrhh': 'del presupuesto usado',
-  'presupuesto-compras':'N2.1 · Presupuesto y cumplimiento',
 };

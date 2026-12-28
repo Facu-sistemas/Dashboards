@@ -39,6 +39,7 @@ import HorasExtrasTab from '@/components/rrhh/HorasExtrasTab.astro';
 import AusentismoTab from '@/components/rrhh/AusentismoTab.astro';
 import PostulacionesTab from '@/components/rrhh/PostulacionesTab.astro';
 import AdministracionRrhhTab from '@/components/rrhh/AdministracionTab.astro';
+import ResumenComprasTab from '@/components/compras/resumen/ResumenComprasTab.astro';
 import SolicitudesRrhhTab from '@/components/rrhh/SolicitudesTab.astro';
 import { tabVisible } from '@/lib/tab-acceso';
 import CumpleanosTab from '@/components/test/CumpleanosTab.astro';
@@ -120,12 +121,12 @@ const TABS_A_TEST = ['finanzas/facturacion-productos-test', 'finanzas/costos-tes
 if (TABS_A_TEST.includes(`${areaSlug}/${tabSlug}`)) {
   return Astro.redirect(`/test/${tabSlug}`, 302);
 }
-// Presupuesto y cumplimiento MP pasó al área Test (el tab principal de Compras es Inventario inmovilizado).
+// La URL vieja de Presupuesto y cumplimiento MP (links del Tablero central guardados) va a Compras > Resumen; el tablero viejo sigue en Test.
 // Costos financieros se llamaba Números: la URL vieja (y los links del Tablero central guardados) redirigen.
 if (areaSlug === 'finanzas' && tabSlug === 'numeros') return Astro.redirect(`/finanzas/costos-financieros${Astro.url.search}`, 301);
 // Piezas sin orden pasó a Más Detalles (una sola pestaña): la URL vieja baja directo a esa sección.
 if (areaSlug === 'manufactura' && tabSlug === 'piezas-sin-orden') return Astro.redirect('/manufactura/mas-detalles#piezas', 301);
-if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect('/test/compras-mp-test', 302);
+if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect(`/compras/resumen${Astro.url.search}`, 302);
 // Descargas de Compras ya no se usa: pasó a Test > Pruebas (sin borrar). 302 por si vuelve.
 if (areaSlug === 'compras' && tabSlug === 'rotacion-gasto') return Astro.redirect('/test/rotacion-gasto', 302);
 const area = getArea(areaSlug!);
@@ -142,6 +143,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'test' && tabSlug === 'compras-mp-test' && <PresupuestoMpTab />}
   {area.slug === 'compras' && tabSlug === 'facturacion' && <FacturacionTab />}
   {area.slug === 'compras' && tabSlug === 'cumplimiento-proveedores' && <CumplimientoProveedoresTab />}
+  {area.slug === 'compras' && tabSlug === 'resumen' && <ResumenComprasTab />}
   {area.slug === 'compras' && tabSlug === 'inventario-inmovilizado' && <InventarioInmovilizadoTab />}
   {area.slug === 'compras' && tabSlug === 'compras-urgentes' && <ComprasUrgentesTab />}
   {area.slug === 'comercial' && tabSlug === 'tendencia-precios' && <TendenciaPreciosTab />}

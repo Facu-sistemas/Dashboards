@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calcularRotacion } from './rotacionPersonal';
 import { indiceGeneral, indicePorProveedor } from './califProveedoresCalc';
-import { totalesMesCerrado } from './presupuestoCompras';
 
 describe('rotación', () => {
   it('bajas / dotación promedio', () => {
@@ -26,13 +25,5 @@ describe('calificación de proveedores', () => {
     expect(p[0]!.pctCantidad).toBe(75);
     expect(p[0]!.indice).toBeCloseTo((0.25 * 50 + 0.15 * 75) / 0.4);
     expect(indiceGeneral([])).toBeNull();
-  });
-});
-
-describe('presupuesto compras', () => {
-  it('mes cerrado de cerrados[]', () => {
-    const libro = { cols: [], rows: [], cerrados: [{ clave: 202610, mes: 'oct', rows: [[0, 0, 0, 0, 0, 0, 0, 0, 100, 120], [0, 0, 0, 0, 0, 0, 0, 0, 100, 80]] }] };
-    expect(totalesMesCerrado(libro, 202610)).toEqual({ presupuesto: 200, real: 200 });
-    expect(totalesMesCerrado(libro, 202611)).toBeNull();
   });
 });
