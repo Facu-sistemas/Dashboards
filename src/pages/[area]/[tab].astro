@@ -7,10 +7,12 @@ import TendenciaPreciosTab from '@/components/comercial/TendenciaPreciosTab.astr
 import CostosTab from '@/components/comercial/CostosTab.astro';
 import CarteraClientesTab from '@/components/comercial/CarteraClientesTab.astro';
 import ClientesActivosTab from '@/components/comercial/ClientesActivosTab.astro';
+import StockSinPedidoTab from '@/components/comercial/StockSinPedidoTab.astro';
 import SeguimientoMoTab from '@/components/manufactura/SeguimientoMoTab.astro';
 import MasDetallesTab from '@/components/manufactura/MasDetallesTab.astro';
 import LineasDotacionTab from '@/components/manufactura/LineasDotacionTab.astro';
 import PlanProduccionTab from '@/components/manufactura/PlanProduccionTab.astro';
+import EntregaProduccionTab from '@/components/manufactura/EntregaProduccionTab.astro';
 import ProductividadTab from '@/components/manufactura/ProductividadTab.astro';
 import ScrapTab from '@/components/manufactura/ScrapTab.astro';
 import MapaDepositoTab from '@/components/almacen/MapaDepositoTab.astro';
@@ -41,7 +43,7 @@ import CumpleanosTab from '@/components/test/CumpleanosTab.astro';
 import FlujoTab from '@/components/test/FlujoTab.astro';
 import PermisosOdooTab from '@/components/test/PermisosOdooTab.astro';
 import UsoBaseDatosTab from '@/components/test/UsoBaseDatosTab.astro';
-import EspumadoTab from '@/components/test/EspumadoTab.astro';
+import EspumadoMaiTab from '@/components/test/EspumadoMaiTab.astro';
 import ErDiagramTab from '@/components/test/ErDiagramTab.astro';
 import EncuestaIaTab from '@/components/test/EncuestaIaTab.astro';
 import LineasSillonTab from '@/components/produccion/LineasSillonTab.astro';
@@ -55,6 +57,7 @@ import ProduccionGerenciaTab from '@/components/gerencia/ProduccionTab.astro';
 import ProduccionDetalleTab from '@/components/gerencia/ProduccionDetalleTab.astro';
 import FacturacionGerenciaTab from '@/components/gerencia/FacturacionTab.astro';
 import FacturacionPesosTab from '@/components/gerencia/FacturacionPesosTab.astro';
+import EstadoResultadosTab from '@/components/gerencia/EstadoResultadosTab.astro';
 import AjustesInventarioTab from '@/components/gerencia/AjustesInventarioTab.astro';
 import DespachosTab from '@/components/logistica/DespachosTab.astro';
 import CumplimientoTab from '@/components/logistica/CumplimientoTab.astro';
@@ -76,6 +79,8 @@ import AvisoQuiebreTab from '@/components/compras/aviso-quiebre/AvisoQuiebreTab.
 import InventarioInmovilizadoTab from '@/components/compras/inventario-inmovilizado/InventarioInmovilizadoTab.astro';
 import CumplimientoProveedoresTab from '@/components/compras/cumplimiento-proveedores/CumplimientoProveedoresTab.astro';
 import PlanComprasMpTab from '@/components/comercial/PlanComprasMpTab.astro';
+import PresupuestoComprasTab from '@/components/comercial/PresupuestoComprasTab.astro';
+import ReabastecimientoTab from '@/components/comercial/ReabastecimientoTab.astro';
 import ComprasUrgentesTab from '@/components/compras/compras-urgentes/ComprasUrgentesTab.astro';
 import FacturacionTestTab from '@/components/finanzas-test/FacturacionTestTab.astro';
 import TiemposNuevosTab from '@/components/tiempos-nuevos/TiemposNuevosTab.astro';
@@ -119,6 +124,8 @@ if (areaSlug === 'finanzas' && tabSlug === 'numeros') return Astro.redirect(`/fi
 // Piezas sin orden pasó a Más Detalles (una sola pestaña): la URL vieja baja directo a esa sección.
 if (areaSlug === 'manufactura' && tabSlug === 'piezas-sin-orden') return Astro.redirect('/manufactura/mas-detalles#piezas', 301);
 if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect('/test/compras-mp-test', 302);
+// Descargas de Compras ya no se usa: pasó a Test > Pruebas (sin borrar). 302 por si vuelve.
+if (areaSlug === 'compras' && tabSlug === 'rotacion-gasto') return Astro.redirect('/test/rotacion-gasto', 302);
 const area = getArea(areaSlug!);
 const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
 if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astro.locals.usuario!.areasPermitidas.includes(area.slug)) {
@@ -128,7 +135,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
 
 <AreaLayout areaSlug={area.slug} tabSlug={tabSlug!}>
   {area.slug === 'tablero-central' && tabSlug === 'indicadores' && <TableroCentralTab />}
-  {area.slug === 'compras' && tabSlug === 'rotacion-gasto' && <RotacionGastoTab />}
+  {area.slug === 'test' && tabSlug === 'rotacion-gasto' && <RotacionGastoTab />}
   {area.slug === 'compras' && tabSlug === 'aviso-quiebre' && <AvisoQuiebreTab />}
   {area.slug === 'test' && tabSlug === 'compras-mp-test' && <PresupuestoMpTab />}
   {area.slug === 'compras' && tabSlug === 'facturacion' && <FacturacionTab />}
@@ -137,12 +144,15 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'compras' && tabSlug === 'compras-urgentes' && <ComprasUrgentesTab />}
   {area.slug === 'comercial' && tabSlug === 'tendencia-precios' && <TendenciaPreciosTab />}
   {area.slug === 'comercial' && tabSlug === 'costos' && <CostosTab />}
-  {area.slug === 'comercial' && tabSlug === 'plan-compras-mp' && <PlanComprasMpTab />}
+  {area.slug === 'compras' && tabSlug === 'plan-compras-mp' && <PlanComprasMpTab />}
+  {area.slug === 'compras' && tabSlug === 'presupuesto-compras' && <PresupuestoComprasTab />}
+  {area.slug === 'compras' && tabSlug === 'reabastecimiento-odoo' && <ReabastecimientoTab />}
   {area.slug === 'comercial' && tabSlug === 'salud-cartera' && <CarteraClientesTab />}
   {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <MasDetallesTab />}
   {area.slug === 'manufactura' && tabSlug === 'seguimiento-mo' && <SeguimientoMoTab />}
   {area.slug === 'manufactura' && tabSlug === 'lineas-dotacion' && <LineasDotacionTab />}
   {area.slug === 'manufactura' && tabSlug === 'plan-produccion' && <PlanProduccionTab />}
+  {area.slug === 'manufactura' && tabSlug === 'entrega-produccion' && <EntregaProduccionTab />}
   {area.slug === 'manufactura' && tabSlug === 'productividad' && <ProductividadTab />}
   {area.slug === 'manufactura' && tabSlug === 'scrap' && <ScrapTab />}
   {area.slug === 'almacen' && tabSlug === 'mapa-deposito' && <MapaDepositoTab />}
@@ -171,7 +181,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'test' && tabSlug === 'flujo' && <FlujoTab />}
   {area.slug === 'test' && tabSlug === 'permisos-odoo' && <PermisosOdooTab />}
   {area.slug === 'test' && tabSlug === 'uso-base-datos' && <UsoBaseDatosTab />}
-  {area.slug === 'produccion' && tabSlug === 'espumado' && <EspumadoTab />}
+  {area.slug === 'produccion' && tabSlug === 'espumado' && <EspumadoMaiTab />}
   {area.slug === 'fichaje' && tabSlug === 'reconocer' && <FichajeReconocerTab />}
   {area.slug === 'fichaje' && tabSlug === 'registrar' && <FichajeRegistrarTab />}
   {area.slug === 'fichaje' && tabSlug === 'aviso' && <FichajeAvisoTab />}
@@ -180,9 +190,11 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'comercial' && tabSlug === 'detalle-produccion' && <ProduccionDetalleTab />}
   {area.slug === 'gerencia-general' && tabSlug === 'facturacion' && <FacturacionGerenciaTab />}
   {area.slug === 'gerencia-general' && tabSlug === 'facturacion-pesos' && <FacturacionPesosTab />}
+  {area.slug === 'gerencia-general' && tabSlug === 'estado-resultados' && <EstadoResultadosTab />}
   {area.slug === 'planta' && tabSlug === 'ajustes-inventario' && <AjustesInventarioTab />}
   {area.slug === 'planta' && tabSlug === 'mantenimiento' && <MantenimientoTab />}
   {area.slug === 'comercial' && tabSlug === 'clientes-activos' && <ClientesActivosTab />}
+  {area.slug === 'comercial' && tabSlug === 'stock-sin-pedido' && <StockSinPedidoTab />}
   {area.slug === 'rrhh' && tabSlug === 'resumen' && <ResumenRrhhTab />}
   {area.slug === 'rrhh' && tabSlug === 'vacaciones' && <VacacionesTab />}
   {area.slug === 'rrhh' && tabSlug === 'horas' && <QuincenaTab />}

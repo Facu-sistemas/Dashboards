@@ -100,7 +100,8 @@ export function leerFilasAcciones(matriz: string[][]): ResultadoImportacion {
   const iFecha = col('fecha', 'fecha de compromiso', 'fecha compromiso', 'fecha fin', 'para el');
   if (iTexto < 0 || (iCod < 0 && iInd < 0)) return { acciones: [], errores: ['No encuentro las columnas. Hacen falta «Código» (o «Indicador») y «Acción»; lo más fácil es partir de la descarga del CSV.'] };
   const porCodigo = mapaCodigos();
-  const porNombre = new Map(INDICADORES.map((i) => [norm(i.nombre), i.id]));
+  // También sin el «(acumulado)» del final: así entran los planes bajados antes de ese cambio de nombre.
+  const porNombre = new Map(INDICADORES.flatMap((i) => [i.nombre, i.nombre.replace(' (acumulado)', '')].map((n) => [norm(n), i.id] as const)));
   const celda = (f: string[], i: number) => (i >= 0 ? (f[i] ?? '').trim() : '');
   matriz.slice(1).forEach((f, k) => {
     const nro = k + 2;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agruparMotivos, contarDiasHabiles, indicadorCriticas, agrupar, alertasDe, fechaArgentina, horasEntre, resumir, type ParadaMant } from './mantenimiento';
+import { agruparMotivos, contarDiasHabiles, diasHabilesPorMes, disponibilidadCriticas, mesSiguiente, preventivoVsCorrectivo, ultimoDiaDeMes, ventanaMeses, indicadorCriticas, agrupar, alertasDe, fechaArgentina, horasEntre, resumir, type ParadaMant } from './mantenimiento';
 
 const base = (o: Partial<ParadaMant>): ParadaMant => ({
   id: 1,
@@ -123,5 +123,52 @@ describe('agruparMotivos', () => {
   it('agrupa por tipo de problema y ordena por horas', () => {
     const r = agruparMotivos([base({ tipoProblema: 'Falla', horasParada: 2 }), base({ tipoProblema: 'Rotura', horasParada: 5 }), base({ tipoProblema: '', horasParada: 1 }), base({ tipoProblema: 'Falla', horasParada: 2 })]);
     expect(r.map((x) => [x.motivo, x.paradas, x.horas])).toEqual([['Rotura', 1, 5], ['Falla', 2, 4], ['Sin motivo cargado', 1, 1]]);
+  });
+});
+
+describe('período y disponibilidad', () => {
+  it('ventanaMeses cruza el cambio de año', () => {
+    expect(ventanaMeses('2026-02', 4)).toEqual(['2025-11', '2025-12', '2026-01', '2026-02']);
+    expect(ventanaMeses('2026-12')).toHaveLength(12);
+    expect(ventanaMeses('2026-12')[0]).toBe('2026-01');
+  });
+
+  it('mesSiguiente cruza el cambio de año', () => {
+    expect(mesSiguiente('2026-11')).toBe('2026-12');
+    expect(mesSiguiente('2026-12')).toBe('2027-01');
+  });
+
+  it('ultimoDiaDeMes', () => {
+    expect(ultimoDiaDeMes('2026-02')).toBe('2026-02-28');
+    expect(ultimoDiaDeMes('2028-02')).toBe('2028-02-29');
+  });
+
+  it('diasHabilesPorMes recorta el primer y el último mes al rango', () => {
+    const lunesAViernes = (iso: string) => ![0, 6].includes(new Date(`${iso}T00:00:00Z`).getUTCDay());
+    const r = diasHabilesPorMes('2026-11-16', '2026-12-10', lunesAViernes);
+    expect(Object.keys(r)).toEqual(['2026-11', '2026-12']);
+    expect(r['2026-11']).toBe(11); // 16/11 al 30/11
+    expect(r['2026-12']).toBe(8); // 1/12 al 10/12
+  });
+
+  it('preventivoVsCorrectivo: horas de preventivo ÷ horas totales', () => {
+    const r = preventivoVsCorrectivo([base({ id: 1, tipo: 'preventivo', horasParada: 7 }), base({ id: 2, tipo: 'correctivo', horasParada: 3 })]);
+    expect(r).toEqual({ horasPreventivo: 7, horasCorrectivo: 3, horasTotal: 10, pctPreventivo: 70 });
+    expect(preventivoVsCorrectivo([]).pctPreventivo).toBeNull();
+  });
+
+  it('disponibilidadCriticas: solo cuentan las máquinas críticas', () => {
+    const paradas = [base({ id: 1, equipoId: 10, horasParada: 4 }), base({ id: 2, equipoId: 10, tipo: 'preventivo', horasParada: 4 }), base({ id: 3, equipoId: 99, horasParada: 50 })];
+    const r = disponibilidadCriticas(paradas, [{ equipoId: 10, nombre: 'CERRADORA 1', codigo: 'COS-001', sector: 'Cosido' }], 10, 8);
+    expect(r.horasDisponibles).toBe(80);
+    expect(r.horasParada).toBe(8);
+    expect(r.horasPreventivo).toBe(4);
+    expect(r.pctParada).toBe(10);
+    expect(r.disponibilidad).toBe(90);
+  });
+
+  it('disponibilidadCriticas sin críticas o sin días hábiles da null', () => {
+    expect(disponibilidadCriticas([], [], 10, 8).disponibilidad).toBeNull();
+    expect(disponibilidadCriticas([], [{ equipoId: 1, nombre: 'x', codigo: '', sector: '' }], 0, 8).disponibilidad).toBeNull();
   });
 });

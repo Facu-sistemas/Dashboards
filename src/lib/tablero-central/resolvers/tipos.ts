@@ -5,6 +5,8 @@ export interface ResultadoIndicador {
   detalle?: string;
   /** Objetivo del mes cuando sale de Odoo o de la web (pisa el fijo del catálogo). */
   objetivo?: number;
+  /** El valor ya es el acumulado de enero a ese mes (marca las fotos guardadas con este criterio). */
+  serieAcumulada?: boolean;
   /** Segunda cifra opcional para mostrar debajo del valor en la tarjeta (solo se ve en el período Mes). */
   secundario?: { etiqueta: string; texto: string; ayuda?: string; semaforos?: { rojo: number; amarillo: number; verde: number } };
 }

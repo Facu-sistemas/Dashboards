@@ -39,8 +39,9 @@ const cierresCacheados = () => withTtlCache('tablero-central:cierres', 60_000, l
 
 async function valorDelMes(id: string, mes: string, actual: string, cierres: { mes: string; datos: ValoresMes }[]) {
   const foto = cierres.find((c) => c.mes === mes)?.datos[id];
-  if (foto && mes !== actual) return foto;
   const ind = INDICADORES.find((i) => i.id === id);
+  // Una foto guardada antes de que el indicador pasara a acumulado tiene el valor del mes suelto: se recalcula.
+  if (foto && mes !== actual && (!ind?.serieAcumulada || foto.serieAcumulada)) return foto;
   const fn = ind?.resolver ? RESOLVERS[ind.resolver] : undefined;
   if (!fn) return { valor: null };
   return withTtlCache(`tablero-central:${id}:${mes}`, mes === actual ? 120_000 : 3_600_000, async () => {

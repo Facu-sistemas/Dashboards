@@ -1,7 +1,9 @@
-import { searchReadAll } from './client';
+import { readGroup, searchReadAll, searchReadPorLotes } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { addDaysIso } from '@/lib/date';
 import { COLCHONES_CATEG_IDS, getArgentinaTodayIso } from './oee';
+import { calcularNiveles, clasificarOp, estadoPorPosicion, leadDeReposicion, serieDiaria, type ReglaLead } from '@/lib/kanban-niveles';
+import parametros from '@/data/kanban-parametros.json';
 
 /**
  * Kanban de colchones (réplica de la página KANBAN del Power BI "Odoo.pbix"). Solo lectura.
@@ -11,13 +13,13 @@ import { COLCHONES_CATEG_IDS, getArgentinaTodayIso } from './oee';
  * ConfigKanban de Google Sheets (columna ColorBlock) y, si falta, de la lista de materiales (se baja hasta el componente
  * "<COLOR> PLACA …"; bases y resortes no tienen placa). La hoja ya no manda: queda de apoyo y las diferencias van en `comparacion`.
  *
- * Fórmulas (idénticas a las medidas de ()MedidasKanban del Power BI):
- *  - Pronóstico real = stock a mano + producción planificada (MO con fecha, no canceladas ni terminadas) − pendiente de entrega (saliente).
- *  - Demanda diaria = entregado a clientes en los últimos 90 días ÷ 90.
- *  - Lead time total = producción (días de la fecha planificada al fin de las MO terminadas) + logístico (días del pedido a la entrega).
- *  - Stock de seguridad = 1,65 × desvío de la demanda diaria × √lead time.
- *  - Punto de pedido = demanda diaria × lead time + stock de seguridad. Nivel máximo = punto de pedido + demanda diaria × lead time.
- *  - Las tres se escalan por el factor de capacidad: 1.280 (80 % de 1.600 lugares) ÷ nivel máximo de TODO el Kanban junto.
+ * Niveles (spec Martín 24/12, PROPUESTOS y no aprobados: los parámetros están en src/data/kanban-parametros.json y la técnica en kanban-niveles.ts):
+ *  - Demanda = unidades PEDIDAS en pedidos confirmados (no lo despachado) de los últimos 90 días corridos, incluida la fecha de hoy y con los días sin pedidos en cero.
+ *  - L = días de reposición real (supuesto declarado por modelo: Comfort 1, Select 2, otros 3), no pedido a entrega ni fecha planificada a fin de OP.
+ *  - Punto de pedido = percentil 95 de la demanda acumulada en ventanas de L días. Seguridad = max(0, PP − demanda media × L), acotada a PP.
+ *    Máximo = max(PP, percentil 95 de la demanda acumulada en ventanas de L + 1 días). Sin demanda: "Sin nivel" (excepción, no se fabrica sobre una señal inventada).
+ *  - Pronóstico = stock a mano + OP factible (fecha de hoy hasta hoy + L) + OP vencidas (fecha ya pasada, sin terminar) − pendiente de entrega. No suma la sin planificar (2100) ni la posterior al horizonte.
+ *  - Los niveles NO se escalan. La capacidad (2.000 físicas = 1.800 Kanban + 200 reserva No Kanban, bases incluidas) se compara aparte en kanban-capacidad.ts.
  *  - Estado: pronóstico ≤ seguridad rojo, ≤ punto de pedido amarillo, ≤ máximo verde, más que eso lila.
  */
 
@@ -28,13 +30,10 @@ const SIN_AGENDAR = '2100-01-01';
 const VENTANA_DEMANDA = 90;
 /** El Power BI promedia todo el historial; acá se acota para no traer años de movimientos. */
 const VENTANA_LEAD = 365;
-const Z_SERVICIO = 1.65;
-const CAPACIDAD_DEPOSITO = 1600;
-const PORCENTAJE_KANBAN = 0.8;
 const TTL_MS = 5 * 60_000;
 const ARG_UTC_OFFSET_H = 3;
 
-export type EstadoKanban = 'Rojo' | 'Amarillo' | 'Verde' | 'Lila';
+export type EstadoKanban = 'Rojo' | 'Amarillo' | 'Verde' | 'Lila' | 'Sin nivel';
 export type OrigenColor = 'hoja' | 'lista de materiales' | 'mismo modelo' | 'categoría' | 'sin dato';
 
 export interface KanbanProducto {
@@ -51,15 +50,28 @@ export interface KanbanProducto {
   stock: number;
   saliente: number;
   planificada: number;
+  /** Parte de `planificada` con fecha ya vencida (OP atrasada, sin terminar). Suma al pronóstico junto con la OP factible. */
+  planificadaAtrasada: number;
   pronostico: number;
+  /** Costo unitario a costo contable (promedio de las capas de valoración con stock; si no hay, el costo estándar de la ficha). null = sin dato. */
+  costoUnitario: number | null;
+  costoOrigen: 'capas de valoración' | 'costo estándar (aproximado)' | 'sin dato';
   demanda90: number;
   demandaDiaria: number;
   desvio: number | null;
+  /** Referencia observada: días de la fecha planificada al fin de las OP terminadas. No se usa en los niveles. */
   leadProduccion: number | null;
   leadLogistico: number | null;
+  /** L usado en los niveles: días de reposición. */
   leadTotal: number;
-  /** Ya multiplicados por el factor de capacidad (los "(Cap)" del Power BI). */
+  /** Niveles reales, sin factor de capacidad. */
   stockSeguridad: number;
+  /** Cantidad de OP con fecha dentro del horizonte de reposición (hoy a hoy + L). Suma a la posición, igual que las vencidas. */
+  opFactible: number;
+  /** Cantidad de OP pendientes sin planificar (fecha 2100). No suma a la posición. */
+  opSinPlanificar: number;
+  /** De dónde sale L (siempre un supuesto mientras Planificación no lo valide). */
+  leadOrigen: string;
   puntoPedido: number;
   nivelMaximo: number;
   estado: EstadoKanban;
@@ -98,10 +110,6 @@ export interface KanbanData {
   kanbanSegunOdoo: number;
   comparacion: KanbanDiferencia[];
   hoy: string;
-  factorCapacidad: number;
-  capacidadKanban: number;
-  /** Nivel máximo de todo el Kanban junto, sin escalar (el divisor del factor). */
-  nivelMaximoTotal: number;
   colores: string[];
   productos: KanbanProducto[];
   opsKanban: KanbanOp[];
@@ -115,6 +123,7 @@ interface ProdRow extends Record<string, unknown> {
   route_ids: number[];
   qty_available: number;
   outgoing_qty: number;
+  standard_price: number;
   product_tmpl_id: [number, string];
   sale_ok: boolean;
 }
@@ -281,20 +290,24 @@ async function cargarKanban(): Promise<KanbanData> {
   const hoy = getArgentinaTodayIso();
 
   // 1) Productos de colchón activos; Kanban = sin la ruta MTO.
-  const rutas = await searchReadAll<{ id: number; name: string } & Record<string, unknown>>({
-    model: 'stock.route',
-    domain: [],
-    fields: ['name'],
-    context: { active_test: false },
-  });
-  const mto = new Set(rutas.filter((r) => /MTO|sobre pedido/i.test(r.name)).map((r) => r.id));
+  // Rutas, hoja de Google y productos no dependen entre sí: se piden a la vez.
   // Si la hoja no responde, el tablero sigue andando con el color de la lista de materiales.
-  const hoja = await leerConfigHoja().catch(() => new Map<string, ConfigHoja>());
-  const todos = await searchReadAll<ProdRow>({
-    model: 'product.product',
-    domain: [['categ_id', 'in', COLCHONES_CATEG_IDS], ['sale_ok', '=', true]],
-    fields: ['display_name', 'categ_id', 'route_ids', 'qty_available', 'outgoing_qty', 'product_tmpl_id', 'sale_ok'],
-  });
+  const [rutas, hoja, todos, mosPend] = await Promise.all([
+    searchReadAll<{ id: number; name: string } & Record<string, unknown>>({ model: 'stock.route', domain: [], fields: ['name'], context: { active_test: false } }),
+    leerConfigHoja().catch(() => new Map<string, ConfigHoja>()),
+    searchReadAll<ProdRow>({
+      model: 'product.product',
+      domain: [['categ_id', 'in', COLCHONES_CATEG_IDS], ['sale_ok', '=', true]],
+      fields: ['display_name', 'categ_id', 'route_ids', 'qty_available', 'outgoing_qty', 'standard_price', 'product_tmpl_id', 'sale_ok'],
+    }),
+    searchReadAll<MoRow>({
+      model: 'mrp.production',
+      domain: [['product_id.categ_id', 'in', COLCHONES_CATEG_IDS], ['state', 'not in', ['done', 'cancel']]],
+      fields: ['name', 'product_id', 'product_qty', 'state', 'planning_date'],
+      order: 'planning_date asc, id asc',
+    }),
+  ]);
+  const mto = new Set(rutas.filter((r) => /MTO|sobre pedido/i.test(r.name)).map((r) => r.id));
   // La categoría genérica "Colchones" (id 5) solo tiene un producto de prueba: no entra.
   const candidatos = todos.filter((p) => p.categ_id[0] !== 5);
   const tieneMto = (p: ProdRow) => p.route_ids.some((r) => mto.has(r));
@@ -303,57 +316,59 @@ async function cargarKanban(): Promise<KanbanData> {
   const ids = prods.map((p) => p.id);
   const idSet = new Set(ids);
 
-  // 2) Color del block.
-  const porLista = await colorPorLista(prods.filter((p) => p.categ_id[1].includes('Espuma') || p.categ_id[1].endsWith('Colchones')));
-
-  // 3) Producción: planificada y pendiente, y terminadas para el lead time.
+  // 2) Color del block (baja por la lista de materiales), 3) producción terminada para el lead time y 4) entregas a clientes
+  // (demanda y lead time logístico): las tres cadenas son independientes, corren a la vez.
   const desdeLead = addDaysIso(hoy, -VENTANA_LEAD);
-  const [mosPend, mosHechas] = await Promise.all([
-    searchReadAll<MoRow>({
-      model: 'mrp.production',
-      domain: [['product_id.categ_id', 'in', COLCHONES_CATEG_IDS], ['state', 'not in', ['done', 'cancel']]],
-      fields: ['name', 'product_id', 'product_qty', 'state', 'planning_date'],
-      order: 'planning_date asc, id asc',
-    }),
+  // Demanda = unidades pedidas confirmadas (no despachadas): un quiebre de stock no oculta demanda.
+  const limite90 = addDaysIso(hoy, -(VENTANA_DEMANDA - 1));
+  const pedidosDeLosUltimos90 = async () => {
+    const lineas = await searchReadPorLotes<{ id: number; product_id: [number, string]; product_uom_qty: number; order_id: [number, string] } & Record<string, unknown>>(
+      {
+        model: 'sale.order.line',
+        domain: [['order_id.state', 'in', ['sale', 'done']], ['order_id.date_order', '>=', `${limite90} 0${ARG_UTC_OFFSET_H}:00:00`]],
+        fields: ['product_id', 'product_uom_qty', 'order_id'],
+      },
+      'product_id',
+      ids,
+      800
+    );
+    const fechaOrden = new Map<number, string>();
+    for (const o of await searchReadPorLotes<{ id: number; date_order: string } & Record<string, unknown>>({ model: 'sale.order', fields: ['date_order'] }, 'id', [...new Set(lineas.map((l) => l.order_id[0]))], 800)) fechaOrden.set(o.id, arDia(o.date_order));
+    return { lineas, fechaOrden };
+  };
+  // Costo contable actual: promedio de las capas de valoración con stock (mismo corte de capas corruptas que Rotación de stock).
+  const capasDe = readGroup({
+    model: 'stock.valuation.layer',
+    domain: [['product_id', 'in', ids], ['value', '<', 1e12], ['value', '>', -1e12]],
+    fields: ['quantity', 'value'],
+    groupBy: ['product_id'],
+    lazy: false,
+  });
+  const [capas, porLista, mosHechas, { lineas: lineasPedidas, fechaOrden }] = await Promise.all([
+    capasDe,
+    colorPorLista(prods.filter((p) => p.categ_id[1].includes('Espuma') || p.categ_id[1].endsWith('Colchones'))),
     searchReadAll<MoRow>({
       model: 'mrp.production',
       domain: [['product_id', 'in', ids], ['state', '=', 'done'], ['date_finished', '>=', `${desdeLead} 03:00:00`]],
       fields: ['product_id', 'planning_date', 'date_finished'],
     }),
+    pedidosDeLosUltimos90(),
   ]);
-
-  // 4) Entregas a clientes (demanda y lead time logístico).
-  const entregas = await searchReadAll<MoveRow>({
-    model: 'stock.move',
-    domain: [['state', '=', 'done'], ['product_id', 'in', ids], ['location_dest_id.complete_name', '=', CUSTOMERS], ['date', '>=', `${desdeLead} 03:00:00`]],
-    fields: ['product_id', 'quantity', 'date', 'sale_line_id'],
-  });
-  const lineaIds = [...new Set(entregas.flatMap((m) => (m.sale_line_id ? [m.sale_line_id[0]] : [])))];
-  const ordenDeLinea = new Map<number, number>();
-  for (let i = 0; i < lineaIds.length; i += 800) {
-    const ls = await searchReadAll<{ id: number; order_id: [number, string] } & Record<string, unknown>>({
-      model: 'sale.order.line',
-      domain: [['id', 'in', lineaIds.slice(i, i + 800)]],
-      fields: ['order_id'],
-    });
-    for (const l of ls) ordenDeLinea.set(l.id, l.order_id[0]);
-  }
-  const ordenIds = [...new Set(ordenDeLinea.values())];
-  const fechaOrden = new Map<number, string>();
-  for (let i = 0; i < ordenIds.length; i += 800) {
-    const os = await searchReadAll<{ id: number; date_order: string } & Record<string, unknown>>({
-      model: 'sale.order',
-      domain: [['id', 'in', ordenIds.slice(i, i + 800)]],
-      fields: ['date_order'],
-    });
-    for (const o of os) fechaOrden.set(o.id, arDia(o.date_order));
-  }
 
   // 5) Agrupar por producto.
   const planificada = new Map<number, number>();
+  const planificadaAtrasada = new Map<number, number>();
+  const opsDe = new Map<number, { fecha: string | null; cantidad: number }[]>();
   for (const m of mosPend) {
-    if (!m.planning_date || m.planning_date.slice(0, 10) === SIN_AGENDAR) continue;
+    const sinFecha = !m.planning_date || m.planning_date.slice(0, 10) === SIN_AGENDAR;
+    opsDe.set(m.product_id[0], [...(opsDe.get(m.product_id[0]) ?? []), { fecha: sinFecha ? null : arDia(m.planning_date as string), cantidad: m.product_qty }]);
+    if (sinFecha) continue;
     planificada.set(m.product_id[0], (planificada.get(m.product_id[0]) ?? 0) + m.product_qty);
+    if (arDia(m.planning_date as string) < hoy) planificadaAtrasada.set(m.product_id[0], (planificadaAtrasada.get(m.product_id[0]) ?? 0) + m.product_qty);
+  }
+  const costoCapas = new Map<number, number>();
+  for (const g of capas as unknown as { product_id: [number, string] | false; quantity: number; value: number }[]) {
+    if (g.product_id && Number(g.quantity) > 0.0001 && Number(g.value) > 0) costoCapas.set(g.product_id[0], Number(g.value) / Number(g.quantity));
   }
   const leadProdPorProd = new Map<number, number[]>();
   for (const m of mosHechas) {
@@ -361,31 +376,15 @@ async function cargarKanban(): Promise<KanbanData> {
     const l = diasEntre(m.planning_date.slice(0, 10), arDia(m.date_finished));
     leadProdPorProd.set(m.product_id[0], [...(leadProdPorProd.get(m.product_id[0]) ?? []), l]);
   }
-  const limite90 = addDaysIso(hoy, -VENTANA_DEMANDA);
-  const porDia = new Map<number, Map<string, number>>(); // producto → día → unidades (solo últimos 90 días)
-  const leadLogPorProd = new Map<number, number[]>();
-  for (const m of entregas) {
-    const pid = m.product_id[0];
-    const dia = arDia(m.date);
-    if (dia >= limite90) {
-      const mapa = porDia.get(pid) ?? new Map<string, number>();
-      mapa.set(dia, (mapa.get(dia) ?? 0) + m.quantity);
-      porDia.set(pid, mapa);
-    }
-    const ordenId = m.sale_line_id ? ordenDeLinea.get(m.sale_line_id[0]) : undefined;
-    const fo = ordenId ? fechaOrden.get(ordenId) : undefined;
-    if (fo) leadLogPorProd.set(pid, [...(leadLogPorProd.get(pid) ?? []), diasEntre(fo, dia)]);
+  const porDia = new Map<number, Map<string, number>>(); // producto → día → unidades pedidas (últimos 90 días, incluido hoy)
+  for (const l of lineasPedidas) {
+    const dia = fechaOrden.get(l.order_id[0]);
+    if (!dia || dia < limite90 || dia > hoy) continue;
+    const mapa = porDia.get(l.product_id[0]) ?? new Map<string, number>();
+    mapa.set(dia, (mapa.get(dia) ?? 0) + (Number(l.product_uom_qty) || 0));
+    porDia.set(l.product_id[0], mapa);
   }
-
-  // 6) Parámetros del conjunto completo (para el factor de capacidad: el Power BI evalúa el nivel máximo sobre todo el Kanban junto).
-  const diasTotal = new Map<string, number>();
-  for (const mapa of porDia.values()) for (const [d, q] of mapa) diasTotal.set(d, (diasTotal.get(d) ?? 0) + q);
-  const Dtot = [...diasTotal.values()].reduce((a, b) => a + b, 0) / VENTANA_DEMANDA;
-  const sigmaTot = desvioPoblacional([...diasTotal.values()]) ?? 0;
-  const Ltot = (mediaDe([...leadProdPorProd.values()].flat()) ?? 0) + (mediaDe([...leadLogPorProd.values()].flat()) ?? 0);
-  const ssTot = Z_SERVICIO * sigmaTot * Math.sqrt(Ltot);
-  const nivelMaximoTotal = 2 * Dtot * Ltot + ssTot;
-  const factor = nivelMaximoTotal > 0 ? (CAPACIDAD_DEPOSITO * PORCENTAJE_KANBAN) / nivelMaximoTotal : 0;
+  const reglasLead = parametros.leadPorModelo as ReglaLead[];
 
   // 7) Color: lista de materiales → mismo modelo → categoría.
   const modelo = (n: string) => sinCodigo(n).split(' ')[1] ?? '';
@@ -435,17 +434,29 @@ async function cargarKanban(): Promise<KanbanData> {
     const D = demanda90 / VENTANA_DEMANDA;
     const desvio = dias ? desvioPoblacional([...dias.values()]) : null;
     const leadProduccion = mediaDe(leadProdPorProd.get(p.id) ?? []);
-    const leadLogistico = mediaDe(leadLogPorProd.get(p.id) ?? []);
-    const L = (leadProduccion ?? 0) + (leadLogistico ?? 0);
-    const ss = Z_SERVICIO * (desvio ?? 0) * Math.sqrt(L);
-    const pp = D * L + ss;
-    const max = pp + D * L;
+    const leadLogistico: number | null = null;
+    const lead = leadDeReposicion(p.display_name, reglasLead, parametros.leadDefectoDias);
+    const L = lead.dias;
+    const niv = calcularNiveles(serieDiaria(dias ?? new Map(), hoy, VENTANA_DEMANDA, (iso, n) => addDaysIso(iso, -n)), L, parametros.percentil);
+    const ss = niv.seguridad;
+    const pp = niv.puntoPedido;
+    const max = niv.maximo;
     const plan = planificada.get(p.id) ?? 0;
-    const pronostico = p.qty_available + plan - p.outgoing_qty;
-    const ssCap = ss * factor;
-    const ppCap = pp * factor;
-    const maxCap = max * factor;
-    const estado: EstadoKanban = pronostico <= ssCap ? 'Rojo' : pronostico <= ppCap ? 'Amarillo' : pronostico <= maxCap ? 'Verde' : 'Lila';
+    const horizonte = addDaysIso(hoy, L);
+    let opFactible = 0;
+    let opSinPlanificar = 0;
+    for (const o of opsDe.get(p.id) ?? []) {
+      const c = clasificarOp(o.fecha, hoy, horizonte);
+      if (c === 'factible') opFactible += o.cantidad;
+      else if (c === 'sin-planificar') opSinPlanificar += o.cantidad;
+    }
+    const delCapas = costoCapas.get(p.id);
+    const costoUnitario = delCapas ?? (p.standard_price > 0 ? p.standard_price : null);
+    const costoOrigen: KanbanProducto['costoOrigen'] = delCapas !== undefined ? 'capas de valoración' : costoUnitario !== null ? 'costo estándar (aproximado)' : 'sin dato';
+    // Las OP vencidas (fecha planificada ya pasada, sin terminar) suman: la planta las sigue fabricando (pedido de Logística, 28/12).
+    const opVencida = planificadaAtrasada.get(p.id) ?? 0;
+    const pronostico = p.qty_available + opFactible + opVencida - p.outgoing_qty;
+    const estado: EstadoKanban = niv.conNivel ? estadoPorPosicion(pronostico, ss, pp, max) : 'Sin nivel';
     return {
       id: p.id,
       nombre: sinCodigo(p.display_name),
@@ -457,16 +468,22 @@ async function cargarKanban(): Promise<KanbanData> {
       stock: r1(p.qty_available),
       saliente: r1(p.outgoing_qty),
       planificada: r1(plan),
+      planificadaAtrasada: r1(planificadaAtrasada.get(p.id) ?? 0),
       pronostico: r1(pronostico),
+      costoUnitario,
+      costoOrigen,
       demanda90: r1(demanda90),
       demandaDiaria: Math.round(D * 100) / 100,
       desvio: desvio === null ? null : Math.round(desvio * 100) / 100,
       leadProduccion: leadProduccion === null ? null : r1(leadProduccion),
-      leadLogistico: leadLogistico === null ? null : r1(leadLogistico),
+      leadLogistico,
       leadTotal: r1(L),
-      stockSeguridad: r1(ssCap),
-      puntoPedido: r1(ppCap),
-      nivelMaximo: r1(maxCap),
+      stockSeguridad: r1(ss),
+      opFactible: r1(opFactible),
+      opSinPlanificar: r1(opSinPlanificar),
+      leadOrigen: lead.origen,
+      puntoPedido: r1(pp),
+      nivelMaximo: r1(max),
       estado,
     };
   });
@@ -519,9 +536,6 @@ async function cargarKanban(): Promise<KanbanData> {
     kanbanSegunOdoo: candidatos.filter((p) => !tieneMto(p)).length,
     comparacion,
     hoy,
-    factorCapacidad: Math.round(factor * 1000) / 1000,
-    capacidadKanban: CAPACIDAD_DEPOSITO * PORCENTAJE_KANBAN,
-    nivelMaximoTotal: r1(nivelMaximoTotal),
     colores: [...new Set(productos.map((p) => p.color))].filter((c) => c !== '-' && c !== 'EPS').sort(),
     productos,
     opsKanban,
@@ -529,4 +543,4 @@ async function cargarKanban(): Promise<KanbanData> {
   };
 }
 
-export const getKanbanData = () => withTtlCache('logistica-kanban-v3', TTL_MS, cargarKanban);
+export const getKanbanData = () => withTtlCache('logistica-kanban-v5', TTL_MS, cargarKanban);

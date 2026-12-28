@@ -1,0 +1,9 @@
+{
+  "_nota": "Clasificación manual de exclusivos (prevalece sobre la inferencia). Cada patrón se busca, sin importar mayúsculas, en el nombre del producto. Señalados por Martín (24/12/2026). Editar acá para sumar o sacar; no toca el MTO ni la ficha de Odoo.",
+  "confirmados": [
+    { "patron": "CORONA.*140\\s*X\\s*190\\s*X\\s*24.*NO\\s*VOL", "cliente": "Cliente exclusivo de Corona", "motivo": "Señalado por Martín como exclusivo de cliente" },
+    { "patron": "VIGGO|VIGO", "cliente": "Vigo / Viggo", "motivo": "Marca de cliente señalada por Martín" },
+    { "patron": "CBAHIA|CASA\\s*BAHIA", "cliente": "Casa Bahía", "motivo": "Marca de cliente señalada por Martín" }
+  ],
+  "propios": []
+}

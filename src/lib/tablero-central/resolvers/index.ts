@@ -16,7 +16,7 @@ import { presupuestoComercial, presupuestoProduccion } from './presupuestoAreas'
 import { presupuestoCompras } from './presupuestoCompras';
 import { rotacionPersonal } from './rotacionPersonal';
 import { desvioEntrega } from './desvioEntrega';
-import { demoraProduccionRemito } from './demoraProduccionRemito';
+import { demoraLogisticaDespacho } from './demoraLogisticaDespacho';
 import { facturacionObjetivo } from './facturacionObjetivo';
 import { avanceSgc } from './avanceSgc';
 import { presupuestoRrhh } from './presupuestoRrhh';
@@ -26,10 +26,14 @@ import { reventaObjetivo } from './reventaObjetivo';
 import { cargaM3 } from './cargaM3';
 import { costoLogistico } from './costoLogistico';
 import { costoM3 } from './costoM3';
-import { stockRotacion } from './stockRotacion';
+import { participacionKanban } from './participacionKanban';
+import { capitalListoDespachar } from './capitalListoDespachar';
+import { stockSinPedido } from './stockSinPedido';
 import { auditoria5s3s, auditoria5s4s, auditoria5sAlmacen, auditoria5sDeposito } from './auditoria5s';
 import { productividadMo } from './productividadMo';
 import { scrap } from './scrap';
+import { plazoProduccionColchones, plazoProduccionSillones } from './plazoProduccion';
+import { prevVsCorrectivo } from './prevVsCorrectivo';
 import { ncAbiertasDe } from './ncAbiertas';
 
 /**
@@ -60,11 +64,13 @@ export const RESOLVERS: Record<string, Resolver> = {
   presupuestoRrhh,
   avanceSgc,
   facturacionObjetivo,
-  demoraProduccionRemito,
+  demoraLogisticaDespacho,
   cargaM3,
   costoLogistico,
   costoM3,
-  stockRotacion,
+  capitalListoDespachar,
+  participacionKanban,
+  stockSinPedido,
   reventaObjetivo,
   clientesActivosMeta,
   saludCartera,
@@ -75,6 +81,9 @@ export const RESOLVERS: Record<string, Resolver> = {
   auditoria5sAlmacen,
   productividadMo,
   scrap,
+  prevVsCorrectivo,
+  plazoProduccionSillones,
+  plazoProduccionColchones,
   ncAbiertasProduccion: ncAbiertasDe('produccion'),
   ncAbiertasComercial: ncAbiertasDe('comercial'),
   ncAbiertasLogistica: ncAbiertasDe('logistica'),

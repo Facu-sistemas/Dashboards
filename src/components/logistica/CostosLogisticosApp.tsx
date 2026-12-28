@@ -8,11 +8,12 @@ import LogisticaSyncButton from '@/components/logistica/LogisticaSyncButton';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
 import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
-import { resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicador';
+import { pctCumplimientoIndicador, resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicador';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import { INDICADORES } from '@/lib/tablero-central/catalogo';
 import { estadoDe } from '@/lib/tablero-central/semaforo';
-import type { RangoFechas } from '@/lib/odoo/logistica-costos';
+import type { CargaCosto, RangoFechas } from '@/lib/odoo/logistica-costos';
+import { desgloseZonas, type FilaDesglose } from '@/lib/odoo/logistica-zonas';
 
 interface PuntoGastos {
   mes: string;
@@ -20,6 +21,7 @@ interface PuntoGastos {
   facturacion: number;
   pct: number | null;
   porCuenta: Record<string, number>;
+  recupero: number;
 }
 interface CostosResp {
   year: number;
@@ -36,21 +38,6 @@ interface CostosResp {
     apuntes: ApunteLogistica[];
     despacho: { facturacion: number; recupero: number; pctRecupero: number | null };
   };
-}
-interface CargaCosto {
-  id: string;
-  fecha: string;
-  zona: string;
-  patente: string;
-  proveedor: string | null;
-  km: number;
-  tarifa: number;
-  costoReal: number;
-  fleteClientes: number;
-  ajuste: number;
-  kmIdeal: number;
-  costoIdeal: number;
-  indice: number | null;
 }
 interface CostoM3Resp {
   year: number;
@@ -97,6 +84,13 @@ function etiquetaPeriodo(per: string, year: number, desde: number, hasta: number
 const colorEstado = (e: ReturnType<typeof estadoDe>) =>
   e === 'verde' ? 'rgb(var(--status-green))' : e === 'amarillo' ? 'rgb(var(--status-yellow))' : e === 'rojo' ? 'rgb(var(--status-red))' : 'rgb(var(--slate-600))';
 
+/** Semáforo de LOG-02 en esta pestaña, sobre el % de cumplimiento (objetivo ÷ real): verde ≥100, amarillo 90–99,99, rojo <90. */
+const estadoCumplimiento = (p: number | null) => (p === null ? 'sin-dato' : p >= 100 - 1e-9 ? 'cumple' : p >= 90 - 1e-9 ? 'alerta' : 'no-cumple');
+const SEMAFORO_LOG02 = { estado: estadoCumplimiento, leyenda: 'Verde ≥100% · amarillo 90–99,99% · rojo <90%' } as const;
+const colorCosto = (pct: number | null) => {
+  const e = estadoCumplimiento(pctCumplimientoIndicador(LOG02, pct, LOG02.objetivo));
+  return colorEstado(e === 'cumple' ? 'verde' : e === 'alerta' ? 'amarillo' : e === 'no-cumple' ? 'rojo' : 'sin-dato');
+};
 const pesosExactos = (v: number) => `$${v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pctExacto = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('es-AR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })} %`);
 
@@ -127,6 +121,119 @@ function Carga({ cargando, error }: { cargando: boolean; error: Error | null }) 
 const th = 'px-2 py-2 text-left font-semibold';
 const td = 'px-2 py-1.5';
 
+const colorDif = (v: number) => (v > 0 ? 'rgb(var(--status-green))' : v < 0 ? 'rgb(var(--status-red))' : undefined);
+const dif = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${pesos(Math.abs(v))}`;
+const signo = (v: number) => (v > 0 ? '+' : v < 0 ? '−' : '');
+const difM = (v: number) => `${signo(v)}${pesosM(Math.abs(v))}`;
+const difExacta = (v: number) => `${signo(v)}${pesosExactos(Math.abs(v))}`;
+const ratio = (v: number | null, d = 0) => (v === null ? '—' : v.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d }));
+
+/** Celdas numéricas de una fila del desglose (las mismas columnas en zona, cliente, carga y total). */
+function CeldasDesglose({ f }: { f: FilaDesglose }) {
+  return (
+    <>
+      <td className={`${td} text-right`}>{n1.format(f.m3)}</td>
+      <td className={`${td} text-right`}>{n0.format(f.km)}</td>
+      <td className={`${td} text-right`}>{pesos(f.costoReal)}</td>
+      <td className={`${td} text-right`}>{f.costoRealPorM3 === null ? '—' : pesos(f.costoRealPorM3)}</td>
+      <td className={`${td} text-right`}>{ratio(f.kmPorM3, 2)}</td>
+      <td className={`${td} text-right`}>{pesos(f.costoIdeal)}</td>
+      <td className={`${td} text-right`}>{f.costoIdealPorM3 === null ? '—' : pesos(f.costoIdealPorM3)}</td>
+      <td className={`${td} text-right`} style={{ color: colorEstado(estadoDe(LOG03, f.indice, LOG03.objetivo)) }}>{pctTxt(f.indice)}</td>
+      <td className={`${td} text-right font-semibold`} style={{ color: colorDif(f.diferencia) }}>{dif(f.diferencia)}</td>
+    </>
+  );
+}
+
+/** LOG-03: desglose por zona, desplegable por cliente y por carga. Mismo índice y mismas cargas que la tabla de arriba; solo reparte. */
+function TablaZonas({ cargas, etiqueta }: { cargas: CargaCosto[]; etiqueta: string }) {
+  const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
+  const { zonas, total } = desgloseZonas(cargas);
+  const alternar = (z: string) => setAbiertas((p) => { const n = new Set(p); if (!n.delete(z)) n.add(z); return n; });
+  return (
+    <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+      <h4 className="text-sm font-semibold text-slate-100">Desglose por zona · {etiqueta}</h4>
+      <p className="mb-3 text-xs text-slate-400">
+        Una fila por zona de la planilla de cargas; tocá una zona para ver sus clientes y sus cargas. Los $/m³ y km/m³ del total dividen sumas (no promedian las zonas). La diferencia es costo ideal − costo real:
+        verde = ahorro frente al ideal, rojo = sobrecosto. No es rentabilidad comercial: el índice también depende del volumen y la dispersión de las ventas, de la capacidad del depósito y de la necesidad de liberar espacio, así que un desvío no es automáticamente responsabilidad de Logística.
+      </p>
+      {zonas.length === 0 ? (
+        <p className="text-sm text-slate-400">Todavía no hay cargas en la planilla para este período.</p>
+      ) : (
+        <div className="overflow-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+              <tr>
+                <th className={th}>Zona</th>
+                <th className={`${th} text-right`} title="m³ despachados en los remitos de las cargas (volumen del producto × cantidad)">m³</th>
+                <th className={`${th} text-right`} title="Kilómetros recorridos cargados en la planilla">Km</th>
+                <th className={`${th} text-right`} title="Km × tarifa por km del proveedor de cada camión">Costo real</th>
+                <th className={`${th} text-right`} title="Costo real ÷ m³">$/m³ real</th>
+                <th className={`${th} text-right`} title="Km ÷ m³">Km/m³</th>
+                <th className={`${th} text-right`} title="Σ de cada línea despachada: m³ ÷ 95 × km tope de la banda × 2 × tarifa de BENETTI">Costo ideal</th>
+                <th className={`${th} text-right`} title="Costo ideal ÷ m³">$/m³ ideal</th>
+                <th className={`${th} text-right`} title="(Costo ideal + ajustes) ÷ (costo real + flete a clientes): el índice vigente de LOG-03">Índice</th>
+                <th className={`${th} text-right`} title="Costo ideal − costo real. Positivo: ahorro frente al ideal. Negativo: sobrecosto.">Diferencia</th>
+              </tr>
+            </thead>
+            <tbody>
+              {zonas.map((z) => {
+                const abierta = abiertas.has(z.zona);
+                return (
+                  <ZonaFilas key={z.zona} z={z} abierta={abierta} alternar={() => alternar(z.zona)} />
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-slate-700 font-semibold text-slate-100">
+                <td className={td}>Total · {cargas.length} cargas</td>
+                <CeldasDesglose f={total} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <p className="mt-3 text-xs text-slate-500">
+        Por cliente, el costo ideal es exacto (sale de cada línea despachada); el costo real, los km, el flete a clientes y el ajuste son del camión entero y se reparten en proporción a los m³ del cliente en la carga (aproximación, no hay distancia por cliente).
+        Una carga compartida suma una sola vez. Las cargas sin remitos en Odoo quedan en «Sin remitos en Odoo».
+      </p>
+    </div>
+  );
+}
+
+function ZonaFilas({ z, abierta, alternar }: { z: ReturnType<typeof desgloseZonas>['zonas'][number]; abierta: boolean; alternar: () => void }) {
+  const sub = 'border-t border-slate-800/60 bg-slate-950/40 text-slate-300';
+  return (
+    <>
+      <tr className="cursor-pointer border-t border-slate-800 text-slate-200 hover:bg-slate-800/40" onClick={alternar}>
+        <td className={`${td} font-medium`}>
+          <span className="mr-1 inline-block w-3 text-slate-500">{abierta ? '▾' : '▸'}</span>
+          {z.zona}
+        </td>
+        <CeldasDesglose f={z} />
+      </tr>
+      {abierta && (
+        <>
+          <tr className={sub}><td className={`${td} pl-8 text-xs uppercase tracking-wide text-slate-500`} colSpan={10}>Por cliente (repartido por m³)</td></tr>
+          {z.clientes.map((c) => (
+            <tr key={`cl-${c.cliente}`} className={sub}>
+              <td className={`${td} pl-8`}>{c.cliente}</td>
+              <CeldasDesglose f={c} />
+            </tr>
+          ))}
+          <tr className={sub}><td className={`${td} pl-8 text-xs uppercase tracking-wide text-slate-500`} colSpan={10}>Por carga</td></tr>
+          {z.cargas.map((c) => (
+            <tr key={`ca-${c.id}`} className={sub}>
+              <td className={`${td} pl-8`}>{c.id} · {fmtFecha(c.fecha)} · {c.patente}</td>
+              <CeldasDesglose f={c} />
+            </tr>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
 /* ───────────────────────────── LOG-02 ───────────────────────────── */
 
 function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<typeof useApiQuery<CostosResp>>; per: string; year: number; desde: number; hasta: number; rango?: RangoFechas }) {
@@ -135,8 +242,10 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
   const etiqueta = etiquetaPeriodo(per, year, desde, hasta, rango);
   const cuentasOrden = d ? Object.entries(d.periodo.porCuenta).sort((a, b) => b[1] - a[1]) : [];
   const colores = [t.primary, t.warn, 'rgb(var(--slate-500))', t.secondary];
-  const estado = d ? estadoDe(LOG02, d.periodo.pct, LOG02.objetivo) : 'sin-dato';
   const enCurso = d?.periodo.meses.includes(new Date().toISOString().slice(0, 7));
+  const resultado = d ? d.periodo.despacho.recupero - d.periodo.gastos : 0;
+  const pctResultado = d && d.periodo.despacho.facturacion > 0 ? (resultado / d.periodo.despacho.facturacion) * 100 : null;
+  const serieResultado = (d?.serie ?? []).map((p) => ({ ...p, nombre: etiquetaMes(p.mes), resultado: p.recupero - p.gastos }));
 
   return (
     <section className="flex flex-col gap-4">
@@ -151,10 +260,10 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
       <Carga cargando={q.isLoading && !d} error={q.isError && !d ? (q.error as Error) : null} />
       {d && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <Kpi
               label={`Costo logístico · ${etiqueta}`}
-              color={colorEstado(estado)}
+              color={colorCosto(d.periodo.pct)}
               exacto={pctExacto(d.periodo.pct)}
               sub={`Objetivo ${LOG02.objetivo}%`}
               hint={'Gastos del plan analítico Logística del período ÷ facturación total del período.\nMes en curso: a lo cargado en Odoo se le suma el costo real de las cargas de la planilla REGISTRO DE CARGAS.\nEs el valor de LOG-02 en el Tablero central (en trimestre y acumulado, el tablero promedia los meses; acá se calcula sobre el total).'}
@@ -169,6 +278,9 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
             </Kpi>
             <Kpi label="Recupero de flete" exacto={pesosExactos(d.periodo.despacho.recupero)} sub={`${pctTxt(d.periodo.despacho.pctRecupero, 2)} de lo despachado`} hint={'Flete cobrado al cliente en lo despachado del período: Σ cantidad × recargo de la línea de venta (despachos a clientes menos devoluciones). Es el "Recupero de Flete" del Power BI de logística.'}>
               {pesosM(d.periodo.despacho.recupero)}
+            </Kpi>
+            <Kpi label="Ganancia / pérdida" color={colorDif(resultado)} exacto={difExacta(resultado)} sub="Recupero de flete − gastos del área" hint={'Recupero de flete del período − gastos del área del período.\nPositivo (verde): el flete cobrado cubre los gastos. Negativo (rojo): pérdida.'}>
+              {difM(resultado)}
             </Kpi>
           </div>
           {enCurso && (
@@ -195,9 +307,38 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
                   <ReferenceLine y={LOG02.objetivo} stroke={t.warn} strokeDasharray="4 4" label={{ value: `Objetivo ${LOG02.objetivo}%`, fill: t.warn, fontSize: 11, position: 'insideTopRight' }} />
                   <Bar dataKey="valor" isAnimationActive={false}>
                     {d.serie.map((p) => (
-                      <Cell key={p.mes} fill={colorEstado(estadoDe(LOG02, p.pct, LOG02.objetivo))} />
+                      <Cell key={p.mes} fill={colorCosto(p.pct)} />
                     ))}
                     <LabelList dataKey="valor" position="top" fontSize={11} fill={t.axisSecondary} formatter={(v: unknown) => (v == null ? '' : `${n1.format(Number(v))}%`)} />
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+            <h4 className="text-sm font-semibold text-slate-100">Evolución de ganancia / pérdida · {year}</h4>
+            <p className="mb-3 text-xs text-slate-400">Recupero de flete − gastos del área, mes a mes. Verde: ganancia; rojo: pérdida. Pasá el mouse por una barra para ver los dos importes.</p>
+            <div style={{ height: 260 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={serieResultado} margin={{ top: 20, right: 16, left: 0, bottom: 20 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+                  <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} />
+                  <YAxis stroke={t.axis} fontSize={12} width={64} padding={{ top: 8, bottom: 18 }} domain={[(min: number) => Math.min(0, min), (max: number) => Math.max(0, max)]} tickFormatter={(v) => `${v < 0 ? '−' : ''}$${n0.format(Math.abs(v) / 1_000_000)} M`} />
+                  <Tooltip
+                    contentStyle={{ background: t.tooltipBg, border: `1px solid ${t.tooltipBorder}`, borderRadius: 8 }}
+                    labelStyle={{ color: t.tooltipText }}
+                    formatter={(v, _n, item) => {
+                      const p = item.payload as PuntoGastos;
+                      return [`${difM(Number(v))} · recupero ${pesosM(p.recupero)} − gastos ${pesosM(p.gastos)}`, 'Ganancia / pérdida'];
+                    }}
+                  />
+                  <ReferenceLine y={0} stroke={t.axis} />
+                  <Bar dataKey="resultado" isAnimationActive={false}>
+                    {serieResultado.map((p) => (
+                      <Cell key={p.mes} fill={colorDif(p.resultado) ?? 'rgb(var(--slate-600))'} />
+                    ))}
+                    <LabelList dataKey="resultado" position="top" fontSize={11} fill={t.axisSecondary} formatter={(v: unknown) => (v == null ? '' : difM(Number(v)).replace(' ', '\u00a0'))} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -219,8 +360,9 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
               <Kpi label="Gastos del área" exacto={pesosExactos(d.periodo.gastos)} hint={'Suma de los apuntes analíticos del plan Logística. Es el "Gastos del Área" de la pantalla vieja.'}>
                 {pesos(d.periodo.gastos)}
               </Kpi>
-              <Kpi label="Porcentaje de recupero" exacto={pctExacto(d.periodo.despacho.pctRecupero)} hint={'Recupero de flete ÷ (facturación despachada − recupero de flete). Es el "Porcentaje de Recupero" de la pantalla vieja.'}>
-                {pctTxt(d.periodo.despacho.pctRecupero, 2)}
+              <Kpi label="% de ganancia / pérdida" color={colorDif(resultado)} exacto={`${signo(resultado)}${pctExacto(pctResultado === null ? null : Math.abs(pctResultado))}`} sub="Sobre la facturación despachada" hint={'(Recupero de flete − gastos del área) ÷ facturación despachada.\nGanancia o pérdida de flete respecto de la facturación.'}>
+                {signo(resultado)}
+                {pctTxt(pctResultado === null ? null : Math.abs(pctResultado), 2)}
               </Kpi>
             </div>
             <div className="flex flex-col gap-4">
@@ -263,7 +405,7 @@ function SeccionCostos({ q, per, year, desde, hasta, rango }: { q: ReturnType<ty
                     <td className={`${td} text-right`}>{pesos(p.porCuenta['DEPOSITO'] ?? 0)}</td>
                     <td className={`${td} text-right font-semibold`}>{pesos(p.gastos)}</td>
                     <td className={`${td} text-right`}>{pesos(p.facturacion)}</td>
-                    <td className={`${td} text-right font-semibold`} style={{ color: colorEstado(estadoDe(LOG02, p.pct, LOG02.objetivo)) }}>
+                    <td className={`${td} text-right font-semibold`} style={{ color: colorCosto(p.pct) }}>
                       {pctTxt(p.pct)}
                     </td>
                   </tr>
@@ -420,6 +562,8 @@ function SeccionCostoM3({ q, per, year, desde, hasta, rango }: { q: ReturnType<t
               </div>
             )}
           </div>
+
+          <TablaZonas cargas={d.porCarga} etiqueta={etiqueta} />
         </>
       )}
     </section>
@@ -466,6 +610,7 @@ function Inner() {
         onChange={setPer}
         indicador={`costo logístico vs objetivo ${LOG02.objetivo}%`}
         {...cab}
+      semaforo={SEMAFORO_LOG02}
       />
       <div className="flex flex-wrap items-center justify-end gap-3">
         <LastUpdated dataUpdatedAt={Math.max(costos.dataUpdatedAt, costoM3.dataUpdatedAt)} />

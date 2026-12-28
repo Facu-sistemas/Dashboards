@@ -1,0 +1,14 @@
+---
+import PresupuestoComprasApp from './PresupuestoComprasApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Presupuesto de compras</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Cada insumo con su política, su stock y lo que hay que comprar mes a mes (la hoja ABC de la planilla Presupuesto_MP_Compras), con datos de Odoo de hoy. Elegí en «Ver por mes» qué serie mirar: OC a emitir, compra al llegar, consumo, stock al cierre o pago. Abajo podés editar el plan de producción para ver un escenario.
+    </p>
+  </header>
+
+  <PresupuestoComprasApp client:only="react" />
+</div>

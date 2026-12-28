@@ -18,8 +18,10 @@ export interface InsumoBase {
   costo: number;
   activo: boolean;
   referencia: string;
+  /** Unidad de medida de Odoo (u, m, kg…). */
+  unidad: string;
   /** Proveedores en el orden de `seller_ids`; un producto sin proveedores trae la lista vacía. */
-  proveedores: { nombre: string; pais: string }[];
+  proveedores: { nombre: string; pais: string; /** «Plazo de entrega» (días) y «Cantidad mínima» de la ficha del proveedor. */ delay: number; minQty: number; /** «Precio» y «Divisa» de la línea del proveedor (pestaña Compra). */ precio: number; moneda: string }[];
 }
 
 export interface BaseInsumos {
@@ -43,16 +45,17 @@ type Producto = {
   standard_price: number;
   active: boolean;
   default_code: string | false;
+  uom_id: [number, string] | false;
 };
 
-type Seller = { id: number; partner_id: [number, string]; product_tmpl_id: [number, string] | false; product_id: [number, string] | false; sequence: number };
+type Seller = { id: number; partner_id: [number, string]; product_tmpl_id: [number, string] | false; product_id: [number, string] | false; sequence: number; delay: number; min_qty: number; price: number; currency_id: [number, string] | false };
 
 export async function getBaseInsumos(ambito: 'mp' | 'reventa' | 'todo' = 'mp'): Promise<BaseInsumos> {
   return withTtlCache(ambito === 'mp' ? 'base-insumos' : `base-insumos:${ambito}`, CACHE_TTL_MS, async () => {
     const todos = await searchReadAll<Producto>({
       model: 'product.product',
       domain: [['categ_id', 'child_of', ambito === 'reventa' ? CATEGORIA_REVENTA : ambito === 'todo' ? [CATEGORIA_MATERIA_PRIMA, CATEGORIA_REVENTA] : CATEGORIA_MATERIA_PRIMA], ['detailed_type', '=', 'product']],
-      fields: ['display_name', 'product_tmpl_id', 'free_qty', 'incoming_qty', 'outgoing_qty', 'virtual_available', 'qty_available', 'categ_id', 'standard_price', 'active', 'default_code'],
+      fields: ['display_name', 'product_tmpl_id', 'free_qty', 'incoming_qty', 'outgoing_qty', 'virtual_available', 'qty_available', 'categ_id', 'standard_price', 'active', 'default_code', 'uom_id'],
       context: { active_test: false },
     });
     // Activos: todos. Archivados: solo los que todavía tienen stock.
@@ -68,7 +71,7 @@ export async function getBaseInsumos(ambito: 'mp' | 'reventa' | 'todo' = 'mp'): 
           ...(await searchReadAll<Seller>({
             model: 'product.supplierinfo',
             domain: [['product_tmpl_id', 'in', tmplIds.slice(i, i + 500)]],
-            fields: ['partner_id', 'product_tmpl_id', 'product_id', 'sequence'],
+            fields: ['partner_id', 'product_tmpl_id', 'product_id', 'sequence', 'delay', 'min_qty', 'price', 'currency_id'],
             order: 'sequence asc, id asc',
           }))
         );
@@ -103,10 +106,11 @@ export async function getBaseInsumos(ambito: 'mp' | 'reventa' | 'todo' = 'mp'): 
         costo: p.standard_price,
         activo: p.active,
         referencia: p.default_code || '',
+        unidad: p.uom_id ? p.uom_id[1] : '',
         // Un proveedor atado a otra variante no corresponde a este producto.
         proveedores: (sellers.get(p.product_tmpl_id[0]) ?? [])
           .filter((s) => !s.product_id || s.product_id[0] === p.id)
-          .map((s) => ({ nombre: s.partner_id[1].trim(), pais: paises.get(s.partner_id[0]) ?? '' })),
+          .map((s) => ({ nombre: s.partner_id[1].trim(), pais: paises.get(s.partner_id[0]) ?? '', delay: Number(s.delay) || 0, minQty: Number(s.min_qty) || 0, precio: Number(s.price) || 0, moneda: s.currency_id ? s.currency_id[1] : '' })),
       }))
       .sort((a, b) => a.categoria.localeCompare(b.categoria, 'es') || a.nombre.localeCompare(b.nombre, 'es'));
 

@@ -12,7 +12,7 @@ export interface TabConfig {
   slug: string;
   name: string;
   /** Pestaña restringida: solo la ven y abren quienes cumplan la regla (ver tab-acceso.ts). Sin esto, la ve todo el que tenga el área. */
-  acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras' | 'planta-general';
+  acceso?: 'admin-rrhh' | 'solicitudes' | 'registrar-caras' | 'planta-general' | 'editor-plan-compras';
   /** Subdivisión dentro del área: la barra de pestañas muestra una fila por grupo, con su nombre a la izquierda. */
   grupo?: string;
   /** Desplegable: las pestañas con el mismo `menu` se juntan en un solo botón de la barra que abre la lista. */
@@ -92,7 +92,9 @@ export const AREAS: AreaConfig[] = [
       { slug: 'facturacion', name: 'Facturación' },
       { slug: 'cumplimiento-proveedores', name: 'Cumplimiento proveedores' },
       { slug: 'compras-urgentes', name: 'Compras urgentes' },
-      { slug: 'rotacion-gasto', name: 'Descargas' },
+      { slug: 'plan-compras-mp', name: 'Plan de ventas y compras MP' },
+      { slug: 'presupuesto-compras', name: 'Presupuesto de compras' },
+      { slug: 'reabastecimiento-odoo', name: 'Mín/máx a Odoo', acceso: 'editor-plan-compras' },
     ],
   },
   {
@@ -124,6 +126,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'produccion', name: 'Producción' },
       { slug: 'facturacion', name: 'Facturación' },
       { slug: 'facturacion-pesos', name: 'Facturación ($)' },
+      { slug: 'estado-resultados', name: 'Estado de resultados' },
     ],
   },
   {
@@ -149,6 +152,7 @@ export const AREAS: AreaConfig[] = [
     icon: ICONS.gear,
     tabs: [
       { slug: 'plan-produccion', name: 'Plan de Producción' },
+      { slug: 'entrega-produccion', name: 'Entrega producción' },
       { slug: 'productividad', name: 'Productividad' },
       { slug: 'scrap', name: 'Scrap' },
       { slug: 'seguimiento-mo', name: 'Seguimiento MO' },
@@ -209,10 +213,10 @@ export const AREAS: AreaConfig[] = [
     tabs: [
       { slug: 'salud-cartera', name: 'Salud de la Cartera' },
       { slug: 'clientes-activos', name: 'Clientes Activos' },
+      { slug: 'stock-sin-pedido', name: 'Stock sin pedido' },
       { slug: 'costos', name: 'Costos' },
       { slug: 'tendencia-precios', name: 'Tendencia de Precios' },
       { slug: 'detalle-produccion', name: 'Detalle de Producción' },
-      { slug: 'plan-compras-mp', name: 'Plan de ventas y compras MP' },
     ],
   },
   {
@@ -228,7 +232,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'kanban', name: 'Kanban' },
       { slug: 'entregas', name: 'Entregas' },
       { slug: 'costos-logisticos', name: 'Costos logísticos' },
-      { slug: 'rotacion-stock', name: 'Rotación de stock' },
+      { slug: 'rotacion-stock', name: 'Composición del stock' },
     ],
   },
   {
@@ -268,6 +272,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'cumpleanos', name: 'Cumpleaños' },
       { slug: 'uso-base-datos', name: 'Uso de la base de datos' },
       { slug: 'compras-mp-test', name: 'Presupuesto y cumplimiento MP', menu: 'Pruebas' },
+      { slug: 'rotacion-gasto', name: 'Descargas de Compras', menu: 'Pruebas' },
       { slug: 'costos-productos-test', name: 'Costos productos', menu: 'Pruebas' },
       { slug: 'costos-test', name: 'Costos', menu: 'Pruebas' },
       { slug: 'facturacion-productos-test', name: 'Facturación productos', menu: 'Pruebas' },

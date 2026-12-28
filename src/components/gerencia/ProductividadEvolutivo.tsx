@@ -153,7 +153,7 @@ export function ProductividadTortas({ produccion, fichado, etiquetaPeriodo }: { 
           titulo="Hs de producción"
           unidad="hs"
           datos={produccion}
-          ayuda="Reparto de las horas de producción (tiempo estándar de las órdenes terminadas, de la lista de materiales × cantidad) entre Living y Colchones y Espumado, sumando los meses del período. Cuenta solo producto terminado."
+          ayuda="Reparto de las horas de producción (tiempo estándar de las órdenes terminadas, de la lista de materiales × cantidad) entre Living y Colchones y Espumado, sumando los meses del período. Cuenta solo producto terminado, más los bloques de poliéster (llevan el tiempo del espumado)."
         />
         <Torta
           titulo="Hs fichadas"

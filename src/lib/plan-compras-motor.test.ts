@@ -78,3 +78,24 @@ describe('stock al cierre vs planilla', () => {
     });
   });
 });
+
+describe('excepciones cargadas en la web', () => {
+  const i = fixture.insumos.findIndex((f) => f.clase === 'A' && f.seg > 0);
+  const conExc = (pol: Partial<PoliticaInsumo>) => calcularMotor(entradas.map((e, k) => (k === i ? { ...e, pol: { ...e.pol, ...pol } } : e)), prm)[i]!;
+  it('semanas de seguridad fijas cambian seguridad y punto de pedido, no la clase', () => {
+    const s = conExc({ sg: 10 });
+    expect(s.seguridadSem).toBe(10);
+    expect(s.clase).toBe(out[i]!.clase);
+    expect(s.puntoPedidoU).toBeGreaterThan(out[i]!.puntoPedidoU);
+  });
+  it('clase fija cambia la clase de ese insumo y la seguridad de la matriz', () => {
+    const s = conExc({ cf: 'C' });
+    expect(s.clase).toBe('C');
+    const abast = s.abastecimiento;
+    expect(s.seguridadSem).toBe(prm.seguridadSemanas[abast].C);
+  });
+  it('no toca a los demás insumos', () => {
+    const todos = calcularMotor(entradas.map((e, k) => (k === i ? { ...e, pol: { ...e.pol, cf: 'C' as const, sg: 3 } } : e)), prm);
+    todos.forEach((s, k) => { if (k !== i) expect(s.clase, fixture.insumos[k]!.n).toBe(out[k]!.clase); });
+  });
+});

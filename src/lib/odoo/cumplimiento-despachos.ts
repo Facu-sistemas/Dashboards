@@ -1,4 +1,5 @@
 import { searchReadAll } from './client';
+import { withTtlCache } from '@/lib/cache';
 import { addDaysIso, lastMonthKeys, monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
 
@@ -79,7 +80,9 @@ const BUCKETS: { label: string; max: number }[] = [
  * 2026-10-05). Se excluyen las devoluciones (origen "Devolución de …"),
  * que no son entregas a cliente.
  */
-export async function getCumplimientoData(): Promise<CumplimientoData> {
+export const getCumplimientoData = (): Promise<CumplimientoData> => withTtlCache('logistica:cumplimiento', 5 * 60_000, calcularCumplimiento);
+
+async function calcularCumplimiento(): Promise<CumplimientoData> {
   const hoy = getArgentinaTodayIso();
   const meses = lastMonthKeys(6);
   const desde = monthBounds(meses[0]!).start;

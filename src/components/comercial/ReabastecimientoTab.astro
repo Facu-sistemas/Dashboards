@@ -1,0 +1,14 @@
+---
+import ReabastecimientoApp from './ReabastecimientoApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Mín/máx a Odoo · reglas de reabastecimiento</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Compara la regla de reabastecimiento de cada insumo en Odoo con el mínimo, máximo y múltiplo que calcula «Plan de ventas y compras MP» con la política de inventario. Elegí con la casilla los que querés actualizar y mandalos: se cambian solo esos tres campos de reglas que ya existen, queda registrado el valor anterior y se puede deshacer. Solo Marly y dev.
+    </p>
+  </header>
+
+  <ReabastecimientoApp client:only="react" />
+</div>

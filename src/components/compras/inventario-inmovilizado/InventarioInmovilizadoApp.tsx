@@ -4,22 +4,24 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
-import type { DiscontinuadoFila, InventarioInmovilizado, ReventaFila } from '@/lib/odoo/inventario-inmovilizado';
-import type { FilaBase, Grupo } from '@/lib/inventario-inmovilizado-calc';
+import { filasDesdePlan, type FilaInv } from '@/lib/inventario-desde-plan';
+import type { Grupo } from '@/lib/inventario-inmovilizado-calc';
+import type { PlanComprasMp } from '@/lib/plan-compras-mp-tipos';
+import InventarioPorCategoria from '@/components/comercial/InventarioPorCategoria';
+import OcIgnoradasPlegable from '@/components/comercial/OcIgnoradasPlegable';
 
-type Fila = FilaBase & { cost: number; vp: number };
+type Fila = FilaInv;
 
 const M = (x: number) => (x / 1e6).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const P = (x: number) => `${isFinite(x) ? Math.round(x * 100) : 0}%`;
 const N = (x: number) => Math.round(x).toLocaleString('es-AR');
 const sum = <T,>(a: T[], f: (r: T) => number) => a.reduce((s, r) => s + (f(r) || 0), 0);
 const U = (x: number, u?: string) => `${(Math.round(x * 10) / 10).toLocaleString('es-AR')}${u ? ` ${u}` : ''}`;
-const UN: Record<string, string> = { Unidades: 'u', Unidad: 'u', Metros: 'm', Kilogramos: 'kg', Kg: 'kg' };
 
 const GR: [Grupo, string, string][] = [
   ['ss', 'Bajo seguridad', 'Sí · fuera'], ['rop', 'Bajo punto de pedido', 'Sí · dentro'], ['ok', 'En rango', 'Sí · dentro'],
   ['ex', 'Exceso', 'Sí · fuera'], ['ag', 'Agotándose (no se repone)', 'No'], ['sc', 'Sin consumo, con stock', 'No'], ['no', 'Sin consumo ni stock', 'No'],
-  ['nv', 'Nuevo en Odoo, sin política', 'No'],
+  ['nv', 'Nuevo · sin historia', 'No'],
 ];
 const GL = Object.fromEntries(GR.map((g) => [g[0], g[1]])) as Record<Grupo, string>;
 const GC: Record<Grupo, string> = {
@@ -29,6 +31,8 @@ const MOT: Record<string, string> = {
   sinmov: 'Sin movimiento 3+ meses', disc: 'Línea discontinuada', noabs: 'Exceso que no se absorbe en un año', abs: 'Se absorbe consumiendo',
 };
 const POL: Grupo[] = ['ss', 'rop', 'ok', 'ex'];
+/** Borde de las tarjetas: capital inmovilizado arriba en rojo; sus dos partes con borde izquierdo (rojo = decisión, ámbar = baja sola). */
+const KP_EST: Record<string, string> = { inm: 'border-t-4 border-t-red-500', dec: 'border-l-4 border-l-red-500', abs: 'border-l-4 border-l-amber-400' };
 
 interface GVDef {
   obj: string; est: string; z: string; ah: string; note: string;
@@ -37,12 +41,12 @@ interface GVDef {
 const GV: Partial<Record<Grupo, GVDef>> = {
   ss: {
     obj: 'Seguridad', est: 'Stock hoy', z: 'Falta', ah: 'Acción', zu: (r) => Math.max(0, r.ss - r.u), estV: (r) => r.u, objV: (r) => U(r.ss, r.un),
-    act: (r) => (r.u + r.oe >= r.ss ? `Cubierto con OC en camino: ${U(r.oe, r.un)}` : r.em > 0 ? `Hay que pedir · emitir en dic ${U(r.em, r.un)}` : 'Hay que pedir'),
+    act: (r) => (r.u + r.oe >= r.ss ? `Cubierto con OC en camino: ${U(r.oe, r.un)}` : r.em > 0 ? `Hay que pedir · emitir este mes ${U(r.em, r.un)}` : 'Hay que pedir'),
     note: 'Objetivo = stock de seguridad. Falta = seguridad − stock disponible. "Cubierto con OC en camino": lo que ya está pedido alcanza para volver a la seguridad cuando llegue; hay que seguir que la OC llegue a tiempo. "Hay que pedir": aunque llegue todo lo pedido no alcanza.',
   },
   rop: {
     obj: 'Punto de pedido', est: 'Stock + OC en camino', z: 'Falta', ah: 'Acción', zu: (r) => Math.max(0, r.pp - r.pos), estV: (r) => r.pos, objV: (r) => U(r.pp, r.un),
-    act: (r) => (r.em > 0 ? `Emitir OC en dic: ${U(r.em, r.un)}` : 'Emitir OC'),
+    act: (r) => (r.em > 0 ? `Emitir OC este mes: ${U(r.em, r.un)}` : 'Emitir OC'),
     note: 'Objetivo = punto de pedido (consumo durante el lead time + seguridad). Falta = punto de pedido − (stock + OC en camino). La OC sugerida cubre además el consumo del mes y puede estar redondeada al múltiplo de compra.',
   },
   ok: {
@@ -59,6 +63,11 @@ const GV: Partial<Record<Grupo, GVDef>> = {
     obj: 'Objetivo', est: 'Stock hoy', z: 'Queda', ah: 'Se agota en', zu: (r) => r.u, estV: (r) => r.u, objV: () => 'Agotar, no se repone',
     act: (r) => (r.cm > 0 ? `${U(r.u / r.cm)} meses hasta agotarse` : '—'),
     note: 'Insumos que se consumen hasta agotarse y no se vuelven a comprar (por ejemplo, las piezas del 8102, que se reemplaza por el 8125).',
+  },
+  nv: {
+    obj: 'Objetivo', est: 'Stock hoy', z: 'Stock', ah: 'Qué falta', zu: (r) => r.u, estV: (r) => r.u, objV: () => 'Sin definir',
+    act: (r) => (r.c.startsWith('Reventa') ? 'Cargar el plan de venta mensual' : 'Cargar el coeficiente de consumo'),
+    note: 'Productos nuevos sin historia de consumo o de venta. Mientras no tengan plan de venta (reventa) o coeficiente (materia prima) no se proyecta su compra y su stock no cuenta como inmovilizado.',
   },
   sc: {
     obj: 'Objetivo', est: 'Stock hoy', z: 'Sobra', ah: 'Motivo', zu: (r) => r.u, estV: (r) => r.u, objV: () => '0',
@@ -83,7 +92,19 @@ function Sw({ g }: { g: Grupo }) {
   return <span aria-hidden="true" className={`mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle ${GC[g]}`} />;
 }
 
-function Card({ titulo, hint, children }: { titulo: string; hint?: ReactNode; children: ReactNode }) {
+function Card({ titulo, hint, children, plegable }: { titulo: string; hint?: ReactNode; children: ReactNode; plegable?: boolean }) {
+  if (plegable) {
+    // Plegable, arranca cerrado.
+    return (
+      <details className={`${card} group`}>
+        <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2 [&::-webkit-details-marker]:hidden">
+          <h3 className="text-base font-semibold text-slate-100"><span className="mr-2 inline-block text-slate-500 transition-transform group-open:rotate-90">▸</span>{titulo}</h3>
+          {hint && <span className="text-xs text-slate-400">{hint}</span>}
+        </summary>
+        <div className="mt-3 overflow-x-auto" role="region" aria-label={titulo} tabIndex={0}>{children}</div>
+      </details>
+    );
+  }
   return (
     <section className={card}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -92,6 +113,18 @@ function Card({ titulo, hint, children }: { titulo: string; hint?: ReactNode; ch
       </div>
       <div className="overflow-x-auto" role="region" aria-label={titulo} tabIndex={0}>{children}</div>
     </section>
+  );
+}
+
+/** Inventario por categoría con la lógica del Plan de ventas y compras MP (materia prima + reventa, en vivo desde Odoo). */
+function PorCategoriaPlan() {
+  const q = useApiQuery<PlanComprasMp>(['plan-compras-mp'], '/api/plan-compras-mp');
+  return (
+    <Card titulo="Inventario por categoría" hint="Materia prima y reventa, con la misma cuenta del Plan de ventas y compras MP">
+      {q.data ? <><InventarioPorCategoria filas={q.data.filas} meses={q.data.meses} /><div className="mt-3"><OcIgnoradasPlegable datos={q.data.ocIgnoradas} /></div></>
+        : q.error ? <p className="text-sm text-red-400">No se pudo leer el plan: {String((q.error as Error).message)}</p>
+        : <p className="text-sm text-slate-400">Leyendo el plan y los insumos de Odoo… puede tardar un minuto la primera vez.</p>}
+    </Card>
   );
 }
 
@@ -112,106 +145,10 @@ function Tabla({ ids, children, pie }: { ids?: string; children: ReactNode; pie?
   );
 }
 
-function Reventa({ filas }: { filas: ReventaFila[] }) {
-  const [todos, setTodos] = useState(false);
-  const total = sum(filas, (r) => r.valor);
-  const porCat = useMemo(() => {
-    const m = new Map<string, { n: number; v: number }>();
-    for (const r of filas) { const e = m.get(r.categoria) ?? { n: 0, v: 0 }; e.n++; e.v += r.valor; m.set(r.categoria, e); }
-    return [...m.entries()].map(([c, e]) => ({ c, ...e })).sort((a, b) => b.v - a.v);
-  }, [filas]);
-  const vis = todos ? filas : filas.slice(0, 25);
-  return (
-    <Card titulo="Reventa · stock y valor en Odoo" hint="Sin política de inventario todavía: solo stock, costo y OC en camino">
-      <p className="mb-3 text-sm text-slate-300">
-        <Tip text="Stock disponible para uso (free_qty, el mismo de la columna «Cantidad disponible para uso» del Excel IN_Base) × costo estándar de cada producto de la categoría Reventa de Odoo, activos y archivados con stock. Es la misma lista de Compras › Descargas > Reventa." className="cursor-help border-b border-dotted border-slate-600">Valor del stock de Reventa</Tip>: <b>${M(total)}M</b> en {filas.length} productos con stock.
-      </p>
-      <Tabla pie={<tr><td className={tdL}>Total</td><td className={td}>{filas.length}</td><td className={td}>{M(total)}</td></tr>}>
-        <thead className="text-xs uppercase tracking-wide text-slate-400"><tr><Th left tip="Subcategoría de Reventa del producto en Odoo.">Categoría</Th><Th tip="Productos de la categoría con stock disponible mayor a cero.">Productos</Th><Th tip="Stock disponible × costo, en millones de pesos.">Stock $M</Th></tr></thead>
-        <tbody>{porCat.map((c) => <tr key={c.c} className="border-t border-slate-800"><td className={tdL}>{c.c}</td><td className={td}>{c.n}</td><td className={td}>{M(c.v)}</td></tr>)}</tbody>
-      </Tabla>
-      <div className="mt-4">
-        <Tabla>
-          <thead className="text-xs uppercase tracking-wide text-slate-400"><tr><Th left tip="Nombre del producto en Odoo.">Producto</Th><Th left tip="Subcategoría de Reventa.">Categoría</Th><Th tip="Stock disponible para uso de Odoo (free_qty).">Stock</Th><Th tip="Costo estándar del producto en Odoo.">Costo $</Th><Th tip="Stock × costo.">Valor $</Th><Th tip="Unidades pedidas en OC confirmadas que todavía no llegaron.">OC en camino</Th></tr></thead>
-          <tbody>{vis.map((r) => <tr key={r.nombre} className="border-t border-slate-800"><td className={`${tdL} font-medium text-slate-200`}>{r.nombre}</td><td className={tdL}>{r.categoria}</td><td className={td}>{U(r.stock)}</td><td className={td}>{N(r.costo)}</td><td className={td}>{N(r.valor)}</td><td className={td}>{r.oc ? U(r.oc) : '–'}</td></tr>)}</tbody>
-        </Tabla>
-        {filas.length > 25 && <button type="button" className="mt-2 text-xs text-slate-300 underline" onClick={() => setTodos(!todos)}>{todos ? 'Ver solo los 25 de más valor' : `Ver los ${filas.length} productos`}</button>}
-      </div>
-    </Card>
-  );
-}
-
-const ORIGEN_DISC: Record<DiscontinuadoFila['origen'], string> = { manual: 'Marcado a mano', escenarios: 'Del archivo de escenarios', archivado: 'Archivado en Odoo' };
-
-function Discontinuados({ data, onCambio }: { data: InventarioInmovilizado; onCambio: () => Promise<void> }) {
-  const [busca, setBusca] = useState('');
-  const [guardando, setGuardando] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const editar = !!data.puedeEditar;
-  const guardar = async (sku: string, discontinuado: boolean | null) => {
-    setGuardando(sku);
-    setError('');
-    try {
-      const r = await fetch('/api/inventario-discontinuados', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sku, discontinuado }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.ok) throw new Error(j.error || 'No se pudo guardar');
-      await onCambio();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setGuardando(null);
-    }
-  };
-  const q = busca.trim().toUpperCase();
-  const sugeridos = q.length >= 2 ? (data.candidatos ?? []).filter((s) => s.toUpperCase().includes(q)).slice(0, 8) : [];
-  const total = sum(data.discontinuados, (d) => d.valor);
-  return (
-    <Card titulo={`Discontinuados · ${data.discontinuados.length} insumos`} hint={<>Su stock cuenta entero como inmovilizado: ${M(total)}M</>}>
-      <p className="mb-3 text-xs text-slate-400">
-        <Tip text="Sin marca manual, un insumo es discontinuado si venía marcado en el archivo de escenarios o si el producto está archivado en Odoo. La marca manual (Marcar / Quitar) manda sobre ese criterio y la ven todos." className="cursor-help border-b border-dotted border-slate-600">Cómo se decide</Tip>
-        {editar ? ': marcá o quitá desde acá (la marca queda con tu usuario).' : '. Lo edita Compras.'}
-      </p>
-      {data.tablaDisponible === false && <p className="mb-3 rounded border border-yellow-800 bg-yellow-950/40 p-2 text-xs text-yellow-200">Falta crear la tabla de marcas en Supabase (docs/inventario-discontinuados.sql): hoy no se puede guardar.</p>}
-      {error && <p className="mb-3 text-xs text-red-400">{error}</p>}
-      {editar && (
-        <div className="mb-4">
-          <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar un insumo para marcarlo como discontinuado…" className="w-full max-w-md rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-200" />
-          {sugeridos.length > 0 && (
-            <ul className="mt-1 max-w-md divide-y divide-slate-800 rounded border border-slate-800">
-              {sugeridos.map((s) => (
-                <li key={s} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm text-slate-200">
-                  <span>{s}</span>
-                  <button type="button" disabled={guardando === s} onClick={() => guardar(s, true).then(() => setBusca(''))} className="rounded border border-slate-600 px-2 py-0.5 text-xs hover:bg-slate-800 disabled:opacity-50">Marcar</button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      <Tabla>
-        <thead className="text-xs uppercase tracking-wide text-slate-400"><tr><Th left tip="Nombre del producto en Odoo.">Insumo</Th><Th left tip="Categoría de materia prima.">Categoría</Th><Th tip="Stock disponible × costo, todo inmovilizado.">Valor $</Th><Th left tip="Por qué figura como discontinuado.">Origen de la marca</Th>{editar && <Th left tip="Quitar la marca o fijar que sí es discontinuado.">Acción</Th>}</tr></thead>
-        <tbody>
-          {data.discontinuados.map((d) => (
-            <tr key={d.sku} className="border-t border-slate-800">
-              <td className={`${tdL} font-medium text-slate-200`}>{d.sku}</td><td className={tdL}>{d.categoria}</td><td className={td}>{N(d.valor)}</td><td className={tdL}>{ORIGEN_DISC[d.origen]}</td>
-              {editar && (
-                <td className={tdL}>
-                  <button type="button" disabled={guardando === d.sku} onClick={() => guardar(d.sku, d.origen === 'manual' ? null : false)} className="rounded border border-slate-600 px-2 py-0.5 text-xs hover:bg-slate-800 disabled:opacity-50">
-                    {d.origen === 'manual' ? 'Volver al criterio por defecto' : 'Quitar'}
-                  </button>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </Tabla>
-    </Card>
-  );
-}
-
 function Contenido() {
   const qc = useQueryClient();
-  const q = useApiQuery<InventarioInmovilizado>(['inventario-inmovilizado'], '/api/inventario-inmovilizado');
+  // Toda la página sale del Plan de ventas y compras MP (en vivo con Odoo, materia prima + reventa).
+  const qPlan = useApiQuery<PlanComprasMp>(['plan-compras-mp'], '/api/plan-compras-mp');
   const [det, setDet] = useState<Detalle | null>(null);
   const [forzando, setForzando] = useState(false);
   const detRef = useRef<HTMLElement>(null);
@@ -219,16 +156,16 @@ function Contenido() {
   const forzar = async () => {
     setForzando(true);
     try {
-      const r = await fetch('/api/inventario-inmovilizado?refresh=1');
+      const r = await fetch('/api/plan-compras-mp?refresh=1');
       const j = await r.json();
-      qc.setQueryData(['inventario-inmovilizado'], j?.data ?? j);
-      await qc.invalidateQueries({ queryKey: ['inventario-inmovilizado'] });
+      if (r.ok) qc.setQueryData(['plan-compras-mp'], j?.data ?? j);
+      await qc.invalidateQueries({ queryKey: ['plan-compras-mp'] });
     } finally {
       setForzando(false);
     }
   };
 
-  const R: Fila[] = useMemo(() => (q.data?.rows ?? []).map((r) => ({ ...r, cost: r.co || 0, vp: Math.max(0, r.v), un: UN[r.un] ?? r.un })), [q.data]);
+  const R: Fila[] = useMemo(() => (qPlan.data ? filasDesdePlan(qPlan.data) : []), [qPlan.data]);
   const abrir = (title: string, rows: Fila[], gk?: Grupo) => {
     setDet({ title, rows, gk });
     requestAnimationFrame(() => detRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
@@ -239,7 +176,7 @@ function Contenido() {
     const pol = R.filter((r) => POL.includes(r.g)), dentro = pol.filter((r) => r.g === 'rop' || r.g === 'ok');
     const rot = sum(R, (r) => r.cr) / (sum(R, (r) => r.sp) || 1);
     const absV = sum(R.filter((r) => r.m === 'abs'), (r) => r.im), dec = inm - absV;
-    const ssr = pol.filter((r) => r.u < r.ss), falt = sum(ssr, (r) => Math.max(0, r.ss - r.u) * r.cost), work = tot - inm;
+    const ssr = R.filter((r) => r.g === 'ss'), falt = sum(ssr, (r) => r.fa), work = tot - inm;
     const goal = 0.15, x = (inm - goal * tot) / (1 - goal), xd = Math.max(0, x - absV);
     const imRows = R.filter((r) => r.im > 0);
     const ccAll = imRows.filter((r) => r.oc + r.c3 > 0);
@@ -248,27 +185,29 @@ function Contenido() {
     const cats = [...new Set(R.map((r) => r.c))]
       .map((c) => {
         const rs = R.filter((r) => r.c === c);
-        const fa = sum(rs, (r) => (r.g === 'ss' ? Math.max(0, r.ss - r.u) * r.cost : 0));
+        const fa = sum(rs, (r) => r.fa);
         return { c, rs, v: sum(rs, (r) => r.vp), id: sum(rs, (r) => r.id), im: sum(rs, (r) => r.im), fa, sm: sum(rs, (r) => r.smv), cr: sum(rs, (r) => r.cr), sp: sum(rs, (r) => r.sp) };
       })
       .sort((p, q2) => q2.v - p.v);
     return { nSku: R.length, tot, inm, idl, pol, dentro, rot, absV, dec, ssr, falt, work, goal, x, xd, imRows, ccAll, top, sinI, exs, cats };
   }, [R]);
 
-  if (q.isError) return <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudo cargar: {(q.error as Error).message}</p>;
-  if (q.isLoading || !q.data) return <div className="h-48 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />;
+  if (qPlan.isError) return <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudo cargar el plan: {(qPlan.error as Error).message}</p>;
+  if (qPlan.isLoading || !qPlan.data) return <div className="grid h-48 w-full animate-pulse-slow place-items-center rounded-lg bg-slate-800/60 text-sm text-slate-400">Leyendo el plan y los insumos de Odoo… puede tardar un minuto la primera vez.</div>;
 
   const { tot, inm, idl, pol, dentro, rot, absV, dec, ssr, falt, work, x, xd, imRows, ccAll, top, sinI, exs, cats } = a;
-  const vivo = q.data.vivo;
+  const nNuevos = R.filter((r) => r.g === 'nv').length;
+  // Misma base que la tarjeta «Dentro de la política» y el Plan: insumos con clase A, B o C (con consumo proyectado).
+  const nConCons = R.filter((r) => ['A', 'B', 'C'].includes(r.k)).length;
   const comp = GR.map(([k, l, d]) => { const rs = R.filter((r) => r.g === k); return { k, l, d, n: rs.length, v: sum(rs, (r) => r.vp) }; });
   const mrow = (ks: string[], l: string, ind: boolean) => {
     const rs = imRows.filter((r) => ks.includes(r.m)), cc = rs.filter((r) => r.oc + r.c3 > 0);
     return { ks, l, ind, n: rs.length, im: sum(rs, (r) => r.im), cc: cc.length, ccV: sum(cc, (r) => r.oc + r.c3) };
   };
   const filasInm = [
-    mrow(['sinmov', 'disc', 'noabs'], 'Requiere una decisión (no baja solo)', false),
+    mrow(['sinmov', 'disc', 'noabs'], 'Inmovilizado real: requiere una decisión (no baja solo)', false),
     mrow(['sinmov'], MOT.sinmov!, true), mrow(['disc'], MOT.disc!, true), mrow(['noabs'], MOT.noabs!, true),
-    mrow(['abs'], 'Se absorbe consumiendo (exceso que baja en menos de un año si no se compra)', false),
+    mrow(['abs'], 'Fuera de política: se absorbe consumiendo (exceso que baja en menos de un año si no se compra)', false),
   ];
   const cie: { k: string; l: string; rs: Fila[]; v: number }[] = [
     { k: 'inm', l: 'Capital inmovilizado (los insumos del cuadro de arriba)', rs: imRows, v: inm },
@@ -290,13 +229,33 @@ function Contenido() {
   const act = (e: React.KeyboardEvent, fn: () => void) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } };
   const trCls = 'cursor-pointer border-t border-slate-800 hover:bg-slate-800/40 focus-visible:outline focus-visible:outline-1 focus-visible:outline-slate-400';
 
-  const kp: [string, string, string, string][] = [
-    ['Valor del inventario', `$${M(tot)}M`, `${a.nSku} insumos de Odoo · hoy`, 'Stock disponible para uso de Odoo (free_qty) × costo, de todos los insumos de Materia Prima de Odoo (activos y archivados con stock).'],
-    ['Ideal según política', `$${M(idl)}M`, 'Seguridad + medio mes de consumo', 'Suma de (seguridad + medio mes de consumo proyectado) × costo de cada insumo.'],
-    ['Capital inmovilizado', `$${M(inm)}M`, `${P(inm / tot)} del inventario`, 'Sin movimiento 3+ meses, discontinuado, y el exceso sobre el punto de pedido + 1 mes de consumo.'],
-    ['Dentro de la política', P(dentro.length / (pol.length || 1)), `${dentro.length} de ${pol.length} con política`, 'Insumos con política cuyo stock + OC en camino está entre el punto de pedido y el punto de pedido + 1 mes (o bajo el punto de pedido pero sobre la seguridad).'],
-    ['Rotación real', `${rot.toLocaleString('es-AR', { maximumFractionDigits: 1 })} veces/año`, 'Consumo 12 meses ÷ stock promedio jul–nov', 'Consumo de 12 meses ($) ÷ stock promedio de jul–nov ($). Consumo y stock promedio salen de la política cargada (escenarios v8); no se recalculan día a día con Odoo.'],
-  ];
+  const plan = qPlan.data;
+  // [título, valor, nota, hover, estilo]: '' normal, 'inm' capital inmovilizado, 'dec'/'abs' sus dos partes.
+  const kp: [string, string, string, string, string][] = (() => {
+    const fs = plan.filas;
+    const mp = fs.filter((f) => f.tipo !== 'Reventa');
+    const stockT = sum(fs, (f) => f.stockPesos), stockMp = sum(mp, (f) => f.stockPesos);
+    const iSig = plan.meses[0] && plan.meses[0].factor < 0.999 ? 1 : 0;
+    const etiqSig = plan.meses[iSig]?.etiqueta ?? '';
+    const ideal = sum(fs, (f) => (f.seguridadU + (f.consumo[iSig] ?? 0) / 2) * f.costo);
+    const inmov = sum(fs, (f) => f.sobraPesos);
+    const inmAbs = sum(fs.filter((f) => f.motivoInmovilizado === 'Se absorbe consumiendo'), (f) => f.sobraPesos);
+    const inmDec = inmov - inmAbs;
+    const conPol = fs.filter((f) => f.clase !== 'Sin consumo');
+    const dentroP = conPol.filter((f) => f.estado === 'En rango' || f.estado === 'Bajo punto de pedido').length;
+    const nHist = plan.historia.meses.length || 4;
+    const consAnual = sum(fs, (f) => f.consumoHistorico * f.costo) * (12 / nHist);
+    const rotP = stockT > 0 ? consAnual / stockT : 0;
+    return [
+      ['Valor del inventario', `$${M(stockT)}M`, `MP $${M(stockMp)}M + reventa $${M(stockT - stockMp)}M · ${fs.length} insumos`, `Stock disponible para uso de Odoo (free_qty) × costo de cada insumo de Materia Prima y Reventa (activos y archivados con stock). La misma cuenta del Plan de ventas y compras MP y de la tabla Inventario por categoría.`, ''],
+      ['Ideal según política', `$${M(ideal)}M`, `Seguridad + medio mes de consumo (${etiqSig}) · hoy el inventario es ${P(ideal ? stockT / ideal : 0)} del ideal`, `Suma de (stock de seguridad + medio mes del consumo proyectado de ${etiqSig}) × costo de cada insumo. Seguridad = semanas de la política (origen y clase) × consumo semanal. Es la columna Objetivo de la tabla por categoría.`, ''],
+      ['Capital inmovilizado', P(stockT ? inmov / stockT : 0), `$${M(inmov)}M del inventario · meta propuesta: 15% a dic 27`, 'Todo el stock de lo que no tiene consumo o no se movió en 3 meses, más el stock físico que supera el máximo (punto de pedido + 1 mes) en los que están en exceso. Las OC en camino no cuentan. El % es sobre el valor del inventario. Es el mismo total de la columna Inmovilizado de la tabla por categoría.', 'inm'],
+      ['↳ Inmovilizado real (requiere una decisión)', P(inmov ? inmDec / inmov : 0), `$${M(inmDec)}M del inmovilizado · sin movimiento, discontinuado o exceso de más de un año: vender, devolver, reutilizar o dar de baja`, 'Parte del capital inmovilizado cuyo motivo es «Sin movimiento 3+ meses», «Línea discontinuada» o «Exceso que no se absorbe en un año». No baja solo: hace falta una decisión. El % es sobre el capital inmovilizado.', 'dec'],
+      ['↳ Fuera de política (se absorbe consumiendo)', P(inmov ? inmAbs / inmov : 0), `$${M(inmAbs)}M del inmovilizado · exceso sobre el máximo que baja en menos de un año si no se compra`, 'Parte del capital inmovilizado cuyo motivo es «Se absorbe consumiendo»: el exceso se consume en menos de 12 meses al consumo proyectado si no se compra más. El % es sobre el capital inmovilizado.', 'abs'],
+      ['Dentro de la política', P(conPol.length ? dentroP / conPol.length : 0), `${dentroP} de ${conPol.length} con consumo`, 'Insumos con consumo proyectado cuyo estado es «En rango» o «Bajo punto de pedido» (stock + OC en camino sobre la seguridad y sin pasar el máximo). Igual que en el Plan de ventas y compras MP.', ''],
+      ['Rotación real', `${rotP.toLocaleString('es-AR', { maximumFractionDigits: 1 })} veces/año`, `Consumo ${plan.historia.meses[0] ?? ''} a ${plan.historia.meses[nHist - 1] ?? ''} anualizado ÷ stock de hoy`, `Consumo real en Odoo de los últimos ${nHist} meses cerrados × costo, llevado a 12 meses (× ${12 / nHist}), dividido por el valor del stock de hoy.`, ''],
+    ];
+  })();
 
   const detalle = det && (() => {
     if (cat) {
@@ -307,7 +266,7 @@ function Contenido() {
             <thead className="text-xs uppercase tracking-wide text-slate-400"><tr><Th left tip="Grupo de la política dentro de la categoría.">Grupo</Th><Th tip="Insumos de la categoría en ese grupo.">Insumos</Th><Th tip="Stock disponible × costo, en millones.">Stock $M</Th><Th tip="Capital inmovilizado de esos insumos, en millones.">Sobra $M</Th><Th tip="Para los que están bajo seguridad: (seguridad − stock) × costo, en millones.">Falta $M</Th><Th left tip="Acción sugerida para el grupo.">Qué hay que hacer</Th></tr></thead>
             <tbody>{GR.map(([g, l]) => {
               const rs = cat.rs.filter((r) => r.g === g); if (!rs.length) return null;
-              const so = sum(rs, (r) => r.im), fa = sum(rs, (r) => (r.g === 'ss' ? Math.max(0, r.ss - r.u) * r.cost : 0));
+              const so = sum(rs, (r) => r.im), fa = sum(rs, (r) => r.fa);
               const QH: Record<Grupo, string> = { ss: 'Reponer hasta la seguridad (ver si la OC en camino alcanza)', rop: 'Emitir la OC', ok: 'Nada', ex: 'No comprar hasta que se consuma', ag: 'Consumir hasta agotar', sc: 'Decidir: vender, devolver, reutilizar o dar de baja', no: 'Nada', nv: 'Cargar su política (seguridad, punto de pedido, consumo) o confirmar si es un insumo ya listado con otro nombre' };
               const go = () => abrir(`${cat.c} · ${l}`, rs, g);
               return <tr key={g} tabIndex={0} className={trCls} onClick={go} onKeyDown={(e) => act(e, go)}><td className={tdL}><Sw g={g} />{l}</td><td className={td}>{rs.length}</td><td className={td}>{M(sum(rs, (r) => r.vp))}</td><td className={td}>{so > 0.5 ? M(so) : '–'}</td><td className={td}>{fa > 0.5 ? M(fa) : '–'}</td><td className={tdL}>{QH[g]}</td></tr>;
@@ -327,7 +286,7 @@ function Contenido() {
           <h3 className="text-base font-semibold text-slate-100">{det.title} · {rows.length} insumos · {g.z.toLowerCase()} ${M(sum(rows, zs))}M{cub}</h3>
           <div className="mt-3 max-h-[28rem] overflow-auto" role="region" aria-label="Detalle de insumos" tabIndex={0}><table className="w-full min-w-[56rem] text-sm">
             <thead className="sticky top-0 bg-slate-900 text-xs uppercase tracking-wide text-slate-400"><tr>
-              <Th left tip="Nombre del producto de materia prima en Odoo (cruzado por nombre o por la equivalencia confirmada por Compras).">Insumo</Th><Th left tip="Categoría de materia prima del insumo en el archivo de escenarios.">Categoría</Th><Th tip="Clase ABC del insumo según su consumo en $ (A = el que más pesa). 'Sin consumo' = no tiene consumo proyectado.">Clase</Th><Th tip={`Nivel al que debería estar el insumo en este grupo: ${g.obj.toLowerCase()} (de la política del escenario: seguridad, punto de pedido y consumo proyectado).`}>Objetivo{sb(g.obj)}</Th><Th tip={`Dónde está hoy el insumo: ${g.est.toLowerCase()}. El stock sale de Odoo (qty_available); las OC en camino, de las líneas de compra confirmadas que faltan recibir.`}>Estamos en{sb(g.est)}</Th>
+              <Th left tip="Nombre del producto en Odoo.">Insumo</Th><Th left tip="Categoría del insumo en Odoo (las de reventa con el prefijo «Reventa / »).">Categoría</Th><Th tip="Clase ABC del insumo según su consumo en $ (A = el que más pesa). 'Sin consumo' = no tiene consumo proyectado.">Clase</Th><Th tip={`Nivel al que debería estar el insumo en este grupo: ${g.obj.toLowerCase()} (de la política del Plan: seguridad, punto de pedido y consumo proyectado).`}>Objetivo{sb(g.obj)}</Th><Th tip={`Dónde está hoy el insumo: ${g.est.toLowerCase()}. El stock sale de Odoo (free_qty, disponible para uso); las OC en camino, de las líneas de compra confirmadas que faltan recibir.`}>Estamos en{sb(g.est)}</Th>
               <Th tip={`${g.z} en las unidades del propio insumo. ${g.note}`}>{g.z}{sb('cantidad')}</Th><Th tip={`${g.z} × costo del insumo, para poder sumar entre insumos.`}>{g.z}{sb('$')}</Th><Th left tip={`Qué hay que hacer con este insumo según su grupo (${g.ah.toLowerCase()}).`}>{g.ah}</Th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.s} className="border-t border-slate-800"><td className="px-3 py-2 text-left font-medium text-slate-200">{r.s}</td><td className={tdL}>{r.c}</td><td className={td}>{r.k}</td>
@@ -343,8 +302,8 @@ function Contenido() {
         <h3 className="text-base font-semibold text-slate-100">{det.title} · {rows.length} insumos · stock ${M(sum(rows, (r) => r.vp))}M · inmovilizado ${M(sum(rows, (r) => r.im))}M</h3>
         <div className="mt-3 max-h-[28rem] overflow-auto" role="region" aria-label="Detalle de insumos" tabIndex={0}><table className="w-full min-w-[56rem] text-sm">
           <thead className="sticky top-0 bg-slate-900 text-xs uppercase tracking-wide text-slate-400"><tr>
-            <Th left tip="Nombre del producto de materia prima en Odoo (cruzado por nombre o por la equivalencia confirmada por Compras).">Insumo</Th><Th left tip="Categoría de materia prima del insumo en el archivo de escenarios.">Categoría</Th><Th tip="Clase ABC del insumo según su consumo en $ (A = el que más pesa). 'Sin consumo' = no tiene consumo proyectado.">Clase</Th><Th left tip="Grupo de la política en el que cae hoy: bajo seguridad, bajo punto de pedido, en rango, exceso, agotándose o sin consumo.">Estado</Th><Th tip="Stock disponible de Odoo (qty_available) × costo estándar del producto.">Stock $</Th><Th tip="Lo que sobra y está parado: todo el stock si no se mueve hace 3+ meses o está discontinuado; en el exceso, lo que supera el punto de pedido + 1 mes de consumo (sólo lo que ya está en stock).">Inmovilizado $</Th>
-            <Th left tip="Por qué sobra: sin movimiento 3+ meses y discontinuado vienen marcados en los datos fijos de escenarios MP; 'se absorbe consumiendo' si el exceso se consume en menos de 12 meses al consumo proyectado.">Motivo</Th><Th tip="Stock hoy ÷ consumo mensual proyectado del escenario.">Cobertura (meses)</Th><Th tip="Unidades pedidas en OC confirmadas de Odoo que todavía no llegaron × costo.">OC en camino $</Th></tr></thead>
+            <Th left tip="Nombre del producto en Odoo.">Insumo</Th><Th left tip="Categoría del insumo en Odoo (las de reventa con el prefijo «Reventa / »).">Categoría</Th><Th tip="Clase ABC del insumo según su consumo en $ (A = el que más pesa). 'Sin consumo' = no tiene consumo proyectado.">Clase</Th><Th left tip="Grupo de la política en el que cae hoy: bajo seguridad, bajo punto de pedido, en rango, exceso, agotándose o sin consumo.">Estado</Th><Th tip="Stock disponible para uso de Odoo (free_qty) × costo del producto.">Stock $</Th><Th tip="Lo que sobra y está parado: todo el stock si no se mueve hace 3+ meses o está discontinuado; en el exceso, lo que supera el punto de pedido + 1 mes de consumo (sólo lo que ya está en stock).">Inmovilizado $</Th>
+            <Th left tip="Por qué sobra: sin movimiento = no tuvo consumo en los últimos 3 meses; discontinuado = marcado así en la política de Compras; 'se absorbe consumiendo' si el exceso se consume en menos de 12 meses al consumo proyectado.">Motivo</Th><Th tip="Stock hoy ÷ consumo mensual proyectado del escenario.">Cobertura (meses)</Th><Th tip="Unidades pedidas en OC confirmadas de Odoo que todavía no llegaron × costo.">OC en camino $</Th></tr></thead>
           <tbody>{rows.map((r) => (
             <tr key={r.s} className="border-t border-slate-800"><td className="px-3 py-2 text-left font-medium text-slate-200">{r.s}</td><td className={tdL}>{r.c}</td><td className={td}>{r.k}</td>
               <td className={tdL}><Sw g={r.g} />{GL[r.g]}</td><td className={td}>{N(r.vp)}</td><td className={td}>{r.im ? N(r.im) : '–'}</td><td className={tdL}>{MOT[r.m] || ''}</td>
@@ -358,30 +317,29 @@ function Contenido() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-slate-400">
-          La lista de insumos es la de Odoo (la misma de Compras › Descargas: Materia Prima activa y archivada con stock), con stock, costo y OC en camino en vivo. Política, consumo proyectado y clase ABC: no salen de Odoo: están cargados fijos en la web (escenarios MP) para {vivo.cruzados} insumos. {vivo.nuevos > 0 && <>{vivo.nuevos} insumos de Odoo no tienen política cargada: entran como «Nuevo en Odoo, sin política». </>}
-          {!vivo.conOdoo && <b className="ml-1 text-status-yellow">Odoo no respondió: se muestra la foto.</b>}
+          Todo sale de la misma cuenta del Plan de ventas y compras MP: la lista de insumos de Odoo (Materia Prima y Reventa, activos y archivados con stock) con stock, costo y OC en camino en vivo; el consumo proyectado sale del plan de producción y ventas, y la política (seguridad, punto de pedido, clase ABC) de los parámetros de Compras. {nNuevos > 0 && <>{nNuevos} insumos no tienen historia ni política: figuran como «Nuevo · sin historia». </>}
         </p>
         <div className="flex items-center gap-3">
           <button type="button" onClick={forzar} disabled={forzando} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">
             {forzando ? 'Sincronizando…' : 'Forzar sincronización'}
           </button>
-          <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+          <LastUpdated dataUpdatedAt={qPlan.dataUpdatedAt} />
         </div>
       </div>
 
       <section className="space-y-3 rounded-lg border border-slate-800 border-l-4 border-l-sky-500 bg-slate-900 p-4">
         <p className="max-w-[95ch] text-base leading-relaxed text-slate-200">
-          Según la política de inventario, el stock de materia prima debería rondar <b>${M(idl)}M</b>. Hoy tenemos <b>${M(tot)}M</b>: sobran <b>${M(inm)}M</b> de capital inmovilizado y, al mismo tiempo, faltan <b>${M(falt)}M</b> en {ssr.length} insumos que están por debajo de su stock de seguridad.
+          Según la política de inventario, el stock de materia prima y reventa debería rondar <b>${M(idl)}M</b>. Hoy tenemos <b>${M(tot)}M</b>: sobran <b>${M(inm)}M</b> de capital inmovilizado y, al mismo tiempo, faltan <b>${M(falt)}M</b> en {ssr.length} insumos que están por debajo de su stock de seguridad.
         </p>
         <div className="pt-6"><div className="relative flex h-6 rounded bg-slate-800">
           <i className="block h-full bg-emerald-500" style={{ width: w(work) }} title={`Stock necesario $${M(work)}M`} />
-          <i className="block h-full bg-amber-400" style={{ width: w(absV) }} title={`Sobra y baja sola $${M(absV)}M`} />
-          <i className="block h-full bg-red-500" style={{ width: w(dec) }} title={`Sobra y requiere una decisión $${M(dec)}M`} />
+          <i className="block h-full bg-amber-400" style={{ width: w(absV) }} title={`Fuera de política $${M(absV)}M`} />
+          <i className="block h-full bg-red-500" style={{ width: w(dec) }} title={`Inmovilizado real $${M(dec)}M`} />
           <span className="absolute -bottom-1.5 -top-1.5 border-l-2 border-dashed border-slate-200" style={{ left: w(idl) }}><span className="absolute -top-5 left-1 whitespace-nowrap text-xs text-slate-200">Objetivo ${M(idl)}M</span></span>
         </div></div>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
-          {([['bg-emerald-500', 'Stock necesario', work, 'lo que la producción usa'], ['bg-amber-400', 'Sobra y baja sola', absV, 'exceso que se consume en menos de un año si no se compra más'],
-            ['bg-red-500', 'Sobra y requiere una decisión', dec, 'sin movimiento, discontinuado o exceso de más de un año: vender, devolver, reutilizar o dar de baja'],
+          {([['bg-emerald-500', 'Stock necesario', work, 'lo que la producción usa'], ['bg-amber-400', 'Fuera de política (se absorbe consumiendo)', absV, 'exceso que se consume en menos de un año si no se compra más'],
+            ['bg-red-500', 'Inmovilizado real (requiere una decisión)', dec, 'sin movimiento, discontinuado o exceso de más de un año: vender, devolver, reutilizar o dar de baja'],
             ['bg-orange-500', 'Falta', falt, `${ssr.length} insumos debajo de la seguridad: riesgo de quiebre`]] as [string, string, number, string][]).map(([c, l, v, n]) => (
             <div key={l} className="grid gap-0.5 rounded-md border border-slate-800 p-2.5 text-xs text-slate-400">
               <span><span aria-hidden="true" className={`mr-2 inline-block h-2.5 w-2.5 rounded-sm ${c}`} />{l}</span><b className="text-xl font-medium tabular-nums text-slate-100">${M(v)}M</b><span>{n}</span>
@@ -393,20 +351,20 @@ function Contenido() {
       </section>
 
       <section className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
-        {kp.map(([l, v, n, tip]) => (
-          <Tip key={l} text={tip} className="cursor-help"><div className="grid gap-1 rounded-lg border border-slate-800 bg-slate-900 p-3"><span className="text-xs text-slate-400">{l}</span><span className="text-2xl font-medium tabular-nums text-slate-100">{v}</span><span className="text-xs text-slate-400">{n}</span></div></Tip>
+        {kp.map(([l, v, n, tip, est]) => (
+          <Tip key={l} text={tip} className="block h-full cursor-help"><div className={`grid h-full grid-rows-[auto_auto_1fr] gap-1 rounded-lg border border-slate-800 bg-slate-900 p-3 ${KP_EST[est] ?? ''}`}><span className="text-xs text-slate-400">{l}</span><span className="text-2xl font-medium tabular-nums text-slate-100">{v}</span><span className="text-xs text-slate-400">{n}</span></div></Tip>
         ))}
       </section>
 
-      <Card titulo={`N1 · Los ${R.length} SKUs del archivo`} hint="Clic en un grupo o en un color de la barra para ver los insumos">
+      <Card titulo={`N1 · Los ${R.length} insumos`} hint="Clic en un grupo o en un color de la barra para ver los insumos">
         <div className="mb-3 flex h-5 min-w-[40rem] overflow-hidden rounded">
           {comp.filter((c) => c.n).map((c) => (
             <i key={c.k} tabIndex={0} role="button" className={`block h-full cursor-pointer ${GC[c.k]}`} style={{ flex: c.n }} title={`${c.l}: ${c.n} SKUs`} onClick={() => abrir(c.l, R.filter((r) => r.g === c.k), c.k)} onKeyDown={(e) => act(e, () => abrir(c.l, R.filter((r) => r.g === c.k), c.k))} />
           ))}
         </div>
-        <Tabla pie={<tr><td className={tdL}>Total</td><td className={td}>{R.length}</td><td className={td}>100%</td><td className={td}>{M(tot)}</td><td className={tdL}>{dentro.length} dentro de {pol.length} con política = {P(dentro.length / (pol.length || 1))}</td></tr>}>
+        <Tabla pie={<tr><td className={tdL}>Total</td><td className={td}>{R.length}</td><td className={td}>100%</td><td className={td}>{M(tot)}</td><td className={tdL}>{dentro.length} dentro de {nConCons} con consumo = {P(dentro.length / (nConCons || 1))}</td></tr>}>
           <thead className="text-xs uppercase tracking-wide text-slate-400"><tr>
-            <Th left tip="Grupo de la política en el que cae cada insumo hoy. Clic en la fila para ver los insumos.">Grupo</Th><Th tip="Cantidad de insumos del archivo en ese grupo.">SKUs</Th><Th tip="Parte de los insumos del archivo.">%</Th><Th tip="Stock disponible para uso de Odoo (free_qty) × costo, en millones de pesos.">Stock $M</Th><Th left tip="Si la política de inventario aplica a ese grupo (seguridad, punto de pedido, máximo).">Política</Th></tr></thead>
+            <Th left tip="Grupo de la política en el que cae cada insumo hoy. Clic en la fila para ver los insumos.">Grupo</Th><Th tip="Cantidad de insumos en ese grupo.">SKUs</Th><Th tip="Parte del total de insumos.">%</Th><Th tip="Stock disponible para uso de Odoo (free_qty) × costo, en millones de pesos.">Stock $M</Th><Th left tip="Si la política de inventario aplica a ese grupo (seguridad, punto de pedido, máximo).">Política</Th></tr></thead>
           <tbody>{comp.map((c) => { const go = () => abrir(c.l, R.filter((r) => r.g === c.k), c.k); return (
             <tr key={c.k} tabIndex={0} className={trCls} onClick={go} onKeyDown={(e) => act(e, go)}><td className={tdL}><Sw g={c.k} />{c.l}</td><td className={td}>{c.n}</td><td className={td}>{P(c.n / (R.length || 1))}</td><td className={td}>{M(c.v)}</td><td className={tdL}>{c.d}</td></tr>); })}</tbody>
         </Tabla>
@@ -415,15 +373,15 @@ function Contenido() {
       <Card titulo="N1 · Capital inmovilizado: de qué está hecho" hint="Clic en una fila para ver los insumos">
         <Tabla pie={<tr><td className={tdL}>Total</td><td className={td}>{imRows.length}</td><td className={td}>{M(inm)}</td><td className={td}>100%</td><td className={td}>{ccAll.length} · ${M(sum(ccAll, (r) => r.oc + r.c3))} M</td></tr>}>
           <thead className="text-xs uppercase tracking-wide text-slate-400"><tr>
-            <Th left tip="Por qué sobra: sin movimiento 3+ meses y discontinuado vienen marcados en los datos fijos de escenarios MP; 'se absorbe consumiendo' si el exceso se consume en menos de 12 meses al consumo proyectado.">Motivo</Th><Th tip="Insumos con capital inmovilizado en ese motivo.">SKUs</Th><Th tip="Parte del stock que sobra, en millones de pesos.">Inmovilizado $M</Th><Th tip="Parte del total inmovilizado.">%</Th><Th tip="Insumos inmovilizados que igual tienen compras: OC en camino en Odoo más el escenario de compras dic–feb.">Con compras en curso</Th></tr></thead>
-          <tbody>{filasInm.map((f) => { const go = () => abrir(`Inmovilizado · ${f.ks.length > 1 ? 'Requiere una decisión' : MOT[f.ks[0] ?? '']}`, imRows.filter((r) => f.ks.includes(r.m))); return (
+            <Th left tip="Por qué sobra: sin movimiento = no tuvo consumo en los últimos 3 meses; discontinuado = marcado así en la política de Compras; 'se absorbe consumiendo' si el exceso se consume en menos de 12 meses al consumo proyectado.">Motivo</Th><Th tip="Insumos con capital inmovilizado en ese motivo.">SKUs</Th><Th tip="Parte del stock que sobra, en millones de pesos.">Inmovilizado $M</Th><Th tip="Parte del total inmovilizado.">%</Th><Th tip="Insumos inmovilizados que igual tienen compras: OC en camino en Odoo más las OC que el plan propone emitir en los próximos 3 meses.">Con compras en curso</Th></tr></thead>
+          <tbody>{filasInm.map((f) => { const go = () => abrir(`Inmovilizado · ${f.ks.length > 1 ? 'Inmovilizado real (requiere una decisión)' : f.ks[0] === 'abs' ? 'Fuera de política (se absorbe consumiendo)' : MOT[f.ks[0] ?? '']}`, imRows.filter((r) => f.ks.includes(r.m))); return (
             <tr key={f.ks.join()} tabIndex={0} className={`${trCls} ${f.ind ? '' : 'bg-slate-950/40'}`} onClick={go} onKeyDown={(e) => act(e, go)}>
               <td className={tdL}>{f.ind ? <span className="pl-4">{f.l}</span> : <b>{f.l}</b>}</td><td className={td}>{f.n}</td><td className={td}>{M(f.im)}</td><td className={td}>{P(f.im / (inm || 1))}</td><td className={td}>{f.cc} · ${M(f.ccV)} M</td></tr>); })}</tbody>
         </Tabla>
         <p className="mt-3 text-sm">
           <button type="button" className="text-sky-400 underline" onClick={() => abrir('Top 20 del capital inmovilizado', top)}>Los 20 insumos con más inmovilizado explican el {P(sum(top, (r) => r.im) / (inm || 1))} del total</button>
           <span className="mx-2 text-slate-600">·</span>
-          <button type="button" className="text-status-yellow underline" onClick={() => abrir('Inmovilizados con compras en curso', ccAll)}>{ccAll.length} insumos inmovilizados tienen compras en curso: ${M(sum(ccAll, (r) => r.oc + r.c3))}M entrando (OC en camino) o en el escenario de dic–feb</button>
+          <button type="button" className="text-status-yellow underline" onClick={() => abrir('Inmovilizados con compras en curso', ccAll)}>{ccAll.length} insumos inmovilizados tienen compras en curso: ${M(sum(ccAll, (r) => r.oc + r.c3))}M entrando (OC en camino) o para emitir en los próximos 3 meses del plan</button>
         </p>
         <h4 className="mb-2 mt-5 text-sm font-semibold text-slate-100">Cómo cierra el inventario <span className="ml-2 text-xs font-normal text-slate-400">Clic en una fila para ver los insumos</span></h4>
         <Tabla pie={<tr><td className={tdL}>Valor del inventario</td><td className={td}>{R.length}</td><td className={td}>{M(sum(cie, (c) => c.v))}</td><td className={td}>100%</td></tr>}>
@@ -448,21 +406,7 @@ function Contenido() {
         </Tabla>
       </Card>
 
-      <Card titulo="N2.1 · N2.3 · N2.4 · Inventario por categoría ($M)" hint="Ordenado por valor · clic en una categoría para ver sus grupos, o en Sobra / Falta para ver los insumos">
-        <Tabla pie={<tr><td className={tdL}>Total</td><td className={td}>{M(tot)}</td><td className={td}>{M(inm)}</td><td className={td}>{M(faT)}</td><td className={td}>{M(idl)}</td><td className={td}>{P(inm / (tot || 1))}</td><td className={td}>{P(sum(R, (r) => r.smv) / (tot || 1))}</td><td className={td}>{rot.toLocaleString('es-AR', { maximumFractionDigits: 1 })}</td></tr>}>
-          <thead className="text-xs uppercase tracking-wide text-slate-400"><tr>
-            <Th left tip="Categoría de materia prima del insumo en el archivo de escenarios.">Categoría</Th><Th tip="Stock disponible × costo.">Estamos en</Th><Th tip="Capital inmovilizado de la categoría.">Sobra</Th><Th tip="Lo que falta para llegar al stock de seguridad de los insumos que están por debajo.">Falta</Th>
-            <Th tip="Seguridad + medio mes de consumo, a costo de hoy.">Objetivo</Th><Th tip="Inmovilizado ÷ stock de la categoría.">% sobra</Th><Th tip="Stock de insumos sin movimiento 3+ meses ÷ stock de la categoría.">% sin mov.</Th><Th tip="Consumo de 12 meses ÷ stock promedio (dato del libro).">Rotación</Th></tr></thead>
-          <tbody>{cats.map((c) => (
-            <tr key={c.c} tabIndex={0} className={trCls} onClick={() => abrir(`@cat:${c.c}`, c.rs)} onKeyDown={(e) => act(e, () => abrir(`@cat:${c.c}`, c.rs))}>
-              <td className={tdL}>{c.c}</td>
-              <td className={td}><span className="mr-2 inline-block h-1.5 w-16 overflow-hidden rounded bg-slate-800 align-middle"><i className="block h-full bg-sky-500" style={{ width: `${(c.v / maxCat) * 100}%` }} /></span>{M(c.v)}</td>
-              <td className={`${td} ${c.im >= 5e4 ? 'text-sky-400' : ''}`} onClick={(e) => { if (c.im >= 5e4) { e.stopPropagation(); abrir(`${c.c} · Sobra (capital inmovilizado)`, R.filter((r) => r.c === c.c && r.im > 0)); } }}>{c.im >= 5e4 ? <span className={link}>{M(c.im)}</span> : '–'}</td>
-              <td className={`${td} ${c.fa >= 5e4 ? 'text-status-red' : ''}`} onClick={(e) => { if (c.fa >= 5e4) { e.stopPropagation(); abrir(`${c.c} · Bajo seguridad`, R.filter((r) => r.c === c.c && r.g === 'ss'), 'ss'); } }}>{c.fa >= 5e4 ? <span className={link}>{M(c.fa)}</span> : '–'}</td>
-              <td className={`${td} text-slate-400`}>{M(c.id)}</td><td className={td}>{P(c.v ? c.im / c.v : 0)}</td><td className={td}>{P(c.v ? c.sm / c.v : 0)}</td>
-              <td className={td}>{c.sp ? (c.cr / c.sp).toLocaleString('es-AR', { maximumFractionDigits: 1 }) : '–'}</td></tr>))}</tbody>
-        </Tabla>
-      </Card>
+      <PorCategoriaPlan />
 
       {det && detalle && (
         <section ref={detRef} className={`${card} scroll-mt-4`} aria-label="Detalle">
@@ -471,8 +415,6 @@ function Contenido() {
         </section>
       )}
 
-      <Discontinuados data={q.data} onCambio={forzar} />
-      <Reventa filas={q.data.reventa} />
     </div>
   );
 }

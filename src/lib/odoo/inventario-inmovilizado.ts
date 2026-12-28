@@ -12,8 +12,13 @@ import snapshot from '@/data/inventario-escenarios.json';
 
 export const CACHE_PREFIX_INVENTARIO = 'base-insumos';
 
-/** Producto de Reventa en Odoo (misma lista que Compras › Descargas > Reventa): sin política de inventario, solo stock y valor. */
-export interface ReventaFila { nombre: string; categoria: string; stock: number; costo: number; valor: number; oc: number }
+/** Categoría con el formato de la foto: la última de materia prima («Telas») o «Reventa / Almohadas» para reventa. */
+export function categoriaFoto(categOdoo: string): string {
+  const partes = categOdoo.split(' / ');
+  const iRev = partes.indexOf('Reventa');
+  if (iRev >= 0) return partes.length > iRev + 1 ? `Reventa / ${partes[partes.length - 1]}` : 'Reventa';
+  return partes[partes.length - 1] ?? '';
+}
 
 /** Insumo discontinuado: marcado a mano ('manual'), heredado del archivo de escenarios ('escenarios') o archivado en Odoo ('archivado'). */
 export interface DiscontinuadoFila { sku: string; categoria: string; valor: number; origen: 'manual' | 'escenarios' | 'archivado' }
@@ -25,7 +30,6 @@ export interface InventarioInmovilizado {
   puedeEditar?: boolean;
   tablaDisponible?: boolean;
   rows: FilaBase[];
-  reventa: ReventaFila[];
   vivo: { generado: string; cruzados: number; total: number; sinCruce: string[]; nuevos: number; conOdoo: boolean };
 }
 
@@ -33,7 +37,10 @@ export async function getInventarioInmovilizado(paraEditar = false): Promise<Inv
   const cols = snapshot.cols as string[];
   const base = (snapshot.rows as unknown[][]).map((r) => Object.fromEntries(cols.map((c, i) => [c, r[i]])) as unknown as FilaBase);
   try {
-    const [{ insumos, leidoEn }, eq, rev] = await Promise.all([getBaseInsumos(), leerEquivalencias(), getBaseInsumos('reventa')]);
+    const [mp, eq, rev] = await Promise.all([getBaseInsumos(), leerEquivalencias(), getBaseInsumos('reventa')]);
+    const leidoEn = mp.leidoEn;
+    // La foto de escenarios trae materia prima y reventa (categorías «Reventa / …»): se cruza contra las dos listas de Odoo.
+    const insumos = [...mp.insumos, ...rev.insumos];
     const dis = await leerDiscontinuados();
     const porNombre = indexar(insumos);
     const porId = new Map(insumos.map((i) => [i.productId, i]));
@@ -72,24 +79,12 @@ export async function getInventarioInmovilizado(paraEditar = false): Promise<Inv
     const ocsNuevos = nuevos.length ? await ocsPendientes(nuevos.map((i) => i.productId)) : new Map();
     for (const i of nuevos) {
       const oc = (ocsNuevos.get(i.productId) ?? []).reduce((a: number, o: { u: number }) => a + o.u, 0);
-      rows.push(recalcular(filaNueva(i.nombre, i.categoria.split(' / ').pop() ?? ''), { stock: i.disponible, costo: i.costo, oc }));
+      rows.push(recalcular(filaNueva(i.nombre, categoriaFoto(i.categoria)), { stock: i.disponible, costo: i.costo, oc }));
     }
-    const revCon = rev.insumos.filter((i) => i.disponible > 1e-9);
-    const ocsRev = revCon.length ? await ocsPendientes(revCon.map((i) => i.productId)) : new Map();
-    const reventa: ReventaFila[] = revCon
-      .map((i) => ({
-        nombre: i.nombre,
-        categoria: i.categoria.split(' / ').slice(1).join(' / ') || i.categoria,
-        stock: i.disponible,
-        costo: i.costo,
-        valor: i.disponible * i.costo,
-        oc: (ocsRev.get(i.productId) ?? []).reduce((a: number, o: { u: number }) => a + o.u, 0),
-      }))
-      .sort((x, y) => y.valor - x.valor);
-    const out: InventarioInmovilizado = { discontinuados: discontinuados.sort((a, b) => b.valor - a.valor), ...(paraEditar ? { candidatos: candidatos.sort((a, b) => a.localeCompare(b, 'es')), puedeEditar: true, tablaDisponible: dis.disponible } : {}), reventa, rows, vivo: { generado: leidoEn, cruzados: base.length - sinCruce.length, total: base.length, sinCruce, nuevos: nuevos.length, conOdoo: true } };
+    const out: InventarioInmovilizado = { discontinuados: discontinuados.sort((a, b) => b.valor - a.valor), ...(paraEditar ? { candidatos: candidatos.sort((a, b) => a.localeCompare(b, 'es')), puedeEditar: true, tablaDisponible: dis.disponible } : {}), rows, vivo: { generado: leidoEn, cruzados: base.length - sinCruce.length, total: base.length, sinCruce, nuevos: nuevos.length, conOdoo: true } };
     return out;
   } catch (e) {
     console.error('[inventario-inmovilizado] no se pudo leer Odoo; se muestra la foto de escenarios', e);
-    return { rows: base, reventa: [], discontinuados: [], vivo: { generado: new Date().toISOString(), cruzados: 0, total: base.length, sinCruce: [], nuevos: 0, conOdoo: false } };
+    return { rows: base, discontinuados: [], vivo: { generado: new Date().toISOString(), cruzados: 0, total: base.length, sinCruce: [], nuevos: 0, conOdoo: false } };
   }
 }

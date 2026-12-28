@@ -1,4 +1,4 @@
-import { searchReadAll } from './client';
+import { searchReadAll, searchReadPorLotes } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { conCachePersistente } from '@/lib/cache-persistente';
 import { asignarFifo, type Despacho, type Fabricacion } from '@/lib/demora-fifo';
@@ -80,11 +80,7 @@ interface MoveRow extends Record<string, unknown> {
 }
 
 async function movimientosPorId(ids: number[]): Promise<MoveRow[]> {
-  const out: MoveRow[] = [];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    out.push(...(await searchReadAll<MoveRow>({ model: 'stock.move', domain: [['id', 'in', ids.slice(i, i + CHUNK)]], fields: ['product_id', 'quantity', 'date', 'move_orig_ids', 'production_id'], context: { active_test: false } })));
-  }
-  return out;
+  return searchReadPorLotes<MoveRow>({ model: 'stock.move', fields: ['product_id', 'quantity', 'date', 'move_orig_ids', 'production_id'], context: { active_test: false } }, 'id', ids, CHUNK);
 }
 
 const vacioMes = (mes: string): DemoraMes => ({ mes, futuro: mes > mesActual(), productos: [], excesos: 0 });
@@ -150,10 +146,8 @@ async function calcularAnio(year: number): Promise<Map<string, DemoraMes>> {
   const rutas = await searchReadAll<{ id: number; name: string }>({ model: 'stock.route', domain: [], fields: ['name'], context: { active_test: false } });
   const rutasMto = new Set(rutas.filter((r) => /MTO|sobre pedido/i.test(r.name)).map((r) => r.id));
   const meta = new Map<number, { nombre: string; categ: [number, string] | false; mto: boolean }>();
-  for (let i = 0; i < pids.length; i += CHUNK) {
-    const rows = await searchReadAll<{ id: number; display_name: string; categ_id: [number, string] | false; route_ids: number[] }>({ model: 'product.product', domain: [['id', 'in', pids.slice(i, i + CHUNK)]], fields: ['display_name', 'categ_id', 'route_ids'], context: { active_test: false } });
-    for (const r of rows) meta.set(r.id, { nombre: r.display_name, categ: r.categ_id, mto: r.route_ids.some((x) => rutasMto.has(x)) });
-  }
+  const prodRows = await searchReadPorLotes<{ id: number; display_name: string; categ_id: [number, string] | false; route_ids: number[] }>({ model: 'product.product', fields: ['display_name', 'categ_id', 'route_ids'], context: { active_test: false } }, 'id', pids, CHUNK);
+  for (const r of prodRows) meta.set(r.id, { nombre: r.display_name, categ: r.categ_id, mto: r.route_ids.some((x) => rutasMto.has(x)) });
   const familias = await familiasDeCategorias([...new Set([...meta.values()].flatMap((m) => (m.categ ? [m.categ[0]] : [])))]);
   const familiaDe = (id: number): FamiliaRotacion => {
     const m = meta.get(id);
@@ -169,16 +163,16 @@ async function calcularAnio(year: number): Promise<Map<string, DemoraMes>> {
   const productosFab = pids.filter((id) => familiaDe(id) !== 'reventa' && !esBlock(id));
 
   // Órdenes terminadas de esos productos desde el inicio de la historia.
-  const ordenes: { id: number; name: string; product_id: [number, string]; date_finished: string | false; qty_produced: number; product_qty: number; origin: string | false }[] = [];
-  for (let i = 0; i < productosFab.length; i += CHUNK) {
-    ordenes.push(
-      ...(await searchReadAll<(typeof ordenes)[number]>({
-        model: 'mrp.production',
-        domain: [['state', '=', 'done'], ['product_id', 'in', productosFab.slice(i, i + CHUNK)], ['date_finished', '>=', utcInicioDia(inicioHistoria)], ['date_finished', '<', utcInicioDia(finExcl)]],
-        fields: ['name', 'product_id', 'date_finished', 'qty_produced', 'product_qty', 'origin'],
-      })),
-    );
-  }
+  const ordenes = await searchReadPorLotes<{ id: number; name: string; product_id: [number, string]; date_finished: string | false; qty_produced: number; product_qty: number; origin: string | false }>(
+    {
+      model: 'mrp.production',
+      domain: [['state', '=', 'done'], ['date_finished', '>=', utcInicioDia(inicioHistoria)], ['date_finished', '<', utcInicioDia(finExcl)]],
+      fields: ['name', 'product_id', 'date_finished', 'qty_produced', 'product_qty', 'origin'],
+    },
+    'product_id',
+    productosFab,
+    CHUNK
+  );
   const fabsPorProducto = new Map<number, Fabricacion[]>();
   const origenMo = new Map<number, OrigenFabricacion>();
   for (const o of ordenes) {
