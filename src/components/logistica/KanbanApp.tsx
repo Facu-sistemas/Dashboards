@@ -286,7 +286,7 @@ function Inner() {
           <section className="rounded-lg border border-slate-800 bg-slate-900 p-4">
             <h3 className="mb-1 text-sm font-medium text-slate-200">Pronóstico real vs. nivel máximo</h3>
             <p className="mb-3 text-xs text-slate-500">
-              Barra = stock a mano + OP factible (con fecha dentro del horizonte de reposición) − pendiente de entrega. Línea punteada = nivel máximo propuesto. Pasá el mouse por una barra
+              Barra = stock a mano + OP factible (con fecha dentro del horizonte de reposición) + OP vencidas (fecha ya pasada, sin terminar) − pendiente de entrega. Línea punteada = nivel máximo propuesto. Pasá el mouse por una barra
               para ver de dónde sale cada número.
             </p>
             <div style={{ height: alt + 180 }}>
@@ -308,13 +308,13 @@ function Inner() {
                             Color de block: <b>{p.color}</b> <span className="opacity-70">({p.origenColor}{p.placa ? ` · ${p.placa}` : ''})</span>
                           </p>
                           <p className="mt-1">
-                            Stock {n0.format(p.stock)} + OP factible {n0.format(p.opFactible)} − pendiente de entrega {n0.format(p.saliente)} = <b>{n0.format(p.pronostico)}</b>
+                            Stock {n0.format(p.stock)} + OP factible {n0.format(p.opFactible)} + OP vencidas {n0.format(p.planificadaAtrasada)} − pendiente de entrega {n0.format(p.saliente)} = <b>{n0.format(p.pronostico)}</b>
                           </p>
                           <p>
                             Demanda pedida: {n2.format(p.demandaDiaria)}/día · reposición L = {n0.format(p.leadTotal)} d <span className="opacity-70">({p.leadOrigen})</span>
                           </p>
                           <p>
-                            OP vencidas {n0.format(p.planificadaAtrasada)} · sin planificar {n0.format(p.opSinPlanificar)} (no suman)
+                            Sin planificar {n0.format(p.opSinPlanificar)} (no suma)
                           </p>
                           <p>
                             Seguridad {n0.format(p.stockSeguridad)} · punto de pedido {n0.format(p.puntoPedido)} · máximo {n0.format(p.nivelMaximo)}
@@ -378,7 +378,7 @@ function Inner() {
                     <th className={thR} title="MAX(0, punto de pedido − stock) × costo unitario">Faltante $</th>
                     <th className={thR} title="Sobrestock + faltante con el stock a mano.">Desvío físico</th>
                     <th className={thR} title="Lo mismo con la posición proyectada (incluye producción planificada y pendiente de entrega).">Desvío proyectado</th>
-                    <th className={thR} title="Unidades de OP planificadas con fecha ya vencida: no son disponibilidad inmediata ni una fecha confiable.">OP atrasadas</th>
+                    <th className={thR} title="Unidades de OP planificadas con fecha ya vencida, sin terminar. Suman a la posición proyectada, aunque su fecha no es confiable.">OP atrasadas</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -425,10 +425,11 @@ function Inner() {
                     <th className={th} title="Color del block de poliéter, de la columna ColorBlock de la hoja ConfigKanban. Pasá el mouse por el color de cada fila para ver la placa de la lista de materiales.">Color</th>
                     <th className={thR} title="Cantidad a mano en Odoo (qty_available).">Stock</th>
                     <th className={thR} title="Cantidad en órdenes de fabricación con fecha planificada, no canceladas ni terminadas (incluye las vencidas y las posteriores al horizonte de reposición). No es lo que suma al pronóstico.">Planificado</th>
-                    <th className={thR} title="OP con fecha entre hoy y hoy + L (horizonte de reposición): lo único que suma al pronóstico. No cuenta la vencida, la sin planificar (2100), la cancelada ni la terminada.">OP factible</th>
+                    <th className={thR} title="OP con fecha entre hoy y hoy + L (horizonte de reposición). Suma al pronóstico. No cuenta la vencida (va en su columna), la sin planificar (2100), la cancelada ni la terminada.">OP factible</th>
+                    <th className={thR} title="OP con fecha planificada ya pasada que todavía no se terminaron ni cancelaron. Suman al pronóstico: se siguen fabricando.">OP vencidas</th>
                     <th className={thR} title="OP pendientes sin planificar (fecha 2100). Se muestran aparte y no suman.">OP sin planificar</th>
                     <th className={thR} title="Cantidad saliente: pedidos confirmados todavía no entregados (outgoing_qty de Odoo).">Pend. entrega</th>
-                    <th className={thR} title="Stock + OP factible − pendiente de entrega.">Pronóstico</th>
+                    <th className={thR} title="Stock + OP factible + OP vencidas − pendiente de entrega.">Pronóstico</th>
                     <th className={thR} title="Unidades pedidas en pedidos confirmados en los últimos 90 días corridos (incluido hoy). Es lo pedido, no lo despachado.">Demanda 90 d</th>
                     <th className={thR} title="Demanda 90 d ÷ 90.">Por día</th>
                     <th className={thR} title="L: días de reposición real, de la orden autorizada al ingreso apto a existencia. Hoy es un SUPUESTO de piloto (Comfort 1, Select 2, otros 3) hasta que Planificación lo valide: no es pedido a entrega ni fecha planificada a fin de OP.">L reposición (d)</th>
@@ -449,6 +450,7 @@ function Inner() {
                       <td className={tdR}>{n0.format(p.stock)}</td>
                       <td className={tdR}>{n0.format(p.planificada)}</td>
                       <td className={tdR}>{n0.format(p.opFactible)}</td>
+                      <td className={tdR}>{p.planificadaAtrasada > 0 ? n0.format(p.planificadaAtrasada) : '—'}</td>
                       <td className={tdR}>{p.opSinPlanificar > 0 ? n0.format(p.opSinPlanificar) : '—'}</td>
                       <td className={tdR}>{n0.format(p.saliente)}</td>
                       <td className={`${tdR} font-semibold`}>{n0.format(p.pronostico)}</td>

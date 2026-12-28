@@ -18,7 +18,7 @@ import parametros from '@/data/kanban-parametros.json';
  *  - L = días de reposición real (supuesto declarado por modelo: Comfort 1, Select 2, otros 3), no pedido a entrega ni fecha planificada a fin de OP.
  *  - Punto de pedido = percentil 95 de la demanda acumulada en ventanas de L días. Seguridad = max(0, PP − demanda media × L), acotada a PP.
  *    Máximo = max(PP, percentil 95 de la demanda acumulada en ventanas de L + 1 días). Sin demanda: "Sin nivel" (excepción, no se fabrica sobre una señal inventada).
- *  - Pronóstico = stock a mano + OP factible (fecha de hoy hasta hoy + L) − pendiente de entrega. No suma la OP vencida, la sin planificar (2100) ni la posterior al horizonte.
+ *  - Pronóstico = stock a mano + OP factible (fecha de hoy hasta hoy + L) + OP vencidas (fecha ya pasada, sin terminar) − pendiente de entrega. No suma la sin planificar (2100) ni la posterior al horizonte.
  *  - Los niveles NO se escalan. La capacidad (2.000 físicas = 1.800 Kanban + 200 reserva No Kanban, bases incluidas) se compara aparte en kanban-capacidad.ts.
  *  - Estado: pronóstico ≤ seguridad rojo, ≤ punto de pedido amarillo, ≤ máximo verde, más que eso lila.
  */
@@ -50,7 +50,7 @@ export interface KanbanProducto {
   stock: number;
   saliente: number;
   planificada: number;
-  /** Parte de `planificada` con fecha ya vencida (OP atrasada): no es disponibilidad inmediata ni fecha confiable. */
+  /** Parte de `planificada` con fecha ya vencida (OP atrasada, sin terminar). Suma al pronóstico junto con la OP factible. */
   planificadaAtrasada: number;
   pronostico: number;
   /** Costo unitario a costo contable (promedio de las capas de valoración con stock; si no hay, el costo estándar de la ficha). null = sin dato. */
@@ -66,7 +66,7 @@ export interface KanbanProducto {
   leadTotal: number;
   /** Niveles reales, sin factor de capacidad. */
   stockSeguridad: number;
-  /** Cantidad de OP con fecha dentro del horizonte de reposición (hoy a hoy + L): la única que suma a la posición. */
+  /** Cantidad de OP con fecha dentro del horizonte de reposición (hoy a hoy + L). Suma a la posición, igual que las vencidas. */
   opFactible: number;
   /** Cantidad de OP pendientes sin planificar (fecha 2100). No suma a la posición. */
   opSinPlanificar: number;
@@ -453,7 +453,9 @@ async function cargarKanban(): Promise<KanbanData> {
     const delCapas = costoCapas.get(p.id);
     const costoUnitario = delCapas ?? (p.standard_price > 0 ? p.standard_price : null);
     const costoOrigen: KanbanProducto['costoOrigen'] = delCapas !== undefined ? 'capas de valoración' : costoUnitario !== null ? 'costo estándar (aproximado)' : 'sin dato';
-    const pronostico = p.qty_available + opFactible - p.outgoing_qty;
+    // Las OP vencidas (fecha planificada ya pasada, sin terminar) suman: la planta las sigue fabricando (pedido de Logística, 28/12).
+    const opVencida = planificadaAtrasada.get(p.id) ?? 0;
+    const pronostico = p.qty_available + opFactible + opVencida - p.outgoing_qty;
     const estado: EstadoKanban = niv.conNivel ? estadoPorPosicion(pronostico, ss, pp, max) : 'Sin nivel';
     return {
       id: p.id,
