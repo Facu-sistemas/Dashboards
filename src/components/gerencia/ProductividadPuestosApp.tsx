@@ -19,7 +19,7 @@ type Vista = 'planta' | 'living' | 'colchones' | 'apoyo';
 const VISTAS: { key: 'planta' | 'living' | 'colchones'; label: string; nota: string }[] = [
   { key: 'planta', label: 'Planta', nota: 'Todo lo producido ÷ lo fichado en Producción (incluye apoyo y almacén).' },
   { key: 'living', label: 'Living', nota: 'Sillones terminados (sin TAP ni piezas, que ya están dentro de su tiempo) ÷ fichado en Living.' },
-  { key: 'colchones', label: 'Colchones y Espumado', nota: 'Colchones y bases terminados (sin semielaborados) ÷ fichado en Colchones y Espumado.' },
+  { key: 'colchones', label: 'Colchones y Espumado', nota: 'Colchones y bases terminados (sin semielaborados) más los bloques de poliéster (PI / Block Espuma, donde está cargado el tiempo del espumado) ÷ fichado en Colchones y Espumado.' },
 ];
 
 const ORIGEN_PROD =

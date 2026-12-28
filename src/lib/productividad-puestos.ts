@@ -79,18 +79,34 @@ function sectorDeDepartamento(nombre: string): Sector | null {
   return 'apoyo';
 }
 
-/** «PI» a secas son los semielaborados de sillón (TAP, PIP, PIC); «PI / …» los de colchones y bases. */
+/**
+ * Bloques de poliéster (espumado). Son semielaborados, pero el tiempo del espumado está cargado en el bloque y NO en el
+ * colchón terminado, así que tienen que sumar a Colchones y Espumado.
+ */
+export const CATEGORIA_BLOQUE_POLIESTER = 'PI / Block Espuma';
+
+function esBloquePoliester(categ: string): boolean {
+  return categ.toLowerCase() === CATEGORIA_BLOQUE_POLIESTER.toLowerCase();
+}
+
+/**
+ * «PI» a secas son los semielaborados de sillón (TAP, PIP, PIC); «PI / …» los de colchones y bases.
+ * El bloque de poliéster no cuenta como semielaborado acá: ver `CATEGORIA_BLOQUE_POLIESTER`.
+ */
 export function esSemielaborado(categ: string): boolean {
+  if (esBloquePoliester(categ)) return false;
   return categ === 'PI' || /^PI \//i.test(categ);
 }
 
 /**
  * Solo el producto terminado entra en la productividad. Los semielaborados (TAP, PIP, PIC…) no: sus horas ya están
  * dentro del tiempo del producto final, y sumarlos duplicaba horas y inflaba el %.
+ * Excepción: el bloque de poliéster, cuyo tiempo (el espumado) no está en ningún producto final.
  */
 export function sectorDeCategoria(categ: string): Sector | null {
   if (/^sill[oó]n/i.test(categ)) return 'living';
   if (/^colchones/i.test(categ)) return 'colchones';
+  if (esBloquePoliester(categ)) return 'colchones';
   return null;
 }
 
@@ -129,9 +145,12 @@ export async function getProductividadPuestos(periodo: string): Promise<Producti
           ['date_finished', '>=', inicio],
           ['date_finished', '<', fin],
           // Solo producto terminado de Living y Colchones: los semielaborados (PI…) no cuentan y son ~80% de las órdenes del año.
+          // Más los bloques de poliéster, que llevan el tiempo del espumado.
+          '|',
           '|',
           ['x_studio_categoria_producto_r.complete_name', '=ilike', 'sill%'],
           ['x_studio_categoria_producto_r.complete_name', '=ilike', 'colchones%'],
+          ['x_studio_categoria_producto_r.complete_name', '=ilike', CATEGORIA_BLOQUE_POLIESTER],
         ],
         fields: ['date_finished', 'estimated_time', 'product_qty', 'product_id', 'x_studio_categoria_producto_r'],
       }),
