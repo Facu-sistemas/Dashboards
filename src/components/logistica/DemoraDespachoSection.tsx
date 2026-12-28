@@ -23,13 +23,17 @@ interface Resp {
   saldoInicialNegativo: number;
 }
 interface Linea {
+  movimiento: number;
   producto: number;
   remito: string;
   pedido: string;
+  linea: string;
   cliente: string;
   zona: string;
   despacho: string;
   cantidad: number;
+  demanda: string | null;
+  ingreso: string | null;
   inicio: string | null;
   fuente: 'demanda' | 'disponibilidad' | null;
   dias: number | null;
@@ -206,8 +210,8 @@ export default function DemoraDespachoSection({ year, periodo, nMeses }: Props) 
         return !!p && (f.politica === 'todos' || (f.politica === 'kanban') === p.kanban) && (f.familia === 'todas' || f.familia === p.familia) && (f.producto === 0 || f.producto === p.id) && (zonaSel === null || l.zona === zonaSel);
       });
       const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const cab = ['Producto', 'Categoría', 'Política', 'Remito', 'Pedido', 'Cliente', 'Región', 'Despacho', 'Cantidad', 'Inicio', 'Fuente del inicio', 'Días', 'Motivo no calculable'];
-      const csv = [cab.map(esc).join(';'), ...filas.map((l) => { const p = prods.get(l.producto)!; return [p.nombre, p.categoria, p.kanban ? 'Kanban' : 'No Kanban', l.remito, l.pedido, l.cliente, l.zona, l.despacho, String(l.cantidad).replace('.', ','), l.inicio ?? '', l.fuente ?? '', l.dias ?? '', l.motivo ? ETIQUETA_MOTIVO[l.motivo] : ''].map(esc).join(';'); })].join('\r\n');
+      const cab = ['Movimiento (stock.move)', 'Producto', 'Categoría', 'Política', 'Remito', 'Pedido', 'Línea del pedido', 'Cliente', 'Región', 'Fecha de demanda (confirmación)', 'Fecha de ingreso apto', 'Fuente del inicio', 'Inicio', 'Fecha de despacho', 'Cantidad', 'Días', 'Motivo no calculable'];
+      const csv = [cab.map(esc).join(';'), ...filas.map((l) => { const p = prods.get(l.producto)!; return [l.movimiento, p.nombre, p.categoria, p.kanban ? 'Kanban' : 'No Kanban', l.remito, l.pedido, l.linea, l.cliente, l.zona, l.demanda ?? '', l.ingreso ?? '', l.fuente ?? '', l.inicio ?? '', l.despacho, String(l.cantidad).replace('.', ','), l.dias ?? '', l.motivo ? ETIQUETA_MOTIVO[l.motivo] : ''].map(esc).join(';'); })].join('\r\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
       a.download = `LOG05-demora-logistica-${year}-${desde + 1}-${hasta + 1}.csv`;
@@ -448,7 +452,7 @@ export default function DemoraDespachoSection({ year, periodo, nMeses }: Props) 
           <div className={tarjeta}>
             <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
               <h4 className="text-sm font-semibold text-slate-100">Por producto · {periodoTxt}</h4>
-              <button type="button" onClick={exportar} disabled={exportando} className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50" title="Descarga todas las porciones de remito del período con los filtros elegidos: producto, remito, pedido, cliente, región, fecha de inicio, fuente del inicio, despacho y días. No se limita a 300 renglones.">
+              <button type="button" onClick={exportar} disabled={exportando} className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50" title="Descarga todas las porciones de remito del período con los filtros elegidos: movimiento, producto, remito, pedido y línea, cliente, región, fecha de demanda, fecha de ingreso apto, fuente del inicio, despacho, cantidad, días y motivo de exclusión. No se limita a 300 renglones.">
                 {exportando ? 'Preparando…' : 'Exportar todas las unidades (CSV)'}
               </button>
             </div>

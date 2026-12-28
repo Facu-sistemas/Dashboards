@@ -35,11 +35,15 @@ export function diferenciaDias(desde: string, hasta: string): number {
 export interface Llegada {
   fecha: string;
   cantidad: number;
+  /** Momento exacto (UTC) del movimiento: desempata el orden de la cola dentro del mismo día. */
+  t?: string;
 }
 
 export interface Salida {
   id: number;
   fecha: string;
+  /** Momento exacto (UTC) del movimiento: desempata el orden dentro del mismo día. */
+  t?: string;
   cantidad: number;
   /** Despacho a cliente (cuenta para el indicador). Falso = otra salida de stock (ajuste, scrap…): solo consume unidades de la cola. */
   aCliente: boolean;
@@ -65,6 +69,9 @@ export interface Tramo {
   fuente: 'demanda' | 'disponibilidad' | null;
   dias: number | null;
   motivo?: MotivoNoCalculable;
+  /** Auditoría: fecha de la demanda confirmada y fecha en que la unidad quedó disponible en el depósito apto (cuando se conocen). */
+  demanda?: string | null;
+  ingreso?: string | null;
 }
 
 interface Unidad {
@@ -85,11 +92,11 @@ export function asignarInicios(p: { stockInicial: number; inicioHistoria: string
 export function reconstruirCola(p: { stockInicial: number; inicioHistoria: string; llegadas: Llegada[]; salidas: Salida[] }): { tramos: Tramo[]; restante: Llegada[] } {
   const cola: Unidad[] = [];
   if (p.stockInicial > 0) cola.push({ fecha: p.inicioHistoria, restante: p.stockInicial });
-  for (const l of [...p.llegadas].filter((x) => x.cantidad > 0).sort((a, b) => a.fecha.localeCompare(b.fecha))) cola.push({ fecha: l.fecha, restante: l.cantidad });
+  for (const l of [...p.llegadas].filter((x) => x.cantidad > 0).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.t ?? '').localeCompare(b.t ?? ''))) cola.push({ fecha: l.fecha, restante: l.cantidad });
   let frente = 0;
   const tramos: Tramo[] = [];
 
-  for (const s of [...p.salidas].filter((x) => x.cantidad > 0).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id)) {
+  for (const s of [...p.salidas].filter((x) => x.cantidad > 0).sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.t ?? '').localeCompare(b.t ?? '') || a.id - b.id)) {
     let falta = s.cantidad;
     while (falta > 1e-9) {
       while (frente < cola.length && cola[frente]!.restante <= 1e-9) frente++;
@@ -107,17 +114,17 @@ export function reconstruirCola(p: { stockInicial: number; inicioHistoria: strin
       falta -= q;
       if (!s.aCliente) continue;
       if (s.demanda === null) {
-        tramos.push({ salida: s.id, cantidad: q, inicio: null, fuente: null, dias: null, motivo: 'sin-pedido' });
+        tramos.push({ salida: s.id, cantidad: q, inicio: null, fuente: null, dias: null, motivo: 'sin-pedido', demanda: null, ingreso: u.fecha });
         continue;
       }
       const porDemanda = s.demanda >= u.fecha;
       const inicio = porDemanda ? s.demanda : u.fecha;
       const dias = diferenciaDias(inicio, s.fecha);
       if (dias < 0) {
-        tramos.push({ salida: s.id, cantidad: q, inicio, fuente: null, dias: null, motivo: 'inicio-posterior' });
+        tramos.push({ salida: s.id, cantidad: q, inicio, fuente: null, dias: null, motivo: 'inicio-posterior', demanda: s.demanda, ingreso: u.fecha });
         continue;
       }
-      tramos.push({ salida: s.id, cantidad: q, inicio, fuente: porDemanda ? 'demanda' : 'disponibilidad', dias });
+      tramos.push({ salida: s.id, cantidad: q, inicio, fuente: porDemanda ? 'demanda' : 'disponibilidad', dias, demanda: s.demanda, ingreso: u.fecha });
     }
   }
   return { tramos, restante: cola.filter((u) => u.restante > 1e-9).map((u) => ({ fecha: u.fecha, cantidad: u.restante })) };

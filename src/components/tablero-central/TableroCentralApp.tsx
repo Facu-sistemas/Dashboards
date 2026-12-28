@@ -280,8 +280,8 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
                 `${formatearValor(ind, valor!)} de la facturación`
               ) : (
                 <>
-                  Objetivo {formatearValor(ind, f.objetivo)}
-                  {valor != null && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, f.objetivo)}</span>}
+                  {ind.objetivoPendiente ? 'Objetivo a definir' : `Objetivo ${formatearValor(ind, f.objetivo)}`}
+                  {valor != null && !ind.objetivoPendiente && <span className="ml-1.5 font-bold" style={{ color }}>{desvio(valor, f.objetivo)}</span>}
                 </>
               )}
             </div>
@@ -338,7 +338,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
           aria-label={`Ver detalle de ${ind.nombre}`}
           onClick={() => {
             try {
-              sessionStorage.setItem(CLAVE_VOLVER, JSON.stringify({ destino: ind.destino === '/compras/compras-mp' ? '/test/compras-mp-test' : new URL(ind.destino!, location.origin).pathname, volver: volverA, ancla: ANCLAS[ind.id], plan: { id: ind.id, codigo: f.codigo, estado, valor, objetivo: f.objetivo, mesTexto: periodo === 'mes' ? nombreMes(mes) : (etiquetaPeriodo(periodo, mes) ?? nombreMes(mes)) } }));
+              sessionStorage.setItem(CLAVE_VOLVER, JSON.stringify({ destino: new URL(ind.destino!, location.origin).pathname, volver: volverA, ancla: ANCLAS[ind.id], plan: { id: ind.id, codigo: f.codigo, estado, valor, objetivo: f.objetivo, mesTexto: periodo === 'mes' ? nombreMes(mes) : (etiquetaPeriodo(periodo, mes) ?? nombreMes(mes)) } }));
             } catch {
               /* sin sessionStorage no hay botón de volver; el link anda igual */
             }

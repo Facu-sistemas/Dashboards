@@ -27,6 +27,8 @@ const TTL_CERRADO_MS = 6 * 60 * 60_000;
 const NO_APTA = /Control de calidad|En reparacion|Entrada|PRE-PRODUCCION|Preproducci|OFICINA|Poliester/i;
 
 export const BLOCK_ESPUMA_CATEG_ID = 26;
+/** Fichas que no son producto terminado despachable aunque cuelguen de una categoría de venta (insumo de oficina, producto de prueba). Mismo criterio en LOG 04. */
+export const FICHAS_EXCLUIDAS = /PRODUCTO DE PRUEBA|PLOTTER/i;
 const mesActual = () => getArgentinaTodayIso().slice(0, 7);
 const utcInicioDia = (iso: string) => `${iso} 0${ARG_UTC_OFFSET_H}:00:00`;
 const fechaArgentina = (utc: string) => new Date(Date.parse(`${utc.replace(' ', 'T')}Z`) - ARG_UTC_OFFSET_H * 3_600_000).toISOString().slice(0, 10);
@@ -56,13 +58,20 @@ export interface RegistroLog05 {
 
 /** Una porción de un remito con su inicio y sus días (auditoría). */
 export interface LineaLog05 {
+  /** Identificador del movimiento de stock (stock.move) del despacho. */
+  movimiento: number;
   producto: number;
   remito: string;
   pedido: string;
+  /** Línea del pedido de venta (sale.order.line). */
+  linea: string;
   cliente: string;
   zona: string;
   despacho: string;
   cantidad: number;
+  /** Fecha de confirmación del pedido (demanda) y fecha en que la unidad quedó disponible en el depósito apto. */
+  demanda: string | null;
+  ingreso: string | null;
   inicio: string | null;
   fuente: 'demanda' | 'disponibilidad' | null;
   dias: number | null;
@@ -126,7 +135,10 @@ async function calcularAnio(year: number): Promise<Pasada> {
       ['state', '=', 'done'],
       ['location_dest_id.complete_name', '=', CUSTOMERS],
       ['picking_id.picking_type_code', '=', 'outgoing'],
+      // Los remitos con origen "Devolución de WH/IN/…" no son despachos, salvo que el movimiento esté ligado a una línea de pedido de venta (hay casos así a clientes reales).
+      '|',
       ['picking_id.origin', 'not ilike', 'Devolución'],
+      ['sale_line_id', '!=', false],
       ['date', '>=', desdeUtc],
       ['date', '<', utcInicioDia(finExcl)],
     ],
@@ -161,7 +173,7 @@ async function calcularAnio(year: number): Promise<Pasada> {
   const productos = new Map<number, ProductoLog05>();
   for (const r of prodRows) {
     const fam = r.categ_id ? familias.get(r.categ_id[0]) : undefined;
-    if (!r.categ_id || !fam || fam === 'otros' || bloques.has(r.categ_id[0])) continue;
+    if (!r.categ_id || !fam || fam === 'otros' || bloques.has(r.categ_id[0]) || FICHAS_EXCLUIDAS.test(r.display_name)) continue;
     productos.set(r.id, {
       id: r.id,
       nombre: r.display_name,
@@ -181,8 +193,8 @@ async function calcularAnio(year: number): Promise<Pasada> {
     pids,
     CHUNK
   );
-  const salidasRows = await searchReadPorLotes<Mov & { location_dest_id: [number, string] }>(
-    { model: 'stock.move', domain: [...dominioBase, ['location_id', 'in', aptas], ['location_dest_id', 'not in', aptas], ['location_dest_id.complete_name', '!=', CUSTOMERS]], fields: ['product_id', 'quantity', 'date'] },
+  const salidasRows = await searchReadPorLotes<Mov>(
+    { model: 'stock.move', domain: [...dominioBase, ['location_id', 'in', aptas], ['location_dest_id', 'not in', aptas]], fields: ['product_id', 'quantity', 'date'] },
     'product_id',
     pids,
     CHUNK
@@ -218,7 +230,7 @@ async function calcularAnio(year: number): Promise<Pasada> {
   for (const m of llegadasRows) {
     if (!(m.quantity > 0)) continue;
     const l = llegPor.get(m.product_id[0]) ?? [];
-    l.push({ fecha: fechaArgentina(m.date), cantidad: m.quantity });
+    l.push({ fecha: fechaArgentina(m.date), t: m.date, cantidad: m.quantity });
     llegPor.set(m.product_id[0], l);
     totalLlegadas.set(m.product_id[0], (totalLlegadas.get(m.product_id[0]) ?? 0) + m.quantity);
   }
@@ -230,12 +242,15 @@ async function calcularAnio(year: number): Promise<Pasada> {
     salPor.set(pid, l);
     totalSalidas.set(pid, (totalSalidas.get(pid) ?? 0) + s.cantidad);
   };
-  for (const m of salidasRows) if (m.quantity > 0) sumarSalida(m.product_id[0], { id: m.id, fecha: fechaArgentina(m.date), cantidad: m.quantity, aCliente: false, demanda: null });
+  // Toda salida del depósito apto consume unidades de la cola, también las que van a Partners/Customers pero no son despachos del indicador (devoluciones a
+  // proveedor, remitos con origen "Devolución"): si no consumieran, quedarían unidades viejas fantasma al frente de la cola y inflarían las demoras.
+  const idsDespacho = new Set(entregasElegibles.map((e) => e.id));
+  for (const m of salidasRows) if (m.quantity > 0 && !idsDespacho.has(m.id)) sumarSalida(m.product_id[0], { id: m.id, fecha: fechaArgentina(m.date), t: m.date, cantidad: m.quantity, aCliente: false, demanda: null });
   const metaSalida = new Map<number, Entrega>();
   for (const e of entregasElegibles) {
     metaSalida.set(e.id, e);
     const so = e.sale_line_id ? orden.get(ordenDeLinea.get(e.sale_line_id[0]) ?? -1) : undefined;
-    sumarSalida(e.product_id[0], { id: e.id, fecha: fechaArgentina(e.date), cantidad: e.quantity, aCliente: true, demanda: so?.date_order ? fechaArgentina(so.date_order) : null });
+    sumarSalida(e.product_id[0], { id: e.id, fecha: fechaArgentina(e.date), t: e.date, cantidad: e.quantity, aCliente: true, demanda: so?.date_order ? fechaArgentina(so.date_order) : null });
   }
   const stockHoy = new Map<number, number>();
   for (const q of quants) stockHoy.set(q.product_id[0], (stockHoy.get(q.product_id[0]) ?? 0) + q.quantity);
@@ -283,13 +298,17 @@ async function calcularAnio(year: number): Promise<Pasada> {
         if (t.dias === null) r.nc[t.motivo ?? 'sin-stock-reconstruido'] = (r.nc[t.motivo ?? 'sin-stock-reconstruido'] ?? 0) + t.cantidad;
         else r.h[t.dias] = (r.h[t.dias] ?? 0) + t.cantidad;
         lineasMes.get(mes)?.push({
+          movimiento: e.id,
           producto: pid,
           remito: e.picking_id ? e.picking_id[1] : `Mov. ${e.id}`,
           pedido: so?.name ?? '—',
+          linea: e.sale_line_id ? e.sale_line_id[1] : '—',
           cliente: so?.partner_id ? so.partner_id[1] : '—',
           zona: zona ? zona[1] : 'Sin región',
           despacho: fecha,
           cantidad: Math.round(t.cantidad * 1000) / 1000,
+          demanda: t.demanda ?? null,
+          ingreso: t.ingreso ?? null,
           inicio: t.inicio,
           fuente: t.fuente,
           dias: t.dias,
@@ -303,7 +322,7 @@ async function calcularAnio(year: number): Promise<Pasada> {
 }
 
 export function getDemoraDespachoMes(mes: string): Promise<MesLog05> {
-  return conCachePersistente('log05a', mes, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, async () => {
+  return conCachePersistente('log05c', mes, mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS, async () => {
     if (mes > mesActual()) return vacioMes(mes);
     return (await pasadaAnio(Number(mes.slice(0, 4)))).meses.get(mes) ?? vacioMes(mes);
   });

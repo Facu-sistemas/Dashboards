@@ -167,3 +167,57 @@ describe('LOG 05 · estadísticas', () => {
     expect(dentroDeMeta({}, 3.5)).toBeNull();
   });
 });
+
+describe('LOG 05 · conciliación con la reconstrucción FIFO de noviembre (informe del 24/12)', () => {
+  it('caso control Corona WH/OUT/21032: 8 unidades disponibles el 20/11 y 145 el 24/11 con pedido del 17/11 = 32 unidades-día = 0,209 días', () => {
+    const tramos = asignarInicios({
+      stockInicial: 0,
+      inicioHistoria: '2026-01-01',
+      llegadas: [
+        { fecha: '2026-11-20', cantidad: 8 },
+        { fecha: '2026-11-24', cantidad: 145 },
+      ],
+      salidas: [{ id: 1, fecha: '2026-11-24', cantidad: 153, aCliente: true, demanda: '2026-11-17' }],
+    });
+    const g = grupoDe(tramos);
+    expect(g.s).toBe(32);
+    expect(g.calculables).toBe(153);
+    expect(estadisticas(g).promedio).toBeCloseTo(0.2092, 3);
+  });
+
+  it('una salida a cliente que no es despacho del indicador (devolución a proveedor) igual consume la cola: no deja unidades viejas fantasma al frente', () => {
+    const llegadas = [
+      { fecha: '2026-10-01', cantidad: 10 },
+      { fecha: '2026-11-20', cantidad: 5 },
+    ];
+    const conConsumo = asignarInicios({
+      stockInicial: 0,
+      inicioHistoria: '2026-01-01',
+      llegadas,
+      salidas: [
+        { id: 1, fecha: '2026-10-05', cantidad: 10, aCliente: false, demanda: null },
+        { id: 2, fecha: '2026-11-24', cantidad: 5, aCliente: true, demanda: '2026-10-02' },
+      ],
+    });
+    expect(grupoDe(conConsumo).s).toBe(20); // inicio 20/11 → 4 días × 5 unidades
+    const sinConsumo = asignarInicios({ stockInicial: 0, inicioHistoria: '2026-01-01', llegadas, salidas: [{ id: 2, fecha: '2026-11-24', cantidad: 5, aCliente: true, demanda: '2026-10-02' }] });
+    expect(grupoDe(sinConsumo).s).toBeGreaterThan(100); // sin consumir, atiende con las 10 unidades de octubre
+  });
+
+  it('el orden dentro del mismo día lo da la hora del movimiento, no el id', () => {
+    const tramos = asignarInicios({
+      stockInicial: 0,
+      inicioHistoria: '2026-01-01',
+      llegadas: [
+        { fecha: '2026-11-03', t: '2026-11-03 18:00:00', cantidad: 1 },
+        { fecha: '2026-11-02', t: '2026-11-02 12:00:00', cantidad: 1 },
+      ],
+      salidas: [
+        { id: 9, fecha: '2026-11-05', t: '2026-11-05 10:00:00', cantidad: 1, aCliente: true, demanda: '2026-11-01' },
+        { id: 1, fecha: '2026-11-05', t: '2026-11-05 15:00:00', cantidad: 1, aCliente: true, demanda: '2026-11-01' },
+      ],
+    });
+    expect(tramos.find((t) => t.salida === 9)?.dias).toBe(3); // sale primero (10:00) y se lleva la unidad del 2/11
+    expect(tramos.find((t) => t.salida === 1)?.dias).toBe(2);
+  });
+});

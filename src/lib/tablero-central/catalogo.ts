@@ -42,6 +42,8 @@ export interface Indicador {
   etiquetaDestacado?: string;
   /** Con destacarSecundario: lo que sigue al valor en el renglón chico (por defecto «de la facturación»). */
   sufijoDestacado?: string;
+  /** El objetivo todavía no está acordado: el valor se muestra pero el semáforo no lo evalúa (queda neutro) y la tarjeta dice «Objetivo a definir». */
+  objetivoPendiente?: boolean;
   /** De dónde sale el objetivo del mes cuando no es el fijo (por defecto «Odoo»). */
   origenObjetivo?: string;
   /** Clave en resolvers/index.ts. null = todavía sin dato real. */
@@ -256,6 +258,7 @@ export const INDICADORES: Indicador[] = [
     unidad: "$M",
     decimales: 1,
     objetivo: 0,
+    objetivoPendiente: true,
     direccion: '-',
     tolerancia: 0,
     acumulado: false,
@@ -265,26 +268,6 @@ export const INDICADORES: Indicador[] = [
     fuenteDato: "Logística > Composición del stock (capas de valoración, movimientos y pedidos de venta de Odoo)",
     destino: "/logistica/rotacion-stock",
     resolver: "capitalListoDespachar",
-  },
-  {
-    id: 'participacion-kanban',
-    area: 'log',
-    sector: "Logística",
-    tipo: 'd',
-    nombre: "Participación Kanban en stock físico",
-    descripcion: "Unidades físicas de colchones Kanban sobre el total de Colchones (espuma, EPS, resortes y bases) al fin del mes",
-    unidad: "%",
-    decimales: 1,
-    objetivo: 70,
-    direccion: '+',
-    tolerancia: 0,
-    acumulado: false,
-    formula: "Unidades físicas de productos Kanban ÷ unidades físicas totales de la macro Colchones (espuma, EPS, resortes y bases, sin materias primas, PI ni scrap) al fin del mes (hoy en el mes en curso). Solo unidades: no usa dinero ni volumen equivalente. Kanban = colchón activo y vendible sin la ruta MTO en Odoo (clasificación actual). Objetivo inicial ≥ 70 %, configurable. Es un resultado compartido con Planificación y Producción, no una evaluación exclusiva de Logística. No confundir con la cobertura elegible de demanda (~80 %). Piloto: pendiente conciliar con Inventario a fecha de Odoo",
-    frecuencia: "Mensual",
-    responsable: "Jefe de Logística",
-    fuenteDato: "Logística > Kanban (stock físico: capas de valoración y fichas de producto de Odoo)",
-    destino: "/logistica/kanban",
-    resolver: "participacionKanban",
   },
   {
     id: 'demora-produccion-remito',
@@ -305,6 +288,26 @@ export const INDICADORES: Indicador[] = [
     fuenteDato: "Logística > Cumplimiento de entrega (movimientos de stock, pedidos de venta y remitos de Odoo)",
     destino: "/logistica/cumplimiento",
     resolver: "demoraLogisticaDespacho",
+  },
+  {
+    id: 'participacion-kanban',
+    area: 'log',
+    sector: "Logística",
+    tipo: 'd',
+    nombre: "Participación Kanban en stock físico",
+    descripcion: "Unidades físicas de colchones Kanban sobre el total de Colchones (espuma, EPS, resortes y bases) al fin del mes",
+    unidad: "%",
+    decimales: 1,
+    objetivo: 70,
+    direccion: '+',
+    tolerancia: 0,
+    acumulado: false,
+    formula: "Unidades físicas de productos Kanban ÷ unidades físicas totales de la macro Colchones (espuma, EPS, resortes y bases, sin materias primas, PI ni scrap) al fin del mes (hoy en el mes en curso). Solo unidades: no usa dinero ni volumen equivalente. Kanban = colchón activo y vendible sin la ruta MTO en Odoo (clasificación actual). Objetivo inicial ≥ 70 %, configurable. Es un resultado compartido con Planificación y Producción, no una evaluación exclusiva de Logística. No confundir con la cobertura elegible de demanda (~80 %). Piloto: pendiente conciliar con Inventario a fecha de Odoo",
+    frecuencia: "Mensual",
+    responsable: "Jefe de Logística",
+    fuenteDato: "Logística > Kanban (stock físico: capas de valoración y fichas de producto de Odoo)",
+    destino: "/logistica/kanban",
+    resolver: "participacionKanban",
   },
   {
     id: 'carga-m3',
@@ -720,18 +723,18 @@ export const INDICADORES: Indicador[] = [
     sector: "Compras",
     tipo: 'c',
     nombre: "Cumplimiento del presupuesto de compras",
-    descripcion: "Ejecutado vs proyectado, mensual y acumulado",
+    descripcion: "Comprado en el mes contra el presupuesto de compras",
     unidad: "%",
     decimales: 1,
     objetivo: 100,
     direccion: '-',
     tolerancia: 0.05,
     acumulado: false,
-    formula: "Compras ejecutadas / presupuesto de compras proyectado × 100 (mensual y acumulado del año)",
+    formula: "Recibido de proveedores en el mes (remitos menos devoluciones, al precio del presupuesto) ÷ presupuesto de compras del mes (compra nueva + lo ya pedido) × 100. En el mes en curso, lo recibido hasta hoy",
     frecuencia: "Mensual",
     responsable: "Responsable de Compras",
-    fuenteDato: "ERP: compras y presupuesto",
-    destino: "/compras/compras-mp",
+    fuenteDato: "Compras > Resumen: remitos de Odoo contra el Plan de compras fijado antes de empezar el mes (hasta diciembre 2026, el presupuesto aprobado de materia prima)",
+    destino: "/compras/resumen",
     resolver: "presupuestoCompras",
   },
   {

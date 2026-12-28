@@ -4,7 +4,7 @@ import { conCachePersistente } from '@/lib/cache-persistente';
 import { addDaysIso } from '@/lib/date';
 import { COLCHONES_CATEG_IDS, LIVING_CATEG_IDS, getArgentinaTodayIso } from './oee';
 import { familiasDeCategorias } from './logistica-rotacion-politica';
-import { BLOCK_ESPUMA_CATEG_ID, getUbicacionesAptas } from './logistica-demora-despacho';
+import { BLOCK_ESPUMA_CATEG_ID, FICHAS_EXCLUIDAS, getUbicacionesAptas } from './logistica-demora-despacho';
 import { getKanbanData } from './kanban';
 import { reconstruirCola, type Llegada, type Salida } from '@/lib/demora-logistica';
 import { iniciosPendientes, type InicioUnidades, type ProductoCorte } from '@/lib/composicion-stock';
@@ -109,7 +109,7 @@ async function calcular(corte: string, hoy: string): Promise<ComposicionStock> {
   const base = new Map<number, ProductoComposicion>();
   for (const r of fichas) {
     const fam = r.categ_id ? familias.get(r.categ_id[0]) : undefined;
-    if (!r.categ_id || !fam || fam === 'otros' || bloques.has(r.categ_id[0])) continue;
+    if (!r.categ_id || !fam || fam === 'otros' || bloques.has(r.categ_id[0]) || FICHAS_EXCLUIDAS.test(r.display_name)) continue;
     const g = capaDe.get(r.id)!;
     const valor = Number(g.value) || 0;
     base.set(r.id, {
@@ -200,8 +200,8 @@ async function calcular(corte: string, hoy: string): Promise<ComposicionStock> {
     ]);
     const llegPor = new Map<number, Llegada[]>();
     const salPor = new Map<number, Salida[]>();
-    for (const m of lleg) if (m.quantity > 0) llegPor.set(m.product_id[0], [...(llegPor.get(m.product_id[0]) ?? []), { fecha: fechaArgentina(m.date), cantidad: m.quantity }]);
-    for (const m of sal) if (m.quantity > 0) salPor.set(m.product_id[0], [...(salPor.get(m.product_id[0]) ?? []), { id: m.id, fecha: fechaArgentina(m.date), cantidad: m.quantity, aCliente: false, demanda: null }]);
+    for (const m of lleg) if (m.quantity > 0) llegPor.set(m.product_id[0], [...(llegPor.get(m.product_id[0]) ?? []), { fecha: fechaArgentina(m.date), t: m.date, cantidad: m.quantity }]);
+    for (const m of sal) if (m.quantity > 0) salPor.set(m.product_id[0], [...(salPor.get(m.product_id[0]) ?? []), { id: m.id, fecha: fechaArgentina(m.date), t: m.date, cantidad: m.quantity, aCliente: false, demanda: null }]);
     for (const pid of conDemanda) {
       const p = base.get(pid)!;
       const llegadas = llegPor.get(pid) ?? [];

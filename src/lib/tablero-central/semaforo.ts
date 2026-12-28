@@ -3,8 +3,10 @@ import type { Indicador } from './catalogo';
 export type Estado = 'verde' | 'amarillo' | 'rojo' | 'sin-dato';
 
 /** Misma regla que el V3: verde si llega al objetivo, amarillo si queda dentro de la tolerancia, rojo si no. */
-export function estadoDe(ind: Pick<Indicador, 'direccion' | 'tolerancia'>, valor: number | null | undefined, objetivo: number): Estado {
+export function estadoDe(ind: Pick<Indicador, 'direccion' | 'tolerancia'> & { objetivoPendiente?: boolean }, valor: number | null | undefined, objetivo: number): Estado {
   if (valor == null || !Number.isFinite(valor)) return 'sin-dato';
+  // Objetivo todavía no acordado (ej. LOG-04): no se evalúa, el semáforo queda neutro.
+  if (ind.objetivoPendiente) return 'sin-dato';
   if (ind.direccion === '+') {
     if (valor >= objetivo) return 'verde';
     return valor >= objetivo * (1 - ind.tolerancia) ? 'amarillo' : 'rojo';
