@@ -157,6 +157,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'scrap', name: 'Scrap' },
       { slug: 'seguimiento-mo', name: 'Seguimiento MO' },
       { slug: 'lineas-dotacion', name: 'Líneas y dotación' },
+      { slug: 'telas-cortadas', name: 'Telas cortadas' },
       { slug: 'mas-detalles', name: 'Más Detalles' },
     ],
   },

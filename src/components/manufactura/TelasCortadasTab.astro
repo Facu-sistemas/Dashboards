@@ -1,0 +1,14 @@
+---
+import TelasCortadasApp from './telas-corte/TelasCortadasApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Telas cortadas</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Cortes de tela que ya hay en stock de modelos archivados o que casi no salen, cruzados con los pedidos de venta que entran en Odoo: avisa cuándo no hace falta volver a cortar y cuándo hay quiebre.
+    </p>
+  </header>
+
+  <TelasCortadasApp client:only="react" />
+</div>
