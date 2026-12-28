@@ -334,6 +334,22 @@ export interface ResultadoPlan {
   T: { k: number; va: number; a: number; v: number; t: number; kg: number };
 }
 
+/**
+ * Orden de la planilla de bloques a espumar (pedido de Mai, 28/12): por largo (276, 296, 312, 316, 356) y, dentro del mismo largo,
+ * por ancho (188 x 276 antes que 198 x 276); los cilindros (1,80 diám.) al final. Dentro de la misma medida, el orden de los colores
+ * de la tabla de medidas, así un mismo color no queda cortado por los pedidos nuevos.
+ */
+export function compararMedida(a: { i: number; x: Sku }, b: { i: number; x: Sku }): number {
+  const clave = (x: Sku) => {
+    const cil = /CILINDRO|diam/i.test(`${x.c} ${x.m}`) ? 1 : 0;
+    const [ancho = 0, largo = 0] = (x.m.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => +n.replace(',', '.'));
+    return [cil, cil ? 0 : largo, cil ? 0 : ancho];
+  };
+  const ka = clave(a.x), kb = clave(b.x);
+  for (let j = 0; j < ka.length; j++) if (ka[j] !== kb[j]) return ka[j]! - kb[j]!;
+  return a.i - b.i;
+}
+
 export function calcularPlanMai(
   sk: Sku[],
   st: MaiEstado,
@@ -408,5 +424,7 @@ export function calcularPlanMai(
     T.kg += t * r.x.kg;
     if (r.va < r.k) fuera.push(`${r.x.c} ${r.x.m}: ${r.k - r.va}`);
   }
+  /* para mostrar (pantalla y planilla): por medida, de menor a mayor, y los cilindros al final; el reparto de arriba no cambia */
+  filas.sort(compararMedida);
   return { filas, M, U, fuera, tc, T };
 }
