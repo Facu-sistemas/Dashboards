@@ -47,16 +47,21 @@ describe('motor de compras de MP vs planilla', () => {
   });
 });
 
+// Salvedad pedida por Compras (29/12/2026): a los químicos importados (Wanhua) se les cambia el «−30 días» de la planilla por 90 días (el de la OC), así que su plazo y su pago
+// ya no coinciden con ella a propósito. Se los deja afuera de estas dos comparaciones.
+const sinAjusteCompras = (f: { dias: number }) => f.dias >= 0; // en la planilla esos insumos tienen plazo negativo
+
 describe('pago en $ vs planilla', () => {
   it('tipo de compra, plazo y % al emitir', () => {
     fixture.insumos.forEach((f, i) => {
+      if (!sinAjusteCompras(f)) return;
       expect(out[i]!.compraTipo, `tipo ${f.n}`).toBe(f.tipo);
       expect(cerca(out[i]!.diasPago, f.dias), `dias ${f.n}`).toBe(true);
       expect(cerca(out[i]!.pctEmitir, f.fo), `fo ${f.n}`).toBe(true);
     });
   });
   it('pago de cada mes', () => {
-    fixture.insumos.forEach((f, i) => f.pago.forEach((v, k) => expect(cerca(out[i]!.pago[k]!, v), `pago ${f.n} mes ${k}: ${out[i]!.pago[k]} vs ${v}`).toBe(true)));
+    fixture.insumos.forEach((f, i) => sinAjusteCompras(f) && f.pago.forEach((v, k) => expect(cerca(out[i]!.pago[k]!, v), `pago ${f.n} mes ${k}: ${out[i]!.pago[k]} vs ${v}`).toBe(true)));
   });
 });
 
