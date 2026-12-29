@@ -35,6 +35,7 @@ export async function leerEstadoDotacion(): Promise<{ disponible: boolean; estad
       asig: v.asig ?? {},
       roles: v.roles ?? {},
       cubre: v.cubre ?? {},
+      historial: Array.isArray(v.historial) ? v.historial : [],
     },
     actualizado: String(data.updated_at),
   };

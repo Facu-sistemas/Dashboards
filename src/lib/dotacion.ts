@@ -52,7 +52,18 @@ export interface EstadoDotacion {
   roles: Record<string, RolDotacion>;
   /** hr.leave → hr.employee que cubre */
   cubre: Record<string, number>;
+  /** Últimos movimientos, el más nuevo primero. `por` lo completa el servidor con el usuario que guardó. */
+  historial?: MovimientoDotacion[];
 }
+
+export interface MovimientoDotacion {
+  /** Fecha y hora ISO. */
+  f: string;
+  msg: string;
+  por: string;
+}
+
+export const MAX_HISTORIAL_DOTACION = 100;
 
 /** Línea de la planta tal como la dibujó Producción: Living con 3 operarios y 2 costureras por línea; Colchones por líneas, embalaje, resortes y costura. */
 export function estructuraInicial(): LineaDotacion[] {

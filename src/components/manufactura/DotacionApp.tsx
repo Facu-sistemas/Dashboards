@@ -6,6 +6,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import {
   AREAS_DOTACION,
+  MAX_HISTORIAL_DOTACION,
   ROLES_DOTACION,
   type AreaDotacion,
   type AusenciaDotacion,
@@ -61,6 +62,20 @@ const ok = (s: Slot) => s.st === 'ok' || s.st === 'cub';
 
 const selCls =
   'w-full rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm font-medium text-slate-100 focus:border-brand-500 focus:outline-none';
+
+/** «hoy 14:05», «ayer 09:30» o «28/12 16:20», en hora de Argentina. */
+function cuando(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const ar = (x: Date) => new Date(x.getTime() - 3 * 3_600_000).toISOString();
+  const dia = ar(d).slice(0, 10);
+  const hoy = ar(new Date()).slice(0, 10);
+  const ayer = ar(new Date(Date.now() - 86_400_000)).slice(0, 10);
+  const hora = ar(d).slice(11, 16);
+  if (dia === hoy) return `hoy ${hora}`;
+  if (dia === ayer) return `ayer ${hora}`;
+  return `${dia.slice(8, 10)}/${dia.slice(5, 7)} ${hora}`;
+}
 
 function iniciales(nombre: string): string {
   const w = nombre.trim().split(/\s+/);
@@ -239,6 +254,9 @@ function DotacionInner() {
   const [q, setQ] = useState('');
   const [fArea, setFArea] = useState<'' | AreaDotacion>('');
   const [nuevoRol, setNuevoRol] = useState<Record<string, RolDotacion>>({});
+  /** Puesto que se está arrastrando (modo editar) y puesto sobre el que está pasando. */
+  const [arrastrando, setArrastrando] = useState<string | null>(null);
+  const [sobre, setSobre] = useState<string | null>(null);
   const [nuevaLinea, setNuevaLinea] = useState<Record<string, { nombre: string; rol: RolDotacion; n: string }>>({});
   const guardarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoy = hoyAr();
@@ -343,9 +361,46 @@ function DotacionInner() {
     if (!est) return;
     const nuevo: EstadoDotacion = JSON.parse(JSON.stringify(est));
     fn(nuevo);
+    if (msg) nuevo.historial = [{ f: new Date().toISOString(), msg, por: '' }, ...(nuevo.historial ?? [])].slice(0, MAX_HISTORIAL_DOTACION);
     setEst(nuevo);
     setAviso(msg ?? '');
     guardarSoon(nuevo);
+  }
+
+  /** Mueve un puesto a la posición de otro (en la misma línea o en otra); el titular lo acompaña porque se asigna por id de puesto. */
+  function moverPuesto(origenId: string, destinoId: string) {
+    if (origenId === destinoId || !est) return;
+    const lo = est.lineas.find((l) => l.puestos.some((q) => q.id === origenId));
+    const po = lo?.puestos.find((q) => q.id === origenId);
+    const ld = destinoId.startsWith('fin:') ? est.lineas.find((l) => l.id === destinoId.slice(4)) : est.lineas.find((l) => l.puestos.some((q) => q.id === destinoId));
+    const quien = porId.get(est.asig[origenId] ?? -1);
+    const io = lo ? lo.puestos.findIndex((q) => q.id === origenId) : -1;
+    const jd = !ld ? -1 : destinoId.startsWith('fin:') ? ld.puestos.length : ld.puestos.findIndex((q) => q.id === destinoId);
+    const mismaLinea = ld === lo;
+    const lugarFinal = jd - (mismaLinea && io < jd ? 1 : 0) + 1;
+    const quienTxt = `${po?.rol ?? 'Puesto'}${quien ? ` (${quien.nombre})` : ''}`;
+    const msg = mismaLinea
+      ? `${quienTxt} subió/bajó en ${lo?.nombre}: del lugar ${io + 1} al ${lugarFinal}`
+      : `${quienTxt} pasó de ${lo?.nombre} (lugar ${io + 1}) a ${ld?.nombre} (lugar ${lugarFinal})`;
+    mut((x) => {
+      let mov: PuestoDotacion | undefined;
+      for (const l of x.lineas) {
+        const i = l.puestos.findIndex((p) => p.id === origenId);
+        if (i >= 0) mov = l.puestos.splice(i, 1)[0];
+      }
+      if (!mov) return;
+      if (destinoId.startsWith('fin:')) {
+        x.lineas.find((l) => l.id === destinoId.slice(4))?.puestos.push(mov);
+        return;
+      }
+      for (const l of x.lineas) {
+        const j = l.puestos.findIndex((p) => p.id === destinoId);
+        if (j >= 0) {
+          l.puestos.splice(j, 0, mov);
+          return;
+        }
+      }
+    }, msg);
   }
 
   function autoCubrir() {
@@ -418,8 +473,28 @@ function DotacionInner() {
     const colorT = s.titular ? COLOR_AREA[s.titular.area] : undefined;
     const colorC = s.cubre ? COLOR_AREA[s.cubre.area] : undefined;
     return (
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-t border-dashed border-slate-800 py-2 first:border-t-0">
-        <span className="col-span-2 text-xs text-slate-500">{s.puesto.rol}</span>
+      <div
+        className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 border-t border-dashed border-slate-800 py-2 first:border-t-0 ${
+          editando && sobre === s.puesto.id && arrastrando !== s.puesto.id ? 'border-t-2 !border-solid !border-brand-500' : ''
+        } ${editando && arrastrando === s.puesto.id ? 'opacity-40' : ''}`}
+        onDragOver={editando ? (e) => { if (arrastrando) { e.preventDefault(); setSobre(s.puesto.id); } } : undefined}
+        onDrop={editando ? (e) => { e.preventDefault(); if (arrastrando) moverPuesto(arrastrando, s.puesto.id); setArrastrando(null); setSobre(null); } : undefined}
+      >
+        <span className="col-span-2 flex items-center gap-1.5 text-xs text-slate-500">
+          {editando && (
+            <span
+              draggable
+              onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.puesto.id); setArrastrando(s.puesto.id); }}
+              onDragEnd={() => { setArrastrando(null); setSobre(null); }}
+              className="cursor-grab select-none rounded px-1 text-base leading-none text-slate-400 hover:bg-slate-800 hover:text-slate-100 active:cursor-grabbing"
+              title="Arrastrá para subir o bajar este puesto (también se puede pasar a otra línea). El titular se mueve con él."
+              aria-label="Arrastrar puesto"
+            >
+              ⠿
+            </span>
+          )}
+          {s.puesto.rol}
+        </span>
         <div>
           <PersonaSelect
             value={s.titular}
@@ -432,7 +507,7 @@ function DotacionInner() {
                   if (v) x.asig[s.puesto.id] = v;
                   else delete x.asig[s.puesto.id];
                 },
-                v ? `${porId.get(v)?.nombre} asignado a ${s.linea.nombre} · ${s.puesto.rol}` : 'Puesto vacante'
+                v ? `${porId.get(v)?.nombre} asignado a ${s.linea.nombre} · ${s.puesto.rol}${s.titular ? ` (antes: ${s.titular.nombre})` : ''}` : `${s.linea.nombre} · ${s.puesto.rol}${s.titular ? ` (${s.titular.nombre})` : ''} quedó vacante`
               )
             }
             ariaLabel={`${s.linea.nombre}, ${s.puesto.rol}`}
@@ -463,7 +538,7 @@ function DotacionInner() {
                         if (v) x.cubre[String(aus.id)] = v;
                         else delete x.cubre[String(aus.id)];
                       },
-                      v ? `${porId.get(v)?.nombre} cubre a ${s.titular!.nombre} hasta ${dm(aus.hasta)}` : 'Cobertura quitada'
+                      v ? `${porId.get(v)?.nombre} cubre a ${s.titular!.nombre} hasta ${dm(aus.hasta)}` : `Cobertura de ${s.titular!.nombre} quitada`
                     );
                   }}
                   ariaLabel={`Quién cubre a ${s.titular.nombre}`}
@@ -485,7 +560,7 @@ function DotacionInner() {
                   delete x.asig[s.puesto.id];
                   for (const l of x.lineas) l.puestos = l.puestos.filter((p) => p.id !== s.puesto.id);
                 },
-                'Puesto quitado'
+                `Puesto de ${s.puesto.rol} quitado de ${s.linea.nombre}`
               )
             }
             aria-label="Quitar puesto"
@@ -545,7 +620,38 @@ function DotacionInner() {
                       return (
                         <article key={l.id} className="rounded-lg border border-slate-800 bg-slate-900 p-3">
                           <header className="flex items-center justify-between gap-2">
-                            <h4 className="text-base font-semibold text-slate-100">{l.nombre}</h4>
+                            {editando ? (
+                              <input
+                                key={`${l.id}-${l.nombre}`}
+                                defaultValue={l.nombre}
+                                maxLength={60}
+                                aria-label={`Nombre de la línea ${l.nombre}`}
+                                title="Editá el nombre de la línea y apretá Enter o salí del campo para guardarlo"
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                                  if (e.key === 'Escape') {
+                                    (e.target as HTMLInputElement).value = l.nombre;
+                                    (e.target as HTMLInputElement).blur();
+                                  }
+                                }}
+                                onBlur={(e) => {
+                                  const v = e.target.value.trim();
+                                  if (!v || v === l.nombre) {
+                                    e.target.value = l.nombre;
+                                    return;
+                                  }
+                                  mut(
+                                    (x) => {
+                                      x.lineas.find((y) => y.id === l.id)!.nombre = v;
+                                    },
+                                    `${l.nombre} ahora se llama ${v}`
+                                  );
+                                }}
+                                className="min-w-0 flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-base font-semibold text-slate-100 focus:border-brand-500 focus:outline-none"
+                              />
+                            ) : (
+                              <h4 className="text-base font-semibold text-slate-100">{l.nombre}</h4>
+                            )}
                             {editando && (
                               <button
                                 onClick={() => {
@@ -559,7 +665,7 @@ function DotacionInner() {
                                     `${l.nombre} quitada`
                                   );
                                 }}
-                                className="ml-auto rounded border border-slate-700 px-2 py-0.5 text-xs text-slate-400 hover:text-status-red"
+                                className="shrink-0 rounded border border-slate-700 px-2 py-0.5 text-xs text-slate-400 hover:text-status-red"
                                 title="Quita la línea y todos sus puestos"
                               >
                                 Quitar línea
@@ -576,6 +682,15 @@ function DotacionInner() {
                           {sl.map((s) => (
                             <Fragment key={s.puesto.id}>{SlotView({ s })}</Fragment>
                           ))}
+                          {editando && arrastrando && (
+                            <div
+                              onDragOver={(e) => { e.preventDefault(); setSobre(`fin:${l.id}`); }}
+                              onDrop={(e) => { e.preventDefault(); moverPuesto(arrastrando, `fin:${l.id}`); setArrastrando(null); setSobre(null); }}
+                              className={`mt-1 rounded border border-dashed px-2 py-1.5 text-center text-xs ${sobre === `fin:${l.id}` ? 'border-brand-500 bg-brand-500/10 text-slate-100' : 'border-slate-700 text-slate-500'}`}
+                            >
+                              Soltar acá para dejarlo al final de {l.nombre}
+                            </div>
+                          )}
                           {editando && (
                             <div className="mt-2 flex gap-2 border-t border-slate-800 pt-2">
                               <select
@@ -594,7 +709,7 @@ function DotacionInner() {
                                     (x) => {
                                       x.lineas.find((y) => y.id === l.id)!.puestos.push({ id: `${l.id}-${Math.random().toString(36).slice(2, 8)}`, rol: nuevoRol[l.id] ?? 'Operario' });
                                     },
-                                    'Puesto agregado'
+                                    `Puesto de ${nuevoRol[l.id] ?? 'Operario'} agregado a ${l.nombre}`
                                   )
                                 }
                                 className="shrink-0 rounded border border-slate-700 px-2 text-sm text-slate-300 hover:text-slate-100"
@@ -679,11 +794,17 @@ function DotacionInner() {
               <div key={ar}>
                 <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-400">{ar}</h4>
                 {ps.length ? (
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-col gap-1.5">
                     {ps.map((p) => (
-                      <span key={p.id} className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 py-0.5 pl-0.5 pr-2 text-xs text-slate-200" style={{ borderLeft: `4px solid ${COLOR_AREA[p.area]}` }}>
+                      <span
+                        key={p.id}
+                        title={`${p.nombre} · ${rolDe(p.id)}`}
+                        className="grid grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2 rounded-full border border-slate-700 py-0.5 pl-0.5 pr-3 text-xs text-slate-200"
+                        style={{ borderLeft: `4px solid ${COLOR_AREA[p.area]}` }}
+                      >
                         <Avatar p={p} size={20} />
-                        {p.nombre} <i className="text-slate-500 not-italic">{rolDe(p.id)}</i>
+                        <span className="truncate">{p.nombre}</span>
+                        <i className="text-slate-500 not-italic">{rolDe(p.id)}</i>
                       </span>
                     ))}
                   </div>
@@ -718,6 +839,21 @@ function DotacionInner() {
             })
           ) : (
             <p className="text-xs text-slate-500">Nadie</p>
+          )}
+          <h3 className="font-semibold text-slate-200">Últimos movimientos</h3>
+          {(est.historial ?? []).length ? (
+            <ul className="flex flex-col gap-2">
+              {(est.historial ?? []).slice(0, 5).map((h, i) => (
+                <li key={`${h.f}-${i}`} className="border-l-2 border-slate-700 pl-2 text-xs text-slate-300" title={`${h.msg} · ${new Date(h.f).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })}`}>
+                  <span className="line-clamp-2 break-words">{h.msg}</span>
+                  <span className="block text-[11px] text-slate-500">
+                    {cuando(h.f)} · {h.por || 'vos'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-slate-500">Todavía no hay cambios registrados. Los que se hagan desde ahora aparecen acá.</p>
           )}
         </aside>
       </div>
