@@ -25,6 +25,8 @@ export const VISTA_TITULOS = VISTAS;
 const nf = (v: number, d: number) => Math.abs(v).toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const sg = (v: number, signoMas: boolean) => (v < 0 ? '-' : v > 0 && signoMas ? '+' : '');
 const money = (v: number, signoMas = true) => `${sg(Math.round(v / 1e4), signoMas)}$ ${nf(v / 1e6, 2)} M`;
+/** El monto completo, al centavo, para cuando se toca una tarjeta. */
+const moneyExacto = (v: number, signoMas = true) => `${sg(Math.round(v * 100), signoMas)}$ ${nf(v, 2)}`;
 const qty = (v: number, signoMas = true) => `${sg(Math.round(v), signoMas)}${nf(Math.round(v), 0)}`;
 const pctTxt = (v: number) => `${v < 0 ? '-' : '+'}${nf(v, 2)}%`;
 const pesos = (v: number) => `$ ${nf(v, 0)}`;
@@ -54,15 +56,27 @@ function Th({ tip, className = '', children }: { tip: string; className?: string
   );
 }
 
-function Card({ title, tip, className = '', children }: { title: string; tip: string; className?: string; children: ReactNode }) {
+function Card({ title, tip, className = '', exacto, onClick, children }: { title: string; tip: string; className?: string; exacto: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <div className={`rounded-lg border bg-slate-900 p-4 ${className || 'border-slate-800'}`}>
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={exacto}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        onClick();
+      }}
+      className={`cursor-pointer rounded-lg border bg-slate-900 p-4 hover:bg-slate-800/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500 ${className || 'border-slate-800'}`}
+    >
       <p className="text-xs uppercase tracking-wide text-slate-500">
         <Tip text={tip} className="cursor-help border-b border-dotted border-slate-500">
           {title}
         </Tip>
       </p>
       {children}
+      <p className="mt-2 text-[10px] text-slate-500">{exacto ? 'Tocá para volver a millones' : 'Tocá para ver el monto exacto'}</p>
     </div>
   );
 }
@@ -92,6 +106,10 @@ export default function AjustesVistas({ data, acciones, vista, ms, periodo, year
   const esAlm = vista === 'almacen';
   const [catSel, setCatSel] = useState<string | null>(null);
   const [abiertos, setAbiertos] = useState<Record<number, boolean>>({});
+  // Las tarjetas de arriba muestran millones; al tocar cualquiera pasan las tres al monto completo.
+  const [exacto, setExacto] = useState(false);
+  const monto = exacto ? moneyExacto : money;
+  const alternar = { exacto, onClick: () => setExacto((x) => !x) };
   const cat = catSel !== null && v.filas.some((f) => f.categoria === catSel) ? catSel : null;
 
   const calc = useMemo(() => {
@@ -189,13 +207,15 @@ export default function AjustesVistas({ data, acciones, vista, ms, periodo, year
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Card
+          {...alternar}
           title={`Objetivo ${periodo} · ${esAlm ? '% s/ materia prima' : 'diferencia neta'}`}
           className={area.cum ? ESTADO_BORDER[area.cum.estado] : 'border-slate-800'}
           tip={esAlm
             ? `Calcula: $ neto de todos los ajustes del alcance (${money(area.net)}) ÷ $ de materia prima consumida en producción del período.\nObjetivo: fila «Materia Prima» de la hoja «Objetivos Inventario» del tablero de gestión de Odoo (promedio de los meses).\nCumplimiento = objetivo ÷ diferencia real, tope 100%: verde 100%, amarillo 90 a 99%, rojo menos de 90%.\nEl objetivo es del total del alcance, no de un sub rubro.`
             : `Calcula: $ neto de todos los ajustes de producto terminado del período (${money(area.net)}).\nObjetivo: fila «Producto Terminado» de la hoja «Objetivos Inventario» del tablero de gestión de Odoo ($ de diferencia neta por mes); en un período se suman los meses.\nCumplimiento = objetivo ÷ diferencia real, tope 100%: verde 100%, amarillo 90 a 99%, rojo menos de 90%.\nEl objetivo es del total del alcance, no de un sub rubro.`}
         >
-          <p className={`mt-2 text-3xl font-extrabold ${area.cum ? ESTADO_CLASS[area.cum.estado] : 'text-slate-300'}`}>{esAlm ? pctTxt(area.val) : money(area.val)}</p>
+          <p className={`mt-2 text-3xl font-extrabold ${area.cum ? ESTADO_CLASS[area.cum.estado] : 'text-slate-300'}`}>{esAlm ? pctTxt(area.val) : monto(area.val)}</p>
+          {esAlm && exacto && <p className={`text-sm font-bold tabular-nums ${signClass(area.net)}`}>{moneyExacto(area.net)} de diferencia neta</p>}
           <p className="mt-2 text-sm text-slate-300">
             Cumplimiento: <b className={`text-lg ${area.cum ? ESTADO_CLASS[area.cum.estado] : ''}`}>{area.cum ? `${area.cum.pc}%` : '—'}</b>
           </p>
@@ -203,24 +223,24 @@ export default function AjustesVistas({ data, acciones, vista, ms, periodo, year
           {cat !== null && <p className="mt-1 text-xs text-amber-400">El objetivo es del total del alcance, no de un sub rubro.</p>}
         </Card>
 
-        <Card title={`Diferencia neta · ${nombreCat}`} tip={`Toma: Odoo stock.valuation.layer de ajustes de inventario (is_inventory = true) de ${periodo}.\nCalcula: suma del valor ($) de los sobrantes y faltantes de cada producto, compensados dentro del mes.`}>
-          <p className={`mt-2 text-3xl font-extrabold ${signClass(net)}`}>{money(net)}</p>
+        <Card {...alternar} title={`Diferencia neta · ${nombreCat}`} tip={`Toma: Odoo stock.valuation.layer de ajustes de inventario (is_inventory = true) de ${periodo}.\nCalcula: suma del valor ($) de los sobrantes y faltantes de cada producto, compensados dentro del mes.`}>
+          <p className={`mt-2 text-3xl font-extrabold ${signClass(net)}`}>{monto(net)}</p>
           <p className={`text-sm ${signClass(net)}`}>{qty(calc.sel.qp + calc.sel.qn)} unidades</p>
         </Card>
 
-        <Card title={`Diferencia absoluta · ${nombreCat}`} tip={`Calcula: sobrante + |faltante|. Cada producto se compensa dentro del mes (si entró y salió stock del mismo producto, cuenta solo la diferencia).\nNo se cancelan sobrantes de un producto con faltantes de otro.`}>
+        <Card {...alternar} title={`Diferencia absoluta · ${nombreCat}`} tip={`Calcula: sobrante + |faltante|. Cada producto se compensa dentro del mes (si entró y salió stock del mismo producto, cuenta solo la diferencia).\nNo se cancelan sobrantes de un producto con faltantes de otro.`}>
           <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-3xl font-extrabold text-slate-100">{money(abs, false)}</span>
+            <span className="text-3xl font-extrabold text-slate-100">{monto(abs, false)}</span>
             <span className="text-sm text-slate-300">{qty(calc.sel.qp - calc.sel.qn, false)} u</span>
           </div>
           <div className="mt-2 grid grid-cols-[90px_1fr_1fr] gap-2 border-t border-slate-800 py-1 text-sm">
             <span className="text-slate-500">Sobrante (+)</span>
-            <span className="text-right font-bold text-emerald-400">{money(calc.sel.p)}</span>
+            <span className="text-right font-bold text-emerald-400">{monto(calc.sel.p)}</span>
             <span className="text-right text-emerald-400">{qty(calc.sel.qp)} u</span>
           </div>
           <div className="grid grid-cols-[90px_1fr_1fr] gap-2 border-t border-slate-800 py-1 text-sm">
             <span className="text-slate-500">Faltante (−)</span>
-            <span className="text-right font-bold text-red-400">{money(calc.sel.n)}</span>
+            <span className="text-right font-bold text-red-400">{monto(calc.sel.n)}</span>
             <span className="text-right text-red-400">{qty(calc.sel.qn)} u</span>
           </div>
           {cat !== null && <p className="mt-1 text-xs text-slate-500">{nf(calc.totAbs ? (abs / calc.totAbs) * 100 : 0, 1)}% del total del alcance</p>}
