@@ -965,7 +965,7 @@ function Inner() {
   // Como en Números: "Acumulado" corta en el último mes cerrado; el mes en curso se puede mirar eligiéndolo.
   const idxs = per === 'ACU' && year === thisYear && nMeses > 1 ? idxsForPeriodo(per, nMeses - 1) : idxsForPeriodo(per, nMeses);
   const url = `/api/finanzas-liquidez?year=${year}&empresa=${empresa}`;
-  const q = useApiQuery<LiquidezFinanzas>(['finanzas-liquidez', year, empresa], url);
+  const q = useApiQuery<LiquidezFinanzas>(['finanzas-liquidez', year, empresa], url, { guardado: true });
   const d = q.data;
   const { sincronizando, errorSync, forzarSync } = useForzarSync<LiquidezFinanzas>(['finanzas-liquidez', year, empresa], `${url}&refresh=1`);
   const p = d ? agregar(idxs.map((i) => d.meses[i]!).filter(Boolean), d) : null;
@@ -981,11 +981,11 @@ function Inner() {
             onClick={forzarSync}
             title="Vuelve a leer de Odoo (facturas, pagos, libro mayor, órdenes de compra y recibos) sin esperar los 10 minutos de la caché. Tarda unos 20 segundos."
           />
-          <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+          <LastUpdated dataUpdatedAt={q.dataUpdatedAt} actualizando={q.isFetching} />
         </div>
       </div>
       {errorSync && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{errorSync}</p>}
-      {q.isError && !d && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
+      {q.isError && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}{d && ' Lo que se ve abajo es lo último guardado.'}</p>}
       {q.isLoading && !d && (
         <div className="flex flex-col gap-3">
           <p className="text-xs text-slate-400">Leyendo facturas, pagos, libro mayor y recibos de Odoo (tarda unos 20 segundos la primera vez)…</p>
