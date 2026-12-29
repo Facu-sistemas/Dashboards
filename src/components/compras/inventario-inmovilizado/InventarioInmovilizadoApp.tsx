@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import ResumenIndicador from '@/components/shared/ResumenIndicador';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { filasDesdePlan, type FilaInv } from '@/lib/inventario-desde-plan';
@@ -315,6 +316,28 @@ function Contenido() {
 
   return (
     <div className="space-y-4">
+      <ResumenIndicador
+        titulo="Composición del inventario y stock inmovilizado"
+        tip="Suma de lo que sobra en cada insumo de materia prima y reventa, a costo, con el stock de hoy."
+        valorTexto={`$${M(inm)}M`}
+        objetivo={25}
+        objetivoTexto="$25M"
+        estado={inm <= 25e6 ? 'verde' : inm <= 25e6 * 1.1 ? 'amarillo' : 'rojo'}
+        cuenta={
+          <>
+            <p className="tabular-nums">
+              <b className="text-slate-100">${M(inm)}M</b> inmovilizados de <b className="text-slate-100">${M(tot)}M</b> de stock ({P(tot ? inm / tot : 0)})
+            </p>
+            <p className="text-xs tabular-nums text-slate-500">
+              ${M(dec)}M requieren una decisión + ${M(absV)}M bajan solos consumiendo
+            </p>
+          </>
+        }
+      >
+        Cruza el stock y el costo de Odoo con el consumo del plan de producción y ventas y la política de Compras. Cuenta como inmovilizado todo el stock de
+        lo que no se movió en 3 meses, no tiene consumo o está discontinuado, y lo que supera el punto de pedido + 1 mes de consumo. Es la foto de hoy.
+      </ResumenIndicador>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-slate-400">
           Todo sale de la misma cuenta del Plan de ventas y compras MP: la lista de insumos de Odoo (Materia Prima y Reventa, activos y archivados con stock) con stock, costo y OC en camino en vivo; el consumo proyectado sale del plan de producción y ventas, y la política (seguridad, punto de pedido, clase ABC) de los parámetros de Compras. {nNuevos > 0 && <>{nNuevos} insumos no tienen historia ni política: figuran como «Nuevo · sin historia». </>}
