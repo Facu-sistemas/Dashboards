@@ -13,8 +13,7 @@ import {
   tramosEnfermedad,
   esTramoLargo,
   type EmpleadoAus,
-  type LicenciaAus,
-} from './rrhh-ausentismo';
+  type LicenciaAus, repartirAusentismo, semaforoAusentismo, sumarRepartos } from './rrhh-ausentismo';
 
 // Noviembre 2026: lunes 23 a viernes 27; sábado 28 y domingo 29.
 const base = (extra: Partial<EmpleadoAus> = {}): EmpleadoAus => ({
@@ -265,5 +264,22 @@ describe('enfermedad larga (30 días corridos o más)', () => {
   it('grupos', () => {
     expect(['Accidente de trabajo', MOTIVO_IN_ITINERE, 'Maternidad', MOTIVO_ENFERMEDAD_LARGA, MOTIVO_ENFERMEDAD_GRAVE].every((m) => grupoDeMotivo(m) === 'inevitable')).toBe(true);
     expect(['Enfermedad', 'Permiso sin goce', MOTIVO_SIN_JUSTIFICAR, MOTIVO_TARDE, MOTIVO_TEMPRANO].every((m) => grupoDeMotivo(m) === 'controlable')).toBe(true);
+  });
+});
+
+describe('semáforo y reparto de la cabecera', () => {
+  it('verde menos de 4%, amarillo de 4% a 5%, rojo más de 5% (redondeado como se lee)', () => {
+    expect([0.039, 0.03996, 0.04, 0.05, 0.0504, 0.0506].map(semaforoAusentismo)).toEqual(['green', 'yellow', 'yellow', 'yellow', 'yellow', 'red']);
+  });
+
+  it('reparte en controlable e inevitable y acumula ponderando por horas', () => {
+    const base = [{ fecha: '2026-12-01', sector: 'A', horas: 100 }];
+    const eventos = [
+      { fecha: '2026-12-01', sector: 'A', horas: 3, motivo: 'Enfermedad' },
+      { fecha: '2026-12-01', sector: 'A', horas: 2, motivo: 'Accidente' },
+    ];
+    const dic = repartirAusentismo(base, eventos, '2026-12-01', '2026-12-31');
+    expect(dic).toEqual({ baseHs: 100, controlableHs: 3, inevitableHs: 2 });
+    expect(sumarRepartos([dic, { baseHs: 300, controlableHs: 1, inevitableHs: 0 }])).toEqual({ baseHs: 400, controlableHs: 4, inevitableHs: 2 });
   });
 });

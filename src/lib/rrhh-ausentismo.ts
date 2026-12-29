@@ -256,3 +256,39 @@ export function resumirAusentismo(
   const ausentesHs = eventos.filter((e) => ok(e.fecha, e.sector)).reduce((s, e) => s + e.horas, 0);
   return { baseHs: r2(baseHs), ausentesHs: r2(ausentesHs), ausentismo: baseHs > 0 ? ausentesHs / baseHs : null };
 }
+
+export type SemaforoAus = 'green' | 'yellow' | 'red';
+
+/**
+ * Semáforo del ausentismo (Gastón, 29/12/2026): menos de 4% verde, de 4% a 5% amarillo, más de 5% rojo.
+ * Se compara redondeado a un decimal, como se lee: un "4,0%" nunca queda en verde. `v` va de 0 a 1.
+ */
+export function semaforoAusentismo(v: number): SemaforoAus {
+  const pct = Math.round(v * 1000) / 10;
+  return pct < 4 ? 'green' : pct <= 5 ? 'yellow' : 'red';
+}
+
+export interface RepartoAus {
+  baseHs: number;
+  controlableHs: number;
+  inevitableHs: number;
+}
+
+/** Horas disponibles y ausentes por categoría entre `desde` y `hasta`. Varios repartos se suman para acumular (ponderado por horas). */
+export function repartirAusentismo(
+  base: Pick<BaseDia, 'fecha' | 'sector' | 'horas'>[],
+  eventos: Pick<AusentismoEvento, 'fecha' | 'sector' | 'horas' | 'motivo'>[],
+  desde: string,
+  hasta: string,
+  sector?: string
+): RepartoAus {
+  const horas = (g: GrupoAusencia) => resumirAusentismo(base, eventos.filter((e) => grupoDeMotivo(e.motivo) === g), desde, hasta, sector).ausentesHs;
+  return { baseHs: resumirAusentismo(base, [], desde, hasta, sector).baseHs, controlableHs: horas('controlable'), inevitableHs: horas('inevitable') };
+}
+
+export function sumarRepartos(repartos: RepartoAus[]): RepartoAus {
+  return repartos.reduce(
+    (a, r) => ({ baseHs: a.baseHs + r.baseHs, controlableHs: a.controlableHs + r.controlableHs, inevitableHs: a.inevitableHs + r.inevitableHs }),
+    { baseHs: 0, controlableHs: 0, inevitableHs: 0 }
+  );
+}

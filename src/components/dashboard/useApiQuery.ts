@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { exigirJson } from '@/lib/respuesta-no-json';
 import type { ApiEnvelope } from './types';
 
-async function fetchJson<T>(path: string): Promise<T> {
+export async function fetchJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } });
   // Sesión vencida (el middleware redirige a /login) o ruta inexistente: llega HTML, no JSON.
   exigirJson(res);

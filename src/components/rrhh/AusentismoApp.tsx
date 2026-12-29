@@ -2,9 +2,10 @@ import { Fragment, useMemo, useState } from 'react';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
+import AusentismoCabecera, { BarraCategorias, LeyendaCategorias } from './AusentismoCabecera';
 import { formatDias, formatFechaIso } from './format';
 import { ThOrden, ordenarFilas, useOrden } from './ordenar';
-import { DIAS_ENFERMEDAD_LARGA, grupoDeMotivo, HORAS_DIA_AUSENTISMO, MOTIVOS, resumirAusentismo, type GrupoAusencia, type AusentismoEvento, type ResumenAus } from '@/lib/rrhh-ausentismo';
+import { DIAS_ENFERMEDAD_LARGA, grupoDeMotivo, HORAS_DIA_AUSENTISMO, MOTIVOS, repartirAusentismo, resumirAusentismo, semaforoAusentismo, type GrupoAusencia, type AusentismoEvento, type ResumenAus } from '@/lib/rrhh-ausentismo';
 import type { RrhhAusentismoResult } from '@/lib/odoo/rrhh-ausentismo';
 
 interface Props {
@@ -33,20 +34,8 @@ function etiquetaMes(mes: string): string {
   const [y, m] = mes.split('-').map(Number);
   return `${MESES[m! - 1]} ${y}`;
 }
-function ultimosMeses(hoy: string, cantidad: number): string[] {
-  let [y, m] = hoy.split('-').map(Number) as [number, number];
-  const r: string[] = [];
-  for (let i = 0; i < cantidad; i++) {
-    r.push(`${y}-${String(m).padStart(2, '0')}`);
-    m -= 1;
-    if (m === 0) {
-      m = 12;
-      y -= 1;
-    }
-  }
-  return r;
-}
-const tono = (v: number | null) => (v === null ? undefined : v > 0.05 ? 'text-rose-400' : v > 0.03 ? 'text-amber-400' : 'text-emerald-400');
+const TONO = { green: 'text-[rgb(var(--status-green))]', yellow: 'text-[rgb(var(--status-yellow))]', red: 'text-[rgb(var(--status-red))]' };
+const tono = (v: number | null) => (v === null ? undefined : TONO[semaforoAusentismo(v)]);
 
 function Tarjeta({
   titulo,
@@ -85,8 +74,7 @@ function Tarjeta({
 function AusentismoInner({ hoy }: Props) {
   const ayer = sumarDias(hoy, -1);
   // Arranca en el mes del último día cerrado (el 1° de un mes, ayer es del mes anterior).
-  const meses = useMemo(() => ultimosMeses(ayer, 6), [ayer]);
-  const [mes, setMesState] = useState(meses[0]!);
+  const [mes, setMesState] = useState(ayer.slice(0, 7));
   const inicioMes = `${mes}-01`;
   const finMes = finDeMes(mes);
   const ultimoCerrado = finMes < ayer ? finMes : ayer;
@@ -150,7 +138,7 @@ function AusentismoInner({ hoy }: Props) {
 
   const diasMes = useMemo(() => {
     const fechas = [...new Set(base.filter((b) => b.fecha >= inicioMes && b.fecha <= finMes).map((b) => b.fecha))].sort();
-    return fechas.map((f) => ({ fecha: f, ...resumirAusentismo(base, eventos, f, f, sectorSel) }));
+    return fechas.map((f) => ({ fecha: f, ...resumirAusentismo(base, eventos, f, f, sectorSel), reparto: repartirAusentismo(base, eventos, f, f, sectorSel) }));
   }, [base, eventos, inicioMes, finMes, sectorSel]);
   const maxDia = Math.max(0.01, ...diasMes.map((d) => d.ausentismo ?? 0));
 
@@ -201,18 +189,10 @@ function AusentismoInner({ hoy }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
+      <AusentismoCabecera mes={mes} ayer={ayer} sector={sectorSel} onMesChange={cambiarMes} />
+
       <div className="flex flex-wrap items-end justify-between gap-4 text-sm text-slate-300">
         <div className="flex flex-wrap items-end gap-4">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs uppercase tracking-wide text-slate-500">Mes</span>
-            <select value={mes} onChange={(e) => cambiarMes(e.target.value)} className={selectClass}>
-              {meses.map((m) => (
-                <option key={m} value={m}>
-                  {etiquetaMes(m)}
-                </option>
-              ))}
-            </select>
-          </label>
           <label className="flex flex-col gap-1" title="Filtra los números por centro de costo (Colchones, Living…).">
             <span className="text-xs uppercase tracking-wide text-slate-500">Sector</span>
             <select value={sector} onChange={(e) => setSector(e.target.value)} className={selectClass}>
@@ -321,7 +301,7 @@ function AusentismoInner({ hoy }: Props) {
                     style={{ textTransform: 'none', letterSpacing: 'normal' }}
                   >
                     <p className="text-xs uppercase tracking-wide text-slate-500">{inev ? 'Inevitable' : 'Controlable'}</p>
-                    <p className="mt-1 text-2xl font-semibold text-slate-100">{g.pct === null ? '—' : pct1(g.pct)}</p>
+                    <p className={`mt-1 text-2xl font-semibold ${tono(g.pct) ?? 'text-slate-100'}`}>{g.pct === null ? '—' : pct1(g.pct)}</p>
                     <p className="mt-0.5 text-xs text-slate-500">
                       {hs(Math.round(g.horas * 10) / 10)} · {g.personas} {g.personas === 1 ? 'persona' : 'personas'} · {tituloAlcance}
                     </p>
@@ -333,29 +313,23 @@ function AusentismoInner({ hoy }: Props) {
 
             <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
               <h3 className="mb-1 text-sm font-semibold text-slate-200">Ausentismo por día de {etiquetaMes(mes)}</h3>
-              <p className="mb-3 text-xs text-slate-500">Tocá una barra para ver ese día. Solo días hábiles.</p>
-              <div className="flex h-32 items-end gap-1">
-                {diasMes.map((d) => (
-                  <button
-                    key={d.fecha}
-                    type="button"
-                    onClick={() => { setDia(d.fecha); setAlcance('dia'); }}
-                    title={`${formatFechaIso(d.fecha)}: ${d.ausentismo === null ? 'sin datos' : `${pct1(d.ausentismo)} (${hs(d.ausentesHs)} de ${hs(Math.round(d.baseHs))})`}`}
-                    className="group flex h-full flex-1 flex-col justify-end"
-                  >
-                    <span
-                      className={`w-full rounded-t ${alcance === 'dia' && dia === d.fecha ? 'bg-brand-500' : 'bg-slate-600 group-hover:bg-slate-500'}`}
-                      style={{ height: `${Math.max(2, ((d.ausentismo ?? 0) / maxDia) * 100)}%` }}
-                    />
-                  </button>
-                ))}
-              </div>
-              <div className="mt-1 flex gap-1 text-[10px] text-slate-500">
-                {diasMes.map((d) => (
-                  <span key={d.fecha} className="flex-1 text-center">
-                    {d.fecha.slice(8)}
-                  </span>
-                ))}
+              <p className="mb-2 text-xs text-slate-500">Tocá una barra para ver ese día. Solo días hábiles. Arriba, el ausentismo del día; dentro de cada barra, qué parte es controlable e inevitable.</p>
+              <LeyendaCategorias />
+              <div className="mt-3 overflow-x-auto">
+                <div className="flex min-w-[40rem] items-end gap-1">
+                  {diasMes.map((d) => (
+                    <button
+                      key={d.fecha}
+                      type="button"
+                      onClick={() => { setDia(d.fecha); setAlcance('dia'); }}
+                      title={`${formatFechaIso(d.fecha)}: ${d.ausentismo === null ? 'sin datos' : `${pct1(d.ausentismo)} (${hs(d.ausentesHs)} de ${hs(Math.round(d.baseHs))})`}`}
+                      className={`flex min-w-0 flex-1 flex-col items-center rounded-md px-0.5 pt-1 ${alcance === 'dia' && dia === d.fecha ? 'bg-slate-800 ring-1 ring-brand-500' : 'hover:bg-slate-800/60'}`}
+                    >
+                      <BarraCategorias reparto={d.reparto} tope={maxDia} alto={150} />
+                      <span className="py-1 text-[10px] text-slate-500">{d.fecha.slice(8)}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
