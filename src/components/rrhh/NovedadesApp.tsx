@@ -434,6 +434,25 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
     return sinNovedad.filter((e) => (!departamento || e.departamento === departamento) && (!q || e.empleado.toLowerCase().includes(q)));
   }, [sinNovedad, tipo, departamento, busqueda]);
 
+  // Lista única de la tabla: sin orden elegido van primero las novedades y después los que no tienen; con un orden activo se
+  // mezclan y se ordenan todos juntos (antes los "Sin novedad" quedaban siempre al final y sin ordenar).
+  const lista = useMemo(() => {
+    type Item = { n?: NovedadRow; s?: EmpleadoResumen };
+    const items: Item[] = [...rows.map((n) => ({ n })), ...sinFiltradas.map((s) => ({ s }))];
+    if (!orden) return items;
+    return ordenarFilas<Item>(items, orden, {
+      dia: (i) => i.n?.fecha ?? i.s?.dia?.fecha,
+      empleado: (i) => i.n?.empleado ?? i.s?.empleado,
+      que: (i) => (i.n ? (TIPOS.find((t) => t.tipo === i.n!.tipo)?.label ?? i.n.tipo) : (BADGE_SIN[i.s!.dia?.estado ?? 'ok'] ?? BADGE_SIN.ok).label),
+      entrada: (i) => i.n?.entrada ?? i.s?.dia?.entrada,
+      salida: (i) => i.n?.salida ?? i.s?.dia?.salida,
+      fichado: (i) => (i.n ? i.n.fichadoHs : i.s?.dia && i.s.dia.marcas.length > 0 ? i.s.dia.fichadoHs : null),
+      resolver: (i) => (i.n ? (i.n.tipo === 'sin-salida' ? null : i.n.horasAResolver) : null),
+      cargado: (i) => (i.n ? i.n.cubiertoHs + i.n.pendienteHs : (i.s?.dia?.licencias ?? []).reduce((a, l) => a + l.horas, 0)),
+      banco: (i) => i.n?.saldoBanco ?? i.s?.saldoBanco,
+    });
+  }, [rows, sinFiltradas, orden]);
+
   const departamentos = useMemo(
     () => [...new Set([...allRows.map((r) => r.departamento), ...sinNovedad.map((e) => e.departamento)].filter((d): d is string => Boolean(d)))].sort((a, b) => a.localeCompare(b, 'es')),
     [allRows, sinNovedad]
@@ -818,7 +837,7 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => (
+                lista.map((it) => it.n ? ((r: NovedadRow) => (
                   <Fragment key={r.clave}>
                   <tr title={r.detalle} className={`border-t border-slate-800 align-top ${r.descartada ? 'opacity-50' : ''} ${seleccion.has(r.clave) ? 'bg-rose-950/20' : ''}`}>
                     {puedeCargar && (
@@ -931,9 +950,7 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                   )}
                   {puedeCargar && abierta === r.clave && modo !== 'descartar' && formularioCarga(r)}
                   </Fragment>
-                ))
-              )}
-              {sinFiltradas.map((e) => {
+                ))(it.n) : ((e: EmpleadoResumen) => {
                 const d = e.dia!;
                 const info = BADGE_SIN[d.estado] ?? BADGE_SIN.ok;
                 // Fila "armada" para reusar el formulario de carga: RRHH puede acreditar horas al banco aunque no haya novedad
@@ -1013,7 +1030,8 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                   {puedeCargar && abierta === manual.clave && modo === 'banco' && formularioCarga(manual)}
                   </Fragment>
                 );
-              })}
+              })(it.s!))
+              )}
             </tbody>
           </table>
         </div>
