@@ -25,6 +25,15 @@ describe('clasificar', () => {
     expect(clasificar({ cuenta: '4.2.0.90.001 SUELDOS Y JORNALES', sector: 'ESPUMADO' }, nov)).toMatchObject({ destino: 'mod', directo: 'colchones' });
     expect(clasificar({ cuenta: '4.2.0.90.001 SUELDOS Y JORNALES', sector: 'FINANZAS' }, nov)).toMatchObject({ destino: 'moi', reparto: 'facturacion' });
   });
+  it('desde 2027 los sueldos por área son mano de obra; en 2026 no cambia nada', () => {
+    const ene = '2027-01';
+    expect(clasificar({ cuenta: '4.2.0.10.023 SUELDOS PRODUCCION', sector: 'LIVING' }, ene)).toMatchObject({ destino: 'mod', directo: 'living' });
+    expect(clasificar({ cuenta: '4.2.0.10.023 SUELDOS PRODUCCION', sector: 'MANTENIMIENTO' }, ene).destino).toBe('moi');
+    expect(clasificar({ cuenta: '4.2.0.30.009 SUELDOS ADMINISTRACION', sector: 'FINANZAS' }, ene).destino).toBe('moi');
+    expect(clasificar({ cuenta: '4.2.0.80.001 SUELDO LOGISTICA', sector: 'TRANSPORTE PROPIO' }, ene).destino).toBe('logistica');
+    expect(clasificar({ cuenta: '4.2.0.30.013 INDEMNIZACION ADMINISTRACION', sector: 'FINANZAS' }, ene)).toMatchObject({ destino: 'costo_fijo', reparto: 'masa_salarial' });
+    expect(clasificar({ cuenta: '4.2.0.10.018 SEGURO DE VIDA PRODUCCION', sector: 'LIVING' }, nov).destino).toBe('costo_fijo');
+  });
   it('transporte va a logística con cualquier cuenta', () => {
     expect(clasificar({ cuenta: '4.2.0.90.001 SUELDOS Y JORNALES', sector: 'TRANSPORTE PROPIO' }, nov).destino).toBe('logistica');
     expect(clasificar({ cuenta: '4.2.0.80.008 ALQUILER DE CAMIONES', sector: 'TRANSPORTE DE TERCEROS' }, nov).destino).toBe('logistica');

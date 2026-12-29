@@ -23,6 +23,28 @@ export interface Apunte {
   distribucion: Record<string, number> | false;
 }
 
+/**
+ * Desde 2027 el presupuesto es solo costo fijo: la mano de obra directa pertenece a la contribución. Como comparte cuenta con la
+ * indirecta, se saca del gasto la parte de los asientos de sueldos asignada a una cuenta analítica directa (Colchones, Living, Espumado).
+ */
+export function sacarManoObraDirecta(apuntes: Apunte[], cuentasSueldos: Set<number>, analiticasDirectas: Set<number>): { apuntes: Apunte[]; directa: { mes: string; monto: number }[] } {
+  const quedan: Apunte[] = [];
+  const directa: { mes: string; monto: number }[] = [];
+  for (const a of apuntes) {
+    const partes = Object.entries(a.distribucion || {});
+    const esDirecta = ([clave]: [string, number]) => clave.split(',').some((id) => analiticasDirectas.has(Number(id)));
+    const pct = cuentasSueldos.has(a.cuentaId) ? partes.filter(esDirecta).reduce((s, [, p]) => s + p, 0) : 0;
+    if (!pct) {
+      quedan.push(a);
+      continue;
+    }
+    directa.push({ mes: a.mes, monto: (a.saldo * pct) / 100 });
+    const resto = partes.filter((p) => !esDirecta(p));
+    if (resto.length) quedan.push({ ...a, distribucion: Object.fromEntries(resto) });
+  }
+  return { apuntes: quedan, directa };
+}
+
 export interface Desvio {
   posicion: string;
   plan: number;

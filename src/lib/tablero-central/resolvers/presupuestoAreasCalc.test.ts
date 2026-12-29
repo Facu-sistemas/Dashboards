@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mesAMostrar, utilizacionDeAreas, type Apunte } from './presupuestoAreasCalc';
+import { mesAMostrar, sacarManoObraDirecta, utilizacionDeAreas, type Apunte } from './presupuestoAreasCalc';
 
 describe('utilizacionDeAreas', () => {
   it('suma plan y real del área, prorratea el mes elegido y acumula desde enero', () => {
@@ -20,6 +20,20 @@ describe('utilizacionDeAreas', () => {
     ];
     const u = utilizacionDeAreas(['COMERCIAL'], '2026-02', 0.5, lineas, apuntes, new Map([[10, 'FLETE']]), areaDe);
     expect(u).toEqual({ plan: 100, real: 150, planAcum: 200, realAcum: 230, desvios: [{ posicion: 'FLETE', plan: 100, real: 150 }], posiciones: [{ posicion: 'FLETE', plan: 100, real: 150 }] });
+  });
+});
+
+describe('sacarManoObraDirecta', () => {
+  it('saca solo la parte directa de las cuentas de sueldos', () => {
+    const apuntes: Apunte[] = [
+      { mes: '2027-01', cuentaId: 10, saldo: 1000, distribucion: { '16': 60, '20': 40 } }, // sueldos: Living + gastos generales
+      { mes: '2027-01', cuentaId: 10, saldo: 500, distribucion: { '16,99': 100 } }, // sueldos: todo directo
+      { mes: '2027-01', cuentaId: 11, saldo: 300, distribucion: { '16': 100 } }, // otra cuenta: no se toca
+      { mes: '2027-01', cuentaId: 10, saldo: 70, distribucion: false }, // sin analítica: queda
+    ];
+    const r = sacarManoObraDirecta(apuntes, new Set([10]), new Set([16]));
+    expect(r.directa.reduce((s, d) => s + d.monto, 0)).toBe(1100);
+    expect(r.apuntes).toEqual([{ ...apuntes[0], distribucion: { '20': 40 } }, apuntes[2], apuntes[3]]);
   });
 });
 

@@ -1,7 +1,8 @@
 import { searchReadAll } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { getArgentinaTodayIso } from './oee';
-import { utilizacionDeAreas, type Apunte, type Desvio, type LineaPresupuesto } from '@/lib/tablero-central/resolvers/presupuestoAreasCalc';
+import { CUENTAS_MO, CUENTAS_SUELDOS_PRODUCCION, PLAN_SUELDOS_POR_AREA_DESDE, unDeSector } from '@/lib/estado-resultados-calc';
+import { sacarManoObraDirecta, utilizacionDeAreas, type Apunte, type Desvio, type LineaPresupuesto } from '@/lib/tablero-central/resolvers/presupuestoAreasCalc';
 import type { EmpresaFinanzas } from './reference';
 
 /**
@@ -9,6 +10,7 @@ import type { EmpresaFinanzas } from './reference';
  * den el mismo número. Presupuesto: líneas de Odoo (crossovered.budget.lines), con el "Plan analítico" como área. Gasto: asientos
  * de las cuentas de esas posiciones, repartidos por su distribución analítica (el "importe práctico" de Odoo no sirve: en las
  * líneas sin cuenta analítica repite el total de la empresa). Solo lectura.
+ * Desde 2027 el presupuesto es solo costo fijo: la mano de obra directa se saca del gasto (ver `sacarManoObraDirecta`).
  */
 
 /** Cuentas analíticas que además se miden solas dentro de su área. */
@@ -75,8 +77,14 @@ async function leer(anio: string, empresa: EmpresaFinanzas) {
     ],
     fields: ['date', 'balance', 'account_id', 'analytic_distribution'],
   });
-  const apuntes: Apunte[] = movs.map((m) => ({ mes: m.date.slice(0, 7), cuentaId: m.account_id ? m.account_id[0] : 0, saldo: m.balance, distribucion: m.analytic_distribution }));
-  return { lineas, lineasSub, apuntes, posicionDeCuenta, areaDe, subDe };
+  const todos: Apunte[] = movs.map((m) => ({ mes: m.date.slice(0, 7), cuentaId: m.account_id ? m.account_id[0] : 0, saldo: m.balance, distribucion: m.analytic_distribution }));
+  if (`${anio}-01` < PLAN_SUELDOS_POR_AREA_DESDE) return { lineas, lineasSub, apuntes: todos, directa: null, posicionDeCuenta, areaDe, subDe };
+  // «Trabajos de terceros» también es mano de obra en el ER, pero Anto lo presupuesta como costo fijo: se queda.
+  const codigos = [...CUENTAS_SUELDOS_PRODUCCION, ...CUENTAS_MO.filter((c) => c.startsWith('4.2.0.90.')), '4.2.0.90.002'];
+  const cuentas = await searchReadAll<{ id: number }>({ model: 'account.account', domain: [['code', 'in', codigos], ['id', 'in', [...posicionDeCuenta.keys()]]], fields: ['code'] });
+  const directas = new Set(analiticas.filter((a) => a.plan_id && a.plan_id[1] === 'PRODUCCION' && unDeSector(a.name)).map((a) => a.id));
+  const { apuntes, directa } = sacarManoObraDirecta(todos, new Set(cuentas.map((c) => c.id)), directas);
+  return { lineas, lineasSub, apuntes, directa, posicionDeCuenta, areaDe, subDe };
 }
 
 export interface MesArea {
@@ -99,13 +107,15 @@ export interface PresupuestoAreas {
   areas: AreaPresupuesto[];
   /** Gasto en cuentas presupuestadas sin distribución analítica de ningún área, por mes. */
   sinArea: number[];
+  /** Mano de obra directa de Producción que no se cuenta como gasto (desde 2027), por mes. null = ese año sí entra en el presupuesto. */
+  manoObraDirecta: number[] | null;
 }
 
 /** El mes en curso presupuesta solo los días corridos; los meses que no empezaron van enteros y sin gasto. */
 export async function getPresupuestoAreas(year: number, empresa: EmpresaFinanzas): Promise<PresupuestoAreas> {
   const hoy = getArgentinaTodayIso();
   const datos = await datosPresupuesto(String(year), empresa);
-  if (!datos) return { year, hoy, empresa, areas: [], sinArea: Array(12).fill(0) };
+  if (!datos) return { year, hoy, empresa, areas: [], sinArea: Array(12).fill(0), manoObraDirecta: null };
   const meses = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
   const fraccion = (mes: string) => (mes === hoy.slice(0, 7) ? Number(hoy.slice(8, 10)) / new Date(Date.UTC(year, Number(mes.slice(5, 7)), 0)).getUTCDate() : 1);
   const area = (clave: string, esSub: boolean): AreaPresupuesto => ({
@@ -123,5 +133,6 @@ export async function getPresupuestoAreas(year: number, empresa: EmpresaFinanzas
     const asignado = Object.keys(a.distribucion || {}).some((k) => k.split(',').some((id) => conArea.has(datos.areaDe.get(Number(id)) ?? '')));
     if (!asignado) sinArea[Number(a.mes.slice(5, 7)) - 1]! += a.saldo;
   }
-  return { year, hoy, empresa, areas: [...claves(datos.lineas).map((c) => area(c, false)), ...claves(datos.lineasSub).map((c) => area(c, true))], sinArea };
+  const manoObraDirecta = datos.directa && meses.map((mes) => datos.directa!.reduce((s, d) => (d.mes === mes ? s + d.monto : s), 0));
+  return { year, hoy, empresa, manoObraDirecta, areas: [...claves(datos.lineas).map((c) => area(c, false)), ...claves(datos.lineasSub).map((c) => area(c, true))], sinArea };
 }

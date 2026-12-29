@@ -50,6 +50,49 @@ export const CUENTAS_MO = [
   '4.2.0.90.008',
 ];
 
+/** Desde enero 2027 el estudio contable registra los sueldos en cuentas por área y no en las generales 4.2.0.90.* (Anto, 29/12/2026). */
+export const PLAN_SUELDOS_POR_AREA_DESDE = '2027-01';
+/** Producción: la misma cuenta lleva la mano de obra directa y la indirecta; se separan por el sector (cuenta analítica). */
+export const CUENTAS_SUELDOS_PRODUCCION = [
+  '4.2.0.10.001', // sindicato
+  '4.2.0.10.018', // seguro de vida
+  '4.2.0.10.023', // sueldos
+  '4.2.0.10.024', // SAC
+  '4.2.0.10.025', // vacaciones
+  '4.2.0.10.026', // incentivo
+  '4.2.0.10.032', // cargas sociales
+];
+const CUENTAS_MO_2027 = [
+  ...CUENTAS_SUELDOS_PRODUCCION,
+  '4.2.0.90.002', // cargas sociales (general)
+  // Administración: sueldos, SAC, cargas, vacaciones, sindicato, seguro de vida, incentivo
+  '4.2.0.30.009',
+  '4.2.0.30.010',
+  '4.2.0.30.012',
+  '4.2.0.30.014',
+  '4.2.0.30.015',
+  '4.2.0.30.016',
+  '4.2.0.30.018',
+  // Comercialización
+  '4.2.0.40.009',
+  '4.2.0.40.011',
+  '4.2.0.40.012',
+  '4.2.0.40.014',
+  '4.2.0.40.017',
+  '4.2.0.40.018',
+  '4.2.0.40.020',
+  // Logística (el sector de transporte ya va a logística antes de mirar la cuenta; esto cubre Depósito)
+  '4.2.0.80.001',
+  '4.2.0.80.002',
+  '4.2.0.80.009',
+  '4.2.0.80.011',
+  '4.2.0.80.012',
+  '4.2.0.80.013',
+  '4.2.0.80.014',
+];
+export const esCuentaMo = (codigo: string, periodo: string) =>
+  CUENTAS_MO.includes(codigo) || (periodo >= PLAN_SUELDOS_POR_AREA_DESDE && CUENTAS_MO_2027.includes(codigo));
+
 /**
  * Cuentas 4.2 que no son costo fijo (en la web de Anto no tienen distribución, así que no entran): compras de materia prima
  * e importación. La materia prima ya está en el costo de cada producto vendido.
@@ -126,6 +169,11 @@ export const REPARTO_CUENTA: Record<string, Reparto> = {
   '4.2.0.80.006': FACT, // flete proveedores
   '4.2.0.80.007': 'living', // mantenimiento camiones (así está en su web)
   '4.2.0.90.007': MASA, // indemnizaciones
+  // Indemnizaciones por área (plan 2027): misma regla que la general.
+  '4.2.0.10.034': MASA,
+  '4.2.0.30.013': MASA,
+  '4.2.0.40.013': MASA,
+  '4.2.0.80.010': MASA,
 };
 
 /**
@@ -161,7 +209,8 @@ export interface LineaAnalitica {
 export const codigoCuenta = (cuenta: string) => cuenta.trim().split(/\s+/)[0] ?? '';
 const sectorDe = (s: string) => s.toUpperCase();
 export const esSectorLogistica = (s: string) => sectorDe(s).includes('TRANSPORTE');
-function unDeSector(s: string): 'colchones' | 'living' | null {
+/** Unidad de la mano de obra directa según el sector; null = sector indirecto. */
+export function unDeSector(s: string): 'colchones' | 'living' | null {
   const u = sectorDe(s);
   if (u.includes('COLCHON') || u.includes('ESPUMADO')) return 'colchones';
   if (u.includes('LIVING')) return 'living';
@@ -188,7 +237,7 @@ export function clasificar(l: Pick<LineaAnalitica, 'cuenta' | 'sector'>, periodo
   if (esSectorLogistica(l.sector)) return { destino: 'logistica', directo: null, reparto: 'metros_cubicos', motivo: `Sector ${l.sector}: logística` };
   if (CUENTAS_EXCLUIDAS[codigo]) return { destino: 'excluida', directo: null, reparto: null, motivo: `${CUENTAS_EXCLUIDAS[codigo]}: no es costo fijo` };
   const linea = unDeSector(l.sector);
-  if (CUENTAS_MO.includes(codigo)) {
+  if (esCuentaMo(codigo, periodo)) {
     return linea
       ? { destino: 'mod', directo: linea, reparto: null, motivo: `Mano de obra del sector ${l.sector}` }
       : { destino: 'moi', directo: null, reparto: 'facturacion', motivo: `Mano de obra de ${l.sector || 'sin sector'}: indirecta` };

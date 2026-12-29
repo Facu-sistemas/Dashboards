@@ -354,6 +354,14 @@ function Contenido() {
       </div>
       <TablaGerencias areas={principales} idxs={idxs} acumulado={acumulado} />
       <AlquilerCamiones areas={principales} idxs={idxs} />
+      {d.manoObraDirecta && (
+        <p className="text-sm text-slate-500">
+          <Explica text="Desde 2027 el presupuesto es solo costo fijo. La mano de obra directa pertenece a la contribución y no se cuenta como gasto acá: son los sueldos, cargas, aguinaldo, vacaciones e incentivos de Producción con cuenta analítica Colchones, Living o Espumado. Se ve en Gerencia General > Estado de resultados.">
+            Mano de obra directa que no entra en este presupuesto
+          </Explica>
+          : {pesos(idxs.reduce((a, i) => a + d.manoObraDirecta![i]!, 0))}
+        </p>
+      )}
       <p className="text-sm text-slate-500">
         <Explica text="Gasto en cuentas que sí tienen presupuesto, pero cuyo asiento no tiene distribución analítica de ningún área. No está sumado en ninguna: si es alto, los porcentajes quedan más bajos que la realidad.">
           Gasto sin área asignada en el período
