@@ -47,7 +47,7 @@ describe('motor de compras de MP vs planilla', () => {
   });
 });
 
-// Salvedad pedida por Compras (29/12/2026): a los químicos importados (Wanhua) se les cambia el «−30 días» de la planilla por 90 días (el de la OC), así que su plazo y su pago
+// Salvedad pedida por Compras (29/12/2026): a los químicos importados (Wanhua) se les cambia el «−30 días» de la planilla por 90 días contados desde la OC (con lead time 90 = se paga al llegar), así que su plazo y su pago
 // ya no coinciden con ella a propósito. Se los deja afuera de estas dos comparaciones.
 const sinAjusteCompras = (f: { dias: number }) => f.dias >= 0; // en la planilla esos insumos tienen plazo negativo
 

@@ -260,7 +260,7 @@ export function explicarTotalFila(f: FilaInsumo, valores: { etiqueta: string; va
 /** Texto de una celda de la política y stock (columnas fijas de la fila). */
 export function explicarPolitica(f: FilaInsumo, col: string, nm: number): string | null {
   switch (col) {
-    case 'plazoPago': return `Plazo de pago de ${f.proveedor || 'el proveedor'}: ${fn(f.diasPago, 0)} días desde la llegada (hoja Proveedores de la planilla; si no hay, el del origen).`;
+    case 'plazoPago': return `Plazo de pago de ${f.proveedor || 'el proveedor'}: ${fn(f.diasPago, 0)} días desde la llegada (hoja Proveedores; si no hay, el del origen).\nDesde la OC son ${fn(f.leadTimeDias, 0)} días de lead time + ${fn(f.diasPago, 0)} = ${fn(f.leadTimeDias + f.diasPago, 0)} días.`;
     case 'costo': return `Costo vigente de ${f.nombre}: ${p2(f.costo)} por ${unidad(f)} (el estándar de Odoo o el fijado en la política). Sin IVA.`;
     case 'ppSem': return `Punto de pedido en semanas = lead time + seguridad\n${fn(f.leadTimeDias, 0)} días ÷ 7 = ${fn(f.leadTimeDias / 7, 1)} sem + ${fn(f.seguridadSemanas, 1)} sem de seguridad = ${fn(f.leadTimeDias / 7 + f.seguridadSemanas, 1)} sem.`;
     case 'pctResp': {
