@@ -76,3 +76,28 @@ export function resumirPorConvenio(rows: EmpleadoVacacionesRow[]): ConvenioResum
     }))
     .sort((a, b) => b.empleados - a.empleados);
 }
+
+/** Parte de las horas a favor que marca el corte del Pareto. */
+export const CORTE_PARETO = 0.8;
+
+export interface FilaPareto<T> {
+  row: T;
+  horas: number;
+  /** Parte acumulada del total (0–1), contando a esta persona. */
+  acumulado: number;
+  /** Está entre los que, de mayor a menor, juntan el 80 % (incluye a quien cruza el corte). */
+  dentro: boolean;
+}
+
+/** Pareto de horas a favor: solo saldos positivos, de mayor a menor. */
+export function paretoBanco<T extends { nombre: string; bancoHorasSaldo: number }>(rows: T[]): { filas: FilaPareto<T>[]; total: number; dentro: number } {
+  const orden = rows.filter((r) => r.bancoHorasSaldo > 0).sort((a, b) => b.bancoHorasSaldo - a.bancoHorasSaldo || a.nombre.localeCompare(b.nombre, 'es'));
+  const total = orden.reduce((s, r) => s + r.bancoHorasSaldo, 0);
+  let suma = 0;
+  const filas = orden.map((row) => {
+    const dentro = suma < total * CORTE_PARETO - 1e-6;
+    suma += row.bancoHorasSaldo;
+    return { row, horas: row.bancoHorasSaldo, acumulado: suma / total, dentro };
+  });
+  return { filas, total, dentro: filas.filter((f) => f.dentro).length };
+}

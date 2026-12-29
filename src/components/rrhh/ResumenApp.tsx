@@ -6,8 +6,9 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import DiasHabilesStrip from '@/components/gerencia/DiasHabilesStrip';
 import EmpleadoCard from './EmpleadoCard';
+import ParetoBanco from './ParetoBanco';
 import { formatDias, formatFechaIso, formatHoras } from './format';
-import { buildConvenioColors, convenioDe, cumplimiento, resumirPorConvenio } from './resumen-utils';
+import { buildConvenioColors, convenioDe, cumplimiento, paretoBanco, resumirPorConvenio } from './resumen-utils';
 import { addDaysIso, monthBounds } from '@/lib/date';
 import { RRHH_VACACIONES_QUERY_KEY } from '@/lib/rrhh-vacaciones-ssr';
 import { resumirAusentismo } from '@/lib/rrhh-ausentismo';
@@ -37,10 +38,15 @@ const ORDEN_OPTIONS: { value: Orden; label: string }[] = [
   { value: 'estado-fichaje', label: 'Estado de fichaje' },
 ];
 
-function Kpi({ label, value, hint, tone, tip, href }: { label: string; value: string; hint?: string; tone?: string; tip?: string; href?: string }) {
-  const Caja = href ? 'a' : 'div';
+function Kpi({ label, value, hint, tone, tip, href, onClick, abierto }: { label: string; value: string; hint?: string; tone?: string; tip?: string; href?: string; onClick?: () => void; abierto?: boolean }) {
+  const Caja = href ? 'a' : onClick ? 'button' : 'div';
+  const boton = onClick ? { type: 'button' as const, onClick, 'aria-expanded': abierto, 'aria-controls': 'pareto-banco', style: { textTransform: 'none', letterSpacing: 'normal' } as const } : {};
   return (
-    <Caja href={href} className={`block rounded-lg border border-slate-800 bg-slate-900 p-4 ${href ? 'transition hover:border-brand-500' : ''}`}>
+    <Caja
+      href={href}
+      {...boton}
+      className={`block rounded-lg border bg-slate-900 p-4 text-left ${abierto ? 'border-brand-500' : 'border-slate-800'} ${href || onClick ? 'transition hover:border-brand-500' : ''}`}
+    >
       <p className="text-xs uppercase tracking-wide text-slate-500">
         {tip ? (
           <Tip text={tip} className="cursor-help border-b border-dotted border-slate-500">
@@ -105,13 +111,14 @@ function ResumenInner({ hoy }: { hoy: string }) {
   );
   const maxAbsBanco = useMemo(() => Math.max(0, ...conHoras.map((r) => Math.abs(r.bancoHorasSaldo))), [conHoras]);
 
+  const pareto = useMemo(() => paretoBanco(conHoras), [conHoras]);
+  const [verPareto, setVerPareto] = useState(false);
+
   const kpis = useMemo(() => {
     let aFavor = 0;
     let enContra = 0;
     let conSaldoPositivo = 0;
     let conSaldoNegativo = 0;
-    let sumaCumplimiento = 0;
-    let conCumplimiento = 0;
     // La licencia se cuenta sobre todos los activos; el resto de los KPIs, solo sobre quienes sí controlan horas.
     const deLicencia = activos.filter((r) => r.enLicenciaActualmente).length;
     for (const r of conHoras) {
@@ -122,11 +129,6 @@ function ResumenInner({ hoy }: { hoy: string }) {
         enContra += -r.bancoHorasSaldo;
         conSaldoNegativo += 1;
       }
-      const c = cumplimiento(r);
-      if (c !== null) {
-        sumaCumplimiento += Math.min(c, 1);
-        conCumplimiento += 1;
-      }
     }
     return {
       aFavor,
@@ -134,7 +136,6 @@ function ResumenInner({ hoy }: { hoy: string }) {
       conSaldoPositivo,
       conSaldoNegativo,
       deLicencia,
-      cumplimientoPromedio: conCumplimiento > 0 ? sumaCumplimiento / conCumplimiento : null,
     };
   }, [activos, conHoras]);
 
@@ -208,12 +209,17 @@ function ResumenInner({ hoy }: { hoy: string }) {
             hint="A favor menos en contra"
           />
           <Kpi
-            label="Cumplimiento 30 d"
-            value={kpis.cumplimientoPromedio === null ? '—' : `${Math.round(kpis.cumplimientoPromedio * 100)}%`}
-            hint="Hs cargadas vs. jornada"
+            label="Pareto banco"
+            value={`${pareto.dentro} de ${pareto.filas.length}`}
+            hint="juntan el 80% a favor"
+            tip={'De las personas con horas a favor, cuántas juntan el 80% de esas horas, empezando por la que más tiene. Sale del saldo de banco de horas de Odoo, con las mismas personas que «Horas a favor».\n\nTocá la tarjeta para ver el ranking.'}
+            onClick={() => setVerPareto((v) => !v)}
+            abierto={verPareto}
           />
         </div>
       )}
+
+      {verPareto && data && <ParetoBanco pareto={pareto} onCerrar={() => setVerPareto(false)} />}
 
       <div className="flex flex-wrap items-end justify-between gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
         <div className="flex flex-wrap items-end gap-4 text-sm text-slate-300">
