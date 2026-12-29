@@ -268,6 +268,13 @@ export function semaforoAusentismo(v: number): SemaforoAus {
   return pct < 4 ? 'green' : pct <= 5 ? 'yellow' : 'red';
 }
 
+/** Clase de color del texto para cada estado del semáforo: la misma en Ausentismo, Resumen y Horas. */
+export const TONO_AUSENTISMO: Record<SemaforoAus, string> = {
+  green: 'text-[rgb(var(--status-green))]',
+  yellow: 'text-[rgb(var(--status-yellow))]',
+  red: 'text-[rgb(var(--status-red))]',
+};
+
 export interface RepartoAus {
   baseHs: number;
   controlableHs: number;

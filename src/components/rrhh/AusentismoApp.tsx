@@ -5,7 +5,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import AusentismoCabecera, { BarraCategorias, LeyendaCategorias } from './AusentismoCabecera';
 import { formatDias, formatFechaIso } from './format';
 import { ThOrden, ordenarFilas, useOrden } from './ordenar';
-import { DIAS_ENFERMEDAD_LARGA, grupoDeMotivo, HORAS_DIA_AUSENTISMO, MOTIVOS, repartirAusentismo, resumirAusentismo, semaforoAusentismo, type GrupoAusencia, type AusentismoEvento, type ResumenAus } from '@/lib/rrhh-ausentismo';
+import { DIAS_ENFERMEDAD_LARGA, grupoDeMotivo, HORAS_DIA_AUSENTISMO, MOTIVOS, repartirAusentismo, resumirAusentismo, semaforoAusentismo, TONO_AUSENTISMO, type GrupoAusencia, type AusentismoEvento, type ResumenAus } from '@/lib/rrhh-ausentismo';
 import type { RrhhAusentismoResult } from '@/lib/odoo/rrhh-ausentismo';
 
 interface Props {
@@ -34,8 +34,7 @@ function etiquetaMes(mes: string): string {
   const [y, m] = mes.split('-').map(Number);
   return `${MESES[m! - 1]} ${y}`;
 }
-const TONO = { green: 'text-[rgb(var(--status-green))]', yellow: 'text-[rgb(var(--status-yellow))]', red: 'text-[rgb(var(--status-red))]' };
-const tono = (v: number | null) => (v === null ? undefined : TONO[semaforoAusentismo(v)]);
+const tono = (v: number | null) => (v === null ? undefined : TONO_AUSENTISMO[semaforoAusentismo(v)]);
 
 function Tarjeta({
   titulo,

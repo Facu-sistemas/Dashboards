@@ -5,7 +5,7 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { formatDias, formatFechaIso } from './format';
 import { ThOrden, ordenarFilas, useOrden } from './ordenar';
 import { ultimasQuincenas } from './quincena-utils';
-import { HORAS_DIA_AUSENTISMO, resumirAusentismo } from '@/lib/rrhh-ausentismo';
+import { HORAS_DIA_AUSENTISMO, resumirAusentismo, semaforoAusentismo, TONO_AUSENTISMO } from '@/lib/rrhh-ausentismo';
 import type { RrhhAusentismoResult } from '@/lib/odoo/rrhh-ausentismo';
 import type { QuincenaAlerta, QuincenaEmpleadoRow, RrhhQuincenaResult } from '@/lib/odoo/rrhh-quincena';
 
@@ -362,11 +362,11 @@ function QuincenaInner({ hoy, rangoInicial, onRango }: Props) {
               hint={tiempoPersonalPct === null ? undefined : `${pct1(tiempoPersonalPct)} de la jornada`}
             />
             <Kpi
-              title={`Horas ausentes ÷ horas disponibles (días hábiles sin feriados × 8,30 hs × empleados). Es el mismo cálculo que la pestaña Ausentismo. Cuenta enfermedad, accidente, maternidad, permisos sin goce, días sin fichada ni licencia, llegadas tarde y salidas anticipadas. No cuenta vacaciones, banco de horas ni trámites.${aus ? `\n\nMedido del ${formatFechaIso(aus.desde)} al ${formatFechaIso(aus.hasta)}.` : ''}`}
+              title={`Horas ausentes ÷ horas disponibles (días hábiles sin feriados × 8,30 hs × empleados). Es el mismo cálculo que la pestaña Ausentismo. Cuenta enfermedad, accidente, maternidad, permisos sin goce, días sin fichada ni licencia, llegadas tarde y salidas anticipadas. No cuenta vacaciones, banco de horas ni trámites. Verde menos de 4%, amarillo de 4 a 5%, rojo más de 5%.${aus ? `\n\nMedido del ${formatFechaIso(aus.desde)} al ${formatFechaIso(aus.hasta)}.` : ''}`}
               label="Ausentismo"
               value={ausQuery.isLoading ? '…' : ausentismo === null ? '—' : pct1(ausentismo)}
               hint={ausQuery.isError ? 'No se pudo cargar' : ausQuery.isLoading ? 'Cargando' : ausTotal && ausentismo !== null ? `${hs(Math.round(ausTotal.ausentesHs))} de ${hs(Math.round(ausTotal.baseHs))}` : 'Sin datos'}
-              tone={ausentismo === null ? undefined : ausentismo > 0.05 ? 'text-rose-400' : ausentismo > 0.03 ? 'text-amber-400' : 'text-emerald-400'}
+              tone={ausentismo === null ? undefined : TONO_AUSENTISMO[semaforoAusentismo(ausentismo)]}
             />
             <Kpi title="Lo que efectivamente se espera trabajar: jornada − feriados − tiempo personal." label="Horas a trabajar" value={hs(Math.round(data.totales.horasATrabajar))} hint="Jornada − feriados − tiempo personal" tone="text-emerald-400" />
             <Kpi
