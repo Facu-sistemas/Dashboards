@@ -4,7 +4,7 @@ import historico from '@/data/rrhh-rotacion-historico.json';
 import { motivoBaja, serieRotacion, type EmpleadoRotacion, type MesHistorico, type MesRotacion } from '@/lib/rrhh-rotacion';
 
 /** Frontera Living S.A. Los de la empresa "Presupuesto" son externos y no cuentan. */
-const COMPANIA_FL = 1;
+export const COMPANIA_FL = 1;
 
 type Row = {
   id: number;

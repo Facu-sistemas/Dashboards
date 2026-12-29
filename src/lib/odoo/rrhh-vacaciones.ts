@@ -1,3 +1,4 @@
+import { COMPANIA_FL } from './rrhh-rotacion';
 import { readGroup, searchRead, searchReadAll } from './client';
 import { addDaysIso } from '@/lib/date';
 import { getFeriadosConNombre } from './business-calendar';
@@ -59,6 +60,8 @@ export interface EmpleadoVacacionesRow {
   id: number;
   nombre: string;
   activo: boolean;
+  /** De la empresa Frontera Living S.A. en Odoo (false = externos de la empresa "Presupuesto"). */
+  esFronteraLiving: boolean;
   departamento: string | null;
   puesto: string | null;
   fechaIngreso: string | null; // ISO date
@@ -113,6 +116,7 @@ type EmployeeRow = {
   x_studio_fecha_ingreso: string | false;
   x_studio_categora_de_convenio: [number, string] | false;
   x_studio_saldo_banco_horas: number;
+  company_id: [number, string] | false;
 };
 
 type AllocationRow = {
@@ -272,6 +276,7 @@ export async function getRrhhVacaciones(): Promise<RrhhVacacionesResult> {
           'x_studio_fecha_ingreso',
           'x_studio_categora_de_convenio',
           'x_studio_saldo_banco_horas',
+          'company_id',
         ],
         order: 'name asc',
       }),
@@ -342,6 +347,7 @@ export async function getRrhhVacaciones(): Promise<RrhhVacacionesResult> {
       id: e.id,
       nombre: e.name,
       activo: e.active,
+      esFronteraLiving: e.company_id ? e.company_id[0] === COMPANIA_FL : false,
       departamento: e.department_id ? e.department_id[1] : null,
       puesto: e.job_id ? e.job_id[1] : null,
       fechaIngreso: e.x_studio_fecha_ingreso || null,

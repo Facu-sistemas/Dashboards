@@ -3,6 +3,7 @@ import type { DehydratedState } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
+import Tip from '@/components/shared/Tip';
 import DiasHabilesStrip from '@/components/gerencia/DiasHabilesStrip';
 import EmpleadoCard from './EmpleadoCard';
 import { formatDias, formatHoras } from './format';
@@ -31,10 +32,18 @@ const ORDEN_OPTIONS: { value: Orden; label: string }[] = [
   { value: 'estado-fichaje', label: 'Estado de fichaje' },
 ];
 
-function Kpi({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: string }) {
+function Kpi({ label, value, hint, tone, tip }: { label: string; value: string; hint?: string; tone?: string; tip?: string }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
-      <p className="text-xs uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="text-xs uppercase tracking-wide text-slate-500">
+        {tip ? (
+          <Tip text={tip} className="cursor-help border-b border-dotted border-slate-500">
+            {label}
+          </Tip>
+        ) : (
+          label
+        )}
+      </p>
       <p className={`mt-1 text-2xl font-semibold ${tone ?? 'text-slate-100'}`}>{value}</p>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
     </div>
@@ -52,6 +61,10 @@ function ResumenInner() {
   // "Ignorar" no aparece en el Resumen (sigue apareciendo en Vacaciones). "Reporte perfecto" aparece, pero sus horas no
   // entran en los KPIs ni en el orden por horas: de esas personas solo importa si están fichadas.
   const allRows = useMemo(() => (data?.rows ?? []).filter((r) => r.estadoResumen !== 'ignorar'), [data]);
+  // El total de activos es el de Odoo para Frontera Living, estén o no en las tarjetas de abajo (los "Ignorar" también cuentan).
+  const activos = useMemo(() => (data?.rows ?? []).filter((r) => r.activo && r.esFronteraLiving), [data]);
+  const sinTarjeta = activos.filter((r) => r.estadoResumen === 'ignorar').map((r) => r.nombre);
+  const externosConTarjeta = allRows.filter((r) => !r.esFronteraLiving).map((r) => r.nombre);
   const conHoras = useMemo(() => allRows.filter((r) => r.estadoResumen !== 'reporte_perfecto'), [allRows]);
 
   const colors = useMemo(() => buildConvenioColors(allRows), [allRows]);
@@ -67,11 +80,10 @@ function ResumenInner() {
     let enContra = 0;
     let conSaldoPositivo = 0;
     let conSaldoNegativo = 0;
-    let deLicencia = 0;
     let sumaCumplimiento = 0;
     let conCumplimiento = 0;
-    // La licencia se cuenta sobre todos los que aparecen; el resto de los KPIs, solo sobre quienes sí controlan horas.
-    deLicencia = allRows.filter((r) => r.enLicenciaActualmente).length;
+    // La licencia se cuenta sobre todos los activos; el resto de los KPIs, solo sobre quienes sí controlan horas.
+    const deLicencia = activos.filter((r) => r.enLicenciaActualmente).length;
     for (const r of conHoras) {
       if (r.bancoHorasSaldo > 0) {
         aFavor += r.bancoHorasSaldo;
@@ -94,7 +106,7 @@ function ResumenInner() {
       deLicencia,
       cumplimientoPromedio: conCumplimiento > 0 ? sumaCumplimiento / conCumplimiento : null,
     };
-  }, [allRows, conHoras]);
+  }, [activos, conHoras]);
 
   const rows = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -141,7 +153,12 @@ function ResumenInner() {
         <div className="h-28 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
       ) : (
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-          <Kpi label="Empleados activos" value={formatDias(allRows.length)} hint={`${kpis.deLicencia} de licencia hoy`} />
+          <Kpi
+            label="Empleados activos"
+            value={formatDias(activos.length)}
+            hint={`${kpis.deLicencia} de licencia hoy`}
+            tip={`Empleados activos en Odoo de la empresa Frontera Living S.A. No incluye a los externos de la empresa Presupuesto.${sinTarjeta.length ? `\n\nCuentan acá pero no tienen tarjeta abajo, porque están en «Ignorar» en RRHH > Administración (${sinTarjeta.length}): ${sinTarjeta.join(', ')}.` : ''}${externosConTarjeta.length ? `\n\nTienen tarjeta abajo pero no cuentan, por ser externos (${externosConTarjeta.length}): ${externosConTarjeta.join(', ')}.` : ''}`}
+          />
           <Kpi
             label="Horas a favor"
             value={formatHoras(Math.round(kpis.aFavor))}
