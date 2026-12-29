@@ -1,14 +1,8 @@
-import { QueryClient, dehydrate, type DehydratedState } from '@tanstack/react-query';
-import { getProduccionGerencia } from './odoo/produccion-gerencia';
+import type { DehydratedState } from '@tanstack/react-query';
+import { estadoGuardado } from './gerencia-cache';
+import { getArgentinaTodayIso } from './odoo/oee';
 
-/** Mirrors the other tabs' SSR pattern: prefetch server-side under the same query key the client island uses. */
-export async function buildProduccionGerenciaDehydratedState(): Promise<DehydratedState> {
-  const queryClient = new QueryClient();
-
-  await queryClient.query({
-    queryKey: ['produccion-gerencia'],
-    queryFn: () => getProduccionGerencia(),
-  });
-
-  return dehydrate(queryClient);
+/** Lo último calculado, sin consultar a Odoo: la página sale al instante y el navegador lo refresca. */
+export function buildProduccionGerenciaDehydratedState(): Promise<DehydratedState> {
+  return estadoGuardado([{ queryKey: ['produccion-gerencia'], nombre: `produccion-gerencia:${getArgentinaTodayIso().slice(0, 4)}` }]);
 }

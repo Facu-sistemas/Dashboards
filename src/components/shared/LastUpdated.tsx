@@ -1,6 +1,8 @@
 interface Props {
   /** react-query's `dataUpdatedAt` (ms epoch) — 0/undefined means "no successful fetch yet", hides the badge. */
   dataUpdatedAt: number | undefined;
+  /** Se está volviendo a pedir por detrás: lo que se ve es lo último guardado. */
+  actualizando?: boolean;
 }
 
 // El texto se arma a mano a partir de las partes de la fecha, en zona Argentina
@@ -23,7 +25,12 @@ function formatearFecha(ms: number): string {
   return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
 }
 
-export default function LastUpdated({ dataUpdatedAt }: Props) {
+export default function LastUpdated({ dataUpdatedAt, actualizando }: Props) {
   if (!dataUpdatedAt) return null;
-  return <p className="text-xs text-slate-500">Última actualización: {formatearFecha(dataUpdatedAt)}</p>;
+  return (
+    <p className="text-xs text-slate-500">
+      Última actualización: {formatearFecha(dataUpdatedAt)}
+      {actualizando && <span className="ml-1 animate-pulse text-amber-400">· actualizando con Odoo…</span>}
+    </p>
+  );
 }

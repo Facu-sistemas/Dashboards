@@ -101,7 +101,7 @@ function FacturacionGerenciaInner() {
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <GerenciaSyncButton />
-            <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+            <LastUpdated dataUpdatedAt={query.dataUpdatedAt} actualizando={query.isFetching} />
           </div>
         </div>
         {data && <MedidaToggle medida={medida} onChange={setMedida} />}

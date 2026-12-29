@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { esClavePeriodo, getEstadoResultados, getSerieEr } from '@/lib/odoo/estado-resultados';
 import { forzarSincronizacion } from '@/lib/odoo/forzar-sync';
 import { handleApiRoute, jsonResponse, ApiValidationError } from '@/lib/api-helpers';
+import { guardarUltimo } from '@/lib/gerencia-cache';
 
 export const prerender = false;
 
@@ -16,12 +17,12 @@ const puedeVer = (l: App.Locals) => {
 export const GET: APIRoute = async ({ url, locals }) => {
   if (!puedeVer(locals)) return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
   if (url.searchParams.get('refresh') === '1') forzarSincronizacion(['estado-resultados:', 'facturacion-test:', 'search_read::', 'read_group::']);
-  return handleApiRoute(() => {
+  return handleApiRoute(async () => {
     const anio = Number(url.searchParams.get('anio'));
     if (!Number.isInteger(anio) || anio < 2024 || anio > 2100) throw new ApiValidationError('Año inválido');
-    if (url.searchParams.get('serie') === '1') return getSerieEr(anio);
+    if (url.searchParams.get('serie') === '1') return guardarUltimo(`er-serie:${anio}`, await getSerieEr(anio));
     const periodo = url.searchParams.get('periodo') ?? 'ACU';
     if (!esClavePeriodo(periodo)) throw new ApiValidationError('Período inválido');
-    return getEstadoResultados(anio, periodo);
+    return guardarUltimo(`er:${anio}:${periodo}`, await getEstadoResultados(anio, periodo));
   });
 };

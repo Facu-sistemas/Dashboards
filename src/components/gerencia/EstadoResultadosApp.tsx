@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react';
 import type { DocumentoExport } from '@/components/finanzas/exportar-objetivo';
+import type { DehydratedState } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -433,7 +434,7 @@ function Inner() {
         )}
         <div className="flex flex-col items-end gap-2">
           <BotonSync sincronizando={sincronizando} onClick={forzarSync} title="Vuelve a leer de Odoo facturas, costos y líneas analíticas sin esperar la caché." />
-          <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+          <LastUpdated dataUpdatedAt={q.dataUpdatedAt} actualizando={q.isFetching} />
         </div>
       </div>
       {errorSync && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{errorSync}</p>}
@@ -454,9 +455,9 @@ function Inner() {
   );
 }
 
-export default function EstadoResultadosApp() {
+export default function EstadoResultadosApp({ dehydratedState }: { dehydratedState?: DehydratedState }) {
   return (
-    <QueryProvider>
+    <QueryProvider dehydratedState={dehydratedState}>
       <Inner />
     </QueryProvider>
   );

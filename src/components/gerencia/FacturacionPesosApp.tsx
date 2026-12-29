@@ -74,7 +74,7 @@ function FacturacionPesosInner() {
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <GerenciaSyncButton />
-            <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+            <LastUpdated dataUpdatedAt={query.dataUpdatedAt} actualizando={query.isFetching} />
           </div>
         </div>
       </div>
