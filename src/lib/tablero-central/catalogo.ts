@@ -529,6 +529,7 @@ export const INDICADORES: Indicador[] = [
     responsable: "Jefe de Producción",
     fuenteDato: "Logística > Cumplimiento de entrega (remitos de salida de Odoo)",
     destino: "/logistica/cumplimiento",
+    filtro: { anterior: '1' },
     resolver: "desvioEntrega",
   },
   {
