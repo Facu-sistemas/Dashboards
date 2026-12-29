@@ -26,3 +26,6 @@ scripts/
 tmp/
 public/data
 !.env.demo
+
+# Documentos momentáneos (notas, planes, SQL a mano, respaldos): quedan en la compu, no van al repo.
+docs/
