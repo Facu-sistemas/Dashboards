@@ -87,8 +87,8 @@ function Inner() {
   // Se baja el año entero de una vez: de ahí salen el período, el evolutivo y las tortas (un mes suelto no alcanzaba).
   const inicioEvolutivo = (() => { const m = mesesAtras(hasta, 11); return m < '2025-01' ? '2025-01' : m; })();
   const anioPrevio = Number(inicioEvolutivo.slice(0, 4)) < anio;
-  const query = useApiQuery<ProductividadPuestos>(['productividad-puestos', String(anio)], `/api/productividad-puestos?mes=${anio}`);
-  const previoQuery = useApiQuery<ProductividadPuestos>(['productividad-puestos', String(anio - 1)], `/api/productividad-puestos?mes=${anio - 1}`, { enabled: anioPrevio });
+  const query = useApiQuery<ProductividadPuestos>(['productividad-puestos', String(anio)], `/api/productividad-puestos?mes=${anio}`, { guardado: true });
+  const previoQuery = useApiQuery<ProductividadPuestos>(['productividad-puestos', String(anio - 1)], `/api/productividad-puestos?mes=${anio - 1}`, { enabled: anioPrevio, guardado: true });
   const historicasQuery = useApiQuery<{ disponible: boolean; filas: Historicas }>(['productividad-historicas'], '/api/productividad-historicas');
   const hist: Historicas = historicasQuery.data?.filas ?? [];
   const anual = query.data?.mes === String(anio) ? query.data : undefined;
@@ -196,10 +196,10 @@ function Inner() {
             <Ayuda text={AYUDA_SOSPECHOSOS}>Incluir tiempos sospechosos</Ayuda>
           </label>
         </div>
-        <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+        <LastUpdated dataUpdatedAt={query.dataUpdatedAt} actualizando={query.isFetching} />
       </div>
 
-      {query.error && !data && <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{(query.error as Error).message}</p>}
+      {query.error && <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">{(query.error as Error).message}{data && ' Lo que se ve abajo es lo último guardado.'}</p>}
       {!data && !query.error && <p className="text-sm text-slate-400">Cruzando órdenes terminadas con asistencias de Odoo (se baja el año entero)…</p>}
 
       {data && (

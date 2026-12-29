@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { getProductividadPuestos } from '@/lib/productividad-puestos';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import { handleApiRoute, jsonResponse } from '@/lib/api-helpers';
+import { conGuardado } from '@/lib/gerencia-cache';
 
 export const prerender = false;
 
@@ -14,5 +15,5 @@ export const GET: APIRoute = async (context) => {
   const pedido = context.url.searchParams.get('mes') ?? '';
   // «YYYY-MM» = un mes; «YYYY» = el año entero (evolutivo, trimestres y acumulado).
   const mes = /^\d{4}(-(0[1-9]|1[0-2]))?$/.test(pedido) ? pedido : getArgentinaTodayIso().slice(0, 7);
-  return handleApiRoute(() => getProductividadPuestos(mes));
+  return handleApiRoute(() => conGuardado(context.url, `prod-puestos:${mes}`, () => getProductividadPuestos(mes)));
 };
