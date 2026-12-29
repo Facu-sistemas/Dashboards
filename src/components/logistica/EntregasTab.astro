@@ -1,14 +1,20 @@
 ---
 import { getLogisticaMovimientos } from '@/lib/odoo/logistica-movimientos';
 import type { LogisticaMovimientosResult, Macro, GrupoMensual } from '@/lib/odoo/logistica-movimientos';
+import { guardarUltimo, leerGuardado } from '@/lib/gerencia-cache';
 
 let data: LogisticaMovimientosResult | null = null;
 let ssrError: string | null = null;
+// Se pinta con lo último guardado; el script de abajo recalcula por detrás (/api/logistica-entregas) y recarga.
+const guardado = await leerGuardado<LogisticaMovimientosResult>('entregas');
 try {
-  data = await getLogisticaMovimientos();
+  data = guardado?.datos ?? (await guardarUltimo('entregas', await getLogisticaMovimientos()));
 } catch (err) {
   ssrError = err instanceof Error ? err.message : 'Error desconocido consultando Odoo';
 }
+
+const calculadoEn = guardado?.t ?? Date.now();
+const calculado = new Date(calculadoEn).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 const fmt0 = (n: number) => Math.round(n).toLocaleString('es-AR');
 const fmt2 = (n: number) => n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -49,6 +55,12 @@ function tablasDe(macro: Macro): { id: string; titulo: string; ayuda: string; gr
       entregas = facturado menos notas de crédito, fabricadas = fecha fin de la orden, vendidas = fecha del pedido.
       Solo lectura.
     </p>
+    {data && (
+      <p class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <span id="entregas-estado" data-calculado={calculadoEn} data-fecha={calculado}>Datos de Odoo del {calculado}</span>
+        <button type="button" id="entregas-recargar" class="hidden rounded border border-brand-500 px-2 py-0.5 text-brand-400">Ver datos nuevos</button>
+      </p>
+    )}
   </header>
 
   {
@@ -201,6 +213,30 @@ function tablasDe(macro: Macro): { id: string; titulo: string; ayuda: string; gr
 {data && <script type="application/json" id="entregas-data" set:html={JSON.stringify(data)} />}
 
 <script>
+  // Si lo que se ve tiene más de 2 minutos, se recalcula por detrás. Al terminar se recarga sola, salvo que ya estés usando
+  // la pantalla (abriste un mes, escribiste en el buscador): ahí aparece el botón. Tras recargar el dato es nuevo y no repite.
+  const estado = document.getElementById('entregas-estado');
+  if (estado && Date.now() - Number(estado.dataset.calculado) > 2 * 60_000) {
+    let enUso = false;
+    for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => (enUso = true), { once: true });
+    const base = `Datos de Odoo del ${estado.dataset.fecha}`;
+    estado.textContent = `${base} · actualizando con Odoo…`;
+    fetch('/api/logistica-entregas', { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((j) => {
+        if (!j.ok) throw new Error(j.error);
+        if (!enUso) return location.reload();
+        estado.textContent = base;
+        const boton = document.getElementById('entregas-recargar')!;
+        boton.classList.remove('hidden');
+        boton.addEventListener('click', () => location.reload());
+      })
+      .catch(() => {
+        estado.textContent = `No se pudo actualizar desde Odoo. Lo que se ve es lo último guardado (${estado.dataset.fecha}).`;
+        estado.classList.add('text-red-400');
+      });
+  }
+
   document.querySelectorAll<HTMLButtonElement>('[data-general]').forEach((btn) => btn.addEventListener('click', async () => {
     const original = btn.textContent;
     btn.disabled = true;

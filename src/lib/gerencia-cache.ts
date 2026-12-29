@@ -32,9 +32,18 @@ export async function conGuardado<T>(url: URL, nombre: string | null, calcular: 
     const datos = await calcular();
     return nombre ? guardarUltimo(nombre, datos) : datos;
   }
-  if (!nombre) return { guardado: null };
-  const { data } = await getSupabaseAdminClient().from('tablero_central_cache').select('datos, calculado_en').eq('clave', clave(nombre)).maybeSingle();
-  return { guardado: data ? { datos: data.datos as T, t: Date.parse(data.calculado_en as string) } : null };
+  return { guardado: nombre ? await leerGuardado<T>(nombre) : null };
+}
+
+/** Lo último guardado con ese nombre y cuándo se calculó, o null. */
+export async function leerGuardado<T>(nombre: string): Promise<{ datos: T; t: number } | null> {
+  try {
+    const { data } = await getSupabaseAdminClient().from('tablero_central_cache').select('datos, calculado_en').eq('clave', clave(nombre)).maybeSingle();
+    return data ? { datos: data.datos as T, t: Date.parse(data.calculado_en as string) } : null;
+  } catch (err) {
+    console.error('[gerencia-cache]', err);
+    return null;
+  }
 }
 
 /** Estado de react-query sembrado con lo último guardado, con su fecha real: al estar vencido, el cliente lo refresca solo. */
