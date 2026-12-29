@@ -10,11 +10,15 @@ export interface ContextoExplicacion {
   meses: PlanMes[];
   /** Pesos por dólar de Odoo. */
   tipoCambioUsd: number;
+  /** Meses cerrados (AAAA-MM) con los que se calcula el coeficiente. */
+  historia?: { meses: string[]; colchonesPorMes?: number[]; sillonesPorMes?: number[] };
 }
 
 const SEMANAS_POR_MES = 52 / 12;
 const IVA = 0.21;
 
+const MES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const etiquetaMes = (m: string) => `${MES[Number(m.slice(5, 7)) - 1] ?? m} ${m.slice(2, 4)}`;
 const fn = (x: number, dec = 2) => (Number.isFinite(x) ? (Math.round(x * 10 ** dec) / 10 ** dec).toLocaleString('es-AR', { maximumFractionDigits: dec }) : '—');
 const u = (x: number) => fn(x, Math.abs(x) >= 100 ? 0 : 2);
 const p = (x: number) => `$${Math.round(x).toLocaleString('es-AR')}`;
@@ -24,6 +28,41 @@ const unidad = (f: FilaInsumo) => (f.unidad === 'Unidades' ? 'u' : f.unidad === 
 
 function stockPrevio(f: FilaInsumo, k: number): number {
   return k === 0 ? f.stock : (f.stockCierre[k - 1] ?? 0);
+}
+
+/** De dónde sale el coeficiente: consumo de los últimos meses cerrados, mes por mes, ÷ divisor del driver (también mes por mes). */
+function cuentaCoeficiente(f: FilaInsumo, ctx: ContextoExplicacion): string[] {
+  const h = ctx.historia;
+  const meses = h?.meses ?? [];
+  const porMes = f.consumoHistoricoMeses ?? [];
+  const origen = f.fuentes.coeficiente.de;
+  const l = ['\nDe dónde sale el coeficiente:'];
+  if (!meses.length || porMes.length !== meses.length) {
+    l.push(`Consumo de los últimos meses cerrados en Odoo: ${u(f.consumoHistorico)} ${unidad(f)}.`);
+  } else {
+    const driver = f.driver;
+    const divisorMes = (j: number): number | null =>
+      driver === 'Prod Colchones' ? (h?.colchonesPorMes?.[j] ?? null)
+      : driver === 'Prod Sillones' ? (h?.sillonesPorMes?.[j] ?? null)
+      : driver === 'Prod Total' ? (h?.colchonesPorMes && h?.sillonesPorMes ? (h.colchonesPorMes[j] ?? 0) + (h.sillonesPorMes[j] ?? 0) : null)
+      : driver === 'Mes' ? 1
+      : null;
+    const nombreDiv = driver === 'Mes' ? 'mes' : driver === 'Prod Colchones' ? 'colchones producidos' : driver === 'Prod Sillones' ? 'sillones equivalentes producidos' : driver === 'Prod Total' ? 'colchones + sillones producidos' : '';
+    l.push(`Mes por mes (${meses.length} meses cerrados), consumo en Odoo${nombreDiv ? ` y ${nombreDiv}` : ''}:`);
+    meses.forEach((m, j) => {
+      const d = divisorMes(j);
+      l.push(`• ${etiquetaMes(m)}: consumió ${u(porMes[j] ?? 0)} ${unidad(f)}${d !== null && driver !== 'Mes' ? ` · ${nombreDiv}: ${u(d)}` : ''}`);
+    });
+    l.push(`Total: ${u(f.consumoHistorico)} ${unidad(f)}${driver && driver !== 'Mes' && divisorMes(0) !== null ? ` · ${nombreDiv}: ${u(meses.reduce((a, _, j) => a + (divisorMes(j) ?? 0), 0))}` : ''}.`);
+  }
+  if (origen === 'Calculado' && f.coeficiente > 0) {
+    const divisor = f.consumoHistorico / f.coeficiente;
+    const que = f.driver === 'Mes' ? 'meses' : /^Prod/.test(f.driver) ? `unidades producidas (${f.driver})` : `consumo de todo el grupo (${f.driver})`;
+    l.push(`Coeficiente = ${u(f.consumoHistorico)} ÷ ${fn(divisor, 2)} ${que} = ${fn(f.coeficiente, 6)}.`);
+  } else {
+    l.push(`El coeficiente ${fn(f.coeficiente, 6)} no se calcula con esa historia: ${f.fuentes.coeficiente.detalle}`);
+  }
+  return l;
 }
 
 function consumo(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
@@ -37,7 +76,7 @@ function consumo(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
   if (coef > 0) lineas.push(`Driver del mes (${f.driver}): ${fn(driver, 2)}${k === 0 ? ' — solo lo que falta del mes en curso' : ''}.`);
   lineas.push(`${fn(coef, 6)} × ${fn(driver, 2)} = ${u(c)} ${unidad(f)}.`);
   if (f.metodo === 'Agotar stock') lineas.push('Método «Agotar stock»: nunca más de lo que alcanza con el stock más las OC que llegan.');
-  if (f.coeficiente > 0 && f.consumoHistorico > 0) lineas.push(`El coeficiente sale de ${u(f.consumoHistorico)} ${unidad(f)} consumidos en los últimos meses cerrados ÷ lo producido en esos meses.`);
+  lineas.push(...cuentaCoeficiente(f, ctx));
   return lineas.join('\n');
 }
 

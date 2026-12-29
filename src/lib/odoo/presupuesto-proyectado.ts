@@ -76,6 +76,8 @@ export interface ProduccionHistorica {
   colchones: number;
   living: number;
   total: number;
+  /** Lo mismo mes por mes (AAAA-MM): colchones producidos y sillones equivalentes. */
+  porMes?: Record<string, { colchones: number; living: number }>;
 }
 
 export interface PresupuestoProyectadoResult {
@@ -154,7 +156,7 @@ export async function consumoPorProductoYMes(companyId: number, start: string, e
 }
 
 export async function produccionHistorica(companyId: number, start: string, endExclusive: string): Promise<ProduccionHistorica> {
-  type Row = { qty_produced: number; x_studio_unidades_eq: number };
+  type Row = { qty_produced: number; x_studio_unidades_eq: number; date_finished: string | false };
   const fetch = (categIds: number[]) =>
     searchReadAll<Row>({
       model: 'mrp.production',
@@ -165,12 +167,23 @@ export async function produccionHistorica(companyId: number, start: string, endE
         ['date_finished', '>=', start],
         ['date_finished', '<', endExclusive],
       ],
-      fields: ['qty_produced', 'x_studio_unidades_eq'],
+      fields: ['qty_produced', 'x_studio_unidades_eq', 'date_finished'],
     });
   const [colchonesRows, livingRows] = await Promise.all([fetch(COLCHONES_CATEG_IDS), fetch(LIVING_CATEG_IDS)]);
   const colchones = colchonesRows.reduce((s, r) => s + r.qty_produced, 0);
   const living = livingRows.reduce((s, r) => s + r.x_studio_unidades_eq, 0);
-  return { colchones, living, total: colchones + living };
+  const porMes: Record<string, { colchones: number; living: number }> = {};
+  const sumar = (rows: Row[], campo: 'colchones' | 'living', valor: (r: Row) => number) => {
+    for (const r of rows) {
+      const m = typeof r.date_finished === 'string' ? r.date_finished.slice(0, 7) : '';
+      if (!m) continue;
+      porMes[m] ??= { colchones: 0, living: 0 };
+      porMes[m]![campo] += valor(r);
+    }
+  };
+  sumar(colchonesRows, 'colchones', (r) => r.qty_produced);
+  sumar(livingRows, 'living', (r) => r.x_studio_unidades_eq);
+  return { colchones, living, total: colchones + living, porMes };
 }
 
 export function sugerirLinea(colchones: number, living: number): Linea {

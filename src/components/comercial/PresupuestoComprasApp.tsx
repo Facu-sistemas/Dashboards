@@ -335,7 +335,7 @@ function Contenido() {
   // En pesos, desde $100.000 se muestra en millones para que el cuadro entre en pantalla; el valor exacto va en el hover.
   const fmtAnio = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? (Math.abs(x) >= 100_000 ? `$${M(x)}M` : `$${N(x)}`) : D(x));
   const exactoAnio = (x: number) => (def.pesos && Math.abs(x) >= 100_000 ? `$${N(x)}` : undefined);
-  const ctxExp = { meses, tipoCambioUsd: data.tipoCambioUsd };
+  const ctxExp = { meses, tipoCambioUsd: data.tipoCambioUsd, historia: data.historia };
   const fmtVal = (x: number) => (def.pesos ? `$${N(x)}` : D(x));
   /** Cuenta detrás de cada celda de los cuadros de abajo. Clave: «s|id|mes» (serie), «t|id|año» (total), «p|id|columna» (política). */
   const explicar = (clave: string): string | null => {

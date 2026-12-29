@@ -238,7 +238,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     conCache(`consumo-mes:${rango}`, avisos, () => consumoPorProductoYMes(companyId, desde, hastaExcl)),
     conCache(`consumo-colch:${rango}`, avisos, () => consumoPorProducto(companyId, desde, hastaExcl, CONSUMO_COLCHONES_CATEG_IDS)),
     conCache(`consumo-living:${rango}`, avisos, () => consumoPorProducto(companyId, desde, hastaExcl, CONSUMO_LIVING_CATEG_IDS)),
-    conCache(`prod-hist:${rango}`, avisos, () => produccionHistorica(companyId, desde, hastaExcl)),
+    conCache(`prod-hist2:${rango}`, avisos, () => produccionHistorica(companyId, desde, hastaExcl)),
     conCache(`ventas-rev:${rango}`, avisos, () => ventasReventaPorMes(companyId, desde, hastaExcl)),
     leerEquivalencias().catch(() => ({ disponible: false, mapa: new Map<string, number>() })),
   ]);
@@ -414,7 +414,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     }
     // El código anterior suma su historial (lo mismo que hace la planilla con «Código anterior»).
     let hist = consumoDe(i.productId, esReventa, historiaMeses);
-    if (pol.ant) for (const a of pol.ant.split(' | ')) { const p = buscar(a.trim()); if (p && p.productId !== i.productId) hist += consumoDe(p.productId, esReventa, historiaMeses); }
+    const histMeses = historiaMeses.map((m) => consumoDe(i.productId, esReventa, [m]));
+    if (pol.ant) for (const a of pol.ant.split(' | ')) { const p = buscar(a.trim()); if (p && p.productId !== i.productId) { hist += consumoDe(p.productId, esReventa, historiaMeses); historiaMeses.forEach((m, j) => { histMeses[j]! += consumoDe(p.productId, esReventa, [m]); }); } }
     const nombreProv = pol.p ?? i.proveedores[0]?.nombre ?? '';
     // Datos por insumo: excepción de la web > Odoo > planilla > política. Se copia la fila para no tocar la planilla en memoria.
     pol = { ...pol };
@@ -469,7 +470,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const ocMes = acumPrecioOcMes.get(i.productId);
     const precioOcPromedio = oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs;
     precios.push({ p: precioP, r: precioR, lista: provOdooLista, oc: precioOcPromedio, ocMes: [0, 1, 2, 3].map((m) => (ocMes && ocMes[m]!.u > 0 ? ocMes[m]!.pesos / ocMes[m]!.u : precioOcPromedio)) });
-    entradas.push({ pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, proveedor: tablaProv.get(nombreProv.trim()), ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
+    entradas.push({ pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: tablaProv.get(nombreProv.trim()), ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
     insumos.push(i);
     enPolitica.push(!nueva);
   }
@@ -598,6 +599,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       ocEmitirPesos: s.ocEmitirPrincipal.map((u, m) => Math.round(u * precios[k]!.p.precioArs + (s.ocEmitirRespaldo[m] ?? 0) * (precios[k]!.r?.precioArs ?? e.costo))),
       ocLleganPesos: e.ocLlegan.map((u, m) => Math.round(u * (precios[k]!.ocMes[m] ?? precios[k]!.oc))),
       consumoHistorico: e.consumoHistorico,
+      consumoHistoricoMeses: (e.consumoHistoricoMeses ?? []).map(r2),
       coeficiente: s.coeficiente,
       consumo: s.consumo.slice(0, MESES_HORIZONTE).map(r2),
       compra: s.compra.slice(0, MESES_HORIZONTE).map(r2),
@@ -637,7 +639,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     generado: new Date().toISOString(),
     ocIgnoradas: { fuente: ocIgnoradasJson.fuente, motivo: ocIgnoradasJson.motivo, lineas: lineasIgnoradas, sinSaldo, totalLista: listaIgnorar.size },
     meses: planBase,
-    historia: { meses: historiaMeses, produccionColchones: prod.colchones, produccionSillones: prod.living },
+    historia: { meses: historiaMeses, produccionColchones: prod.colchones, produccionSillones: prod.living, colchonesPorMes: historiaMeses.map((m) => prod.porMes?.[m]?.colchones ?? 0), sillonesPorMes: historiaMeses.map((m) => prod.porMes?.[m]?.living ?? 0) },
     filas,
     ocImportacion,
     politica: P,

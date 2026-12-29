@@ -53,6 +53,8 @@ export interface EntradaInsumo {
   ocLlegan: [number, number, number, number];
   /** Consumo de los últimos meses cerrados (Datos AL), en unidades. */
   consumoHistorico: number;
+  /** Lo mismo, mes por mes (en el orden de la historia): solo para mostrar la cuenta del coeficiente. */
+  consumoHistoricoMeses?: number[];
   proveedor?: ProveedorPago;
   ocPago?: PagoOcEnCamino;
   /** Precios en pesos por unidad para el pago (si no vienen, se usa el costo): origen principal, respaldo y OC ya emitidas. */

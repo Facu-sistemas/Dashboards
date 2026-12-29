@@ -144,6 +144,8 @@ export interface FilaInsumo {
   ocLleganPesos: number[];
   /** Consumo histórico de los meses cerrados de la historia (u) y coeficiente (u por unidad del driver). */
   consumoHistorico: number;
+  /** Consumo histórico mes por mes (mismo orden que `historia.meses`). */
+  consumoHistoricoMeses?: number[];
   coeficiente: number;
   /** Por mes del horizonte (13 meses, del mes en curso a dic del año siguiente). */
   consumo: number[];
@@ -263,7 +265,7 @@ export interface PlanComprasMp {
   /** OC vencidas que se ignoran en el plan, presupuesto e inventario. */
   ocIgnoradas: OcIgnoradas;
   meses: PlanMes[];
-  historia: { meses: string[]; produccionColchones: number; produccionSillones: number };
+  historia: { meses: string[]; produccionColchones: number; produccionSillones: number; /** Producción por mes de la historia (mismo orden que `meses`). */ colchonesPorMes?: number[]; sillonesPorMes?: number[] };
   filas: FilaInsumo[];
   ocImportacion: OcImportacion[];
   politica: ParametrosPolitica;

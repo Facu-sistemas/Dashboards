@@ -5,20 +5,24 @@ import type { FilaInsumo, PlanMes } from './plan-compras-mp-tipos';
 const meses = ['2027-01', '2027-02', '2027-03'].map((mes, i) => ({ mes, etiqueta: ['Ene 27', 'Feb 27', 'Mar 27'][i], factor: 1 })) as unknown as PlanMes[];
 const precio = { proveedor: 'Prov', precio: 10, moneda: 'ARS', precioArs: 10, de: 'Costo Odoo' };
 const f = {
-  productId: 1, nombre: 'ALMOHADA X', unidad: 'Unidades', metodo: 'Coeficiente', driver: 'Prod Colchones', coeficiente: 2, consumoHistorico: 80,
+  productId: 1, nombre: 'ALMOHADA X', unidad: 'Unidades', metodo: 'Coeficiente', driver: 'Prod Colchones', coeficiente: 2, consumoHistorico: 80, consumoHistoricoMeses: [15, 20, 25, 20],
   stock: 100, ocLlegan: [0, 0, 0, 0], ocLista: [], ocEnCamino: 0, costo: 5, seguridadSemanas: 2, leadTimeDias: 30, multiplo: 0, minimoCompra: 0,
   consumo: [40, 50, 60, 60], compra: [0, 30, 60], respaldo: [0, 0, 0], stockCierre: [60, 40, 40], ocEmitir: [60, 60, 0], pago: [0, 0, 0],
   compraPesos: [0, 300, 600], ocEmitirPesos: [600, 600, 0], ocLleganPesos: [0, 0, 0], precioPrincipal: precio, precioRespaldo: null,
   fuentes: { coeficiente: { de: 'Calculado', detalle: '' }, multiplo: { de: 'Planilla', detalle: '' }, minimoCompra: { de: 'Planilla', detalle: '' } },
   compraTipo: '+', diasPago: 30, pctEmitir: 0, faltaPesos: 0, sobraPesos: 0, motivoInmovilizado: '', puntoPedidoU: 90, maximo: 150, seguridadU: 20, estado: 'En rango', stockPesos: 500,
 } as unknown as FilaInsumo;
-const ctx = { meses, tipoCambioUsd: 1000 };
+const ctx = { meses, tipoCambioUsd: 1000, historia: { meses: ['2026-08', '2026-09', '2026-10', '2026-11'], colchonesPorMes: [10, 10, 10, 10], sillonesPorMes: [0, 0, 0, 0] } };
 
 describe('explicación de celdas', () => {
   it('consumo: coeficiente × driver', () => {
     const t = explicarCeldaSerie(f, 'consumoU', 1, ctx);
     expect(t).toContain('Feb 27');
     expect(t).toContain('2 × 25 = 50');
+    expect(t).toContain('• Ago 26: consumió 15 u · colchones producidos: 10');
+    expect(t).toContain('• Nov 26: consumió 20 u');
+    expect(t).toContain('Total: 80 u · colchones producidos: 40');
+    expect(t).toContain('80 ÷ 40');
   });
   it('consumo en $: unidades × costo', () => {
     expect(explicarCeldaSerie(f, 'consumoP', 1, ctx)).toContain('50 u × $5 = $250');
