@@ -438,7 +438,12 @@ function Inner() {
         </div>
       </div>
       {errorSync && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">{errorSync}</p>}
-      {q.isError && !d && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
+      {q.isError && (
+        <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
+          No se pudieron cargar los datos: {(q.error as Error).message}
+          {d && ' Lo que se ve abajo es lo último guardado.'}
+        </p>
+      )}
       {q.isLoading && !d && (
         <div className="flex flex-col gap-3">
           <p className="text-xs text-slate-400">{periodo.startsWith('M') ? 'Leyendo facturas, costos y líneas analíticas de Odoo…' : 'Leyendo de Odoo mes por mes (puede tardar un minuto la primera vez)…'}</p>
