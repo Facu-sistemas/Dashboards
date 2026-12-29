@@ -275,7 +275,7 @@ export default function FichajeKioscosAdmin({ marcas: marcasIniciales, jornadas,
                 <button
                   type="button"
                   onClick={() => setFiltro(sel ? 'todos' : username)}
-                  className={`flex items-center gap-4 rounded-xl border p-4 text-left transition-all ${
+                  className={`flex h-full w-full items-center gap-4 rounded-xl border p-4 text-left transition-all ${
                     sel ? 'border-brand-500 bg-slate-800 shadow-lg' : 'border-slate-800 bg-slate-900 hover:-translate-y-0.5 hover:border-slate-600'
                   }`}
                 >
@@ -287,11 +287,12 @@ export default function FichajeKioscosAdmin({ marcas: marcasIniciales, jornadas,
                     <p className="truncate text-sm font-medium text-slate-100">{nombre(username)}</p>
                     {nombre(username) !== username && <p className="truncate text-[11px] text-slate-500">{username}</p>}
                     <p className="mt-1 text-xs text-slate-400" title="Fichadas de hoy: entradas y salidas por separado (el número grande es el total)">
-                      <strong className="text-slate-200">{k.entradas}</strong> entradas · <strong className="text-slate-200">{k.salidas}</strong> salidas
+                      <span className="block"><strong className="text-slate-200">{k.entradas}</strong> entradas</span>
+                      <span className="block"><strong className="text-slate-200">{k.salidas}</strong> salidas</span>
                     </p>
                     <p className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-400">
                       <span className={`h-2 w-2 rounded-full ${estado.color}`} />
-                      {k.ultima ? `${estado.label} · ${hace(k.ultima)}` : 'Sin fichadas todavía'}
+                      {k.ultima ? <span>{estado.label}<span className="block">{hace(k.ultima)}</span></span> : 'Sin fichadas todavía'}
                     </p>
                     {latidoDe.get(username) && <Senal latido={latidoDe.get(username)!} />}
                   </div>
@@ -331,7 +332,7 @@ export default function FichajeKioscosAdmin({ marcas: marcasIniciales, jornadas,
             );
           })()}
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-xs text-slate-400">
+          <div className="grid grid-cols-3 items-center justify-items-center gap-x-3 gap-y-1 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-center text-xs text-slate-400">
             <button type="button" onClick={() => setVerLista(verLista === 'adentro' ? null : 'adentro')} title="Su última fichada de hoy fue una entrada. Tocá para ver quiénes son" className={`rounded-md px-2 py-1 hover:bg-slate-800 ${verLista === 'adentro' ? 'bg-slate-800' : ''}`}>
               🟢 Trabajando: <strong className="text-sm text-emerald-400">{adentro}</strong>
             </button>
