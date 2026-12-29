@@ -31,6 +31,8 @@ interface Props {
   titulo: string;
   anio: number;
   onAnioChange: (anio: number) => void;
+  /** Años con datos anteriores a los del desplegable estándar (que arranca en 2026). */
+  aniosExtra?: number[];
   /** Meses con datos del año elegido. */
   nMeses: number;
   periodo: string;
@@ -44,12 +46,12 @@ interface Props {
 }
 
 /** Cabecera: selector de período + evolutivo mensual de cumplimiento + anillo del acumulado, en una sola fila. */
-export default function CabeceraPeriodo({ titulo, anio, onAnioChange, nMeses, periodo, onChange, indicador, meses, acumulado, semaforo }: Props) {
+export default function CabeceraPeriodo({ titulo, anio, onAnioChange, aniosExtra = [], nMeses, periodo, onChange, indicador, meses, acumulado, semaforo }: Props) {
   const colorDe = semaforo?.estado ?? estadoDe;
   // Con regla propia: si redondear cambiaría de color (89,6% se leería "90%" estando en rojo), se trunca.
   const texto0 = (p: number | null) => textoPct(p !== null && colorDe(Math.round(p)) !== colorDe(p) ? Math.floor(p) : p);
   const { data: aniosOdoo } = useApiQuery<number[]>(['anios-objetivos'], '/api/anios-objetivos');
-  const anios = [...new Set([...aniosDisponibles(), ...(aniosOdoo ?? []), anio])].sort((a, b) => a - b);
+  const anios = [...new Set([...aniosDisponibles(), ...(aniosOdoo ?? []), ...aniosExtra, anio])].sort((a, b) => a - b);
 
   const trimestre = TRIMESTRES.findIndex(([k]) => k === periodo);
   const esMes = periodo.startsWith('M');

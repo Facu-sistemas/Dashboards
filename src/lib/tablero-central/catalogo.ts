@@ -653,7 +653,7 @@ export const INDICADORES: Indicador[] = [
     frecuencia: "Mensual",
     responsable: "Responsable de RRHH",
     fuenteDato: "Legajos y liquidación de sueldos",
-    destino: "/rrhh/resumen",
+    destino: "/rrhh/rotacion",
     resolver: 'rotacionPersonal',
   },
   {

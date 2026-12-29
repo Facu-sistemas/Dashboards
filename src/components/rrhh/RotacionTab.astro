@@ -1,0 +1,16 @@
+---
+import RotacionApp from './RotacionApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Rotación</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Índice de rotación = bajas ÷ dotación promedio, donde la dotación promedio es (dotación al inicio + dotación al final) ÷ 2. Cuenta a todos los
+      empleados de Frontera Living (directos, indirectos, viajantes, pasantes y directores) y todas las bajas. Hasta diciembre de 2026 valen los datos
+      fijos de RRHH; desde enero de 2027 se calcula con las altas y bajas de Odoo. Solo lectura de Odoo.
+    </p>
+  </header>
+
+  <RotacionApp client:load />
+</div>
