@@ -48,7 +48,7 @@ function Barras({ meses, filtro, max, nMeses, periodo, onPeriodo }: { meses: Mes
 
 export default function PedidoRemitoSection({ year, onYearChange, periodo, onPeriodoChange, nMeses }: Props) {
   const { data: aniosOdoo } = useApiQuery<number[]>(['anios-objetivos'], '/api/anios-objetivos');
-  const q = useApiQuery<{ year: number; meses: MesEntrega[] }>(['logistica-pedido-remito', year], `/api/logistica-pedido-remito?year=${year}`);
+  const q = useApiQuery<{ year: number; meses: MesEntrega[] }>(['logistica-pedido-remito', year], `/api/logistica-pedido-remito?year=${year}`, { guardado: true });
   const anios = [...new Set([...aniosDisponibles(), ...(aniosOdoo ?? []), year])].sort((a, b) => a - b);
   const meses = q.data?.meses ?? [];
   const idxs = idxsForPeriodo(periodo, nMeses);
@@ -128,7 +128,8 @@ export default function PedidoRemitoSection({ year, onYearChange, periodo, onPer
         </div>
       </header>
 
-      {q.isError && !q.data && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
+      {q.isError && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}{q.data && ' Lo que se ve abajo es lo último guardado.'}</p>}
+      {q.isFetching && q.data && <p className="text-xs text-slate-500">Actualizando con Odoo…</p>}
       {q.isLoading && !q.data && <div className="h-48 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />}
 
       {q.data && (

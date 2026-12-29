@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { getProduccionPlazoMes } from '@/lib/odoo/produccion-plazo';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import { handleApiRoute } from '@/lib/api-helpers';
+import { conGuardado } from '@/lib/gerencia-cache';
 
 export const prerender = false;
 
@@ -12,8 +13,8 @@ export const GET: APIRoute = async ({ url }) => {
   const idx = (k: string, def: number) => { const n = Number(url.searchParams.get(k) ?? def); return Number.isInteger(n) && n >= 0 && n <= 11 ? n : def; };
   const desde = idx('desde', 0);
   const hasta = Math.max(desde, idx('hasta', 11));
-  return handleApiRoute(async () => {
+  return handleApiRoute(() => conGuardado(url, `produccion-plazo:${year}:${desde}:${hasta}`, async () => {
     const meses = Array.from({ length: hasta - desde + 1 }, (_, i) => `${year}-${String(desde + i + 1).padStart(2, '0')}`);
     return { ordenes: (await Promise.all(meses.map(getProduccionPlazoMes))).flat() };
-  });
+  }));
 };

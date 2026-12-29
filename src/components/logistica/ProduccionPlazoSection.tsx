@@ -16,7 +16,7 @@ export default function ProduccionPlazoSection({ year, desde, hasta, periodoTxt 
     const familia = new URLSearchParams(location.search).get('familia');
     if (familia === 'sillones' || familia === 'colchones') setSel(familia);
   }, []);
-  const q = useApiQuery<{ ordenes: OrdenPlazo[] }>(['logistica-produccion-plazo', year, desde, hasta], `/api/logistica-produccion-plazo?year=${year}&desde=${desde}&hasta=${hasta}`);
+  const q = useApiQuery<{ ordenes: OrdenPlazo[] }>(['logistica-produccion-plazo', year, desde, hasta], `/api/logistica-produccion-plazo?year=${year}&desde=${desde}&hasta=${hasta}`, { guardado: true });
   const ordenes = q.data?.ordenes ?? [];
   const r = resumir(ordenes);
   const lineas = fueraDePlazo(ordenes).filter((l) => sel === null || l.familia === sel);
@@ -25,7 +25,8 @@ export default function ProduccionPlazoSection({ year, desde, hasta, periodoTxt 
     <div id="plazo-produccion" className="mt-4 flex flex-col gap-3">
       <h3 className="text-base font-semibold text-slate-100">Cumplimiento de plazo de producción · {periodoTxt}</h3>
       <p className="text-xs text-slate-400">Unidades fabricadas en el período cuyos días desde el pedido hasta el fin de la orden de producción superan el máximo. Solo órdenes hechas para un pedido de venta. Objetivo: 0 unidades. Tocá una tarjeta para filtrar el detalle.</p>
-      {q.isError && !q.data && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
+      {q.isError && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}{q.data && ' Lo que se ve abajo es lo último guardado.'}</p>}
+      {q.isFetching && q.data && <p className="text-xs text-slate-500">Actualizando con Odoo…</p>}
       {q.isLoading && !q.data && <div className="h-32 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />}
       {q.data && (
         <>
