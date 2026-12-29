@@ -73,7 +73,7 @@ function Inner() {
   const [abiertas, setAbiertas] = useState<string[]>([]);
   usePeriodoGerenciaDeUrl(setYear, setPer);
 
-  const q = useApiQuery<Resp>(['stock-sin-pedido', year], `/api/stock-sin-pedido?year=${year}`);
+  const q = useApiQuery<Resp>(['stock-sin-pedido', year], `/api/stock-sin-pedido?year=${year}`, { guardado: true });
   const anios = [...new Set([...aniosDisponibles(), year])].sort((a, b) => a - b);
   const meses = q.data?.meses ?? [];
   const nMeses = year < thisYear ? 12 : year === thisYear ? new Date().getMonth() + 1 : 0;
@@ -134,7 +134,7 @@ function Inner() {
             </button>
           </span>
           <span className="ml-auto">
-            <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
+            <LastUpdated dataUpdatedAt={q.dataUpdatedAt} actualizando={q.isFetching} />
           </span>
         </div>
 
@@ -162,7 +162,7 @@ function Inner() {
         </p>
       </div>
 
-      {q.isError && !q.data && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}</p>}
+      {q.isError && <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">No se pudieron cargar los datos: {(q.error as Error).message}{q.data && ' Lo que se ve abajo es lo último guardado.'}</p>}
       {q.isLoading && !q.data && <div className="h-48 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />}
       {q.data && !meses[m] && <p className={`${card} text-sm text-slate-400`}>Todavía no hay datos para {year}.</p>}
 
