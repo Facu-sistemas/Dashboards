@@ -146,4 +146,6 @@ export interface RecepcionMaestros {
 export interface RecepcionGuardada {
   fila: number;
   lote: string;
+  /** Código de barras del producto en Odoo. null = no tiene; sin definir = no se pudo consultar. */
+  codigoBarras?: string | null;
 }

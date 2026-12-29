@@ -236,7 +236,7 @@ function RecepcionInner() {
       if (!body.ok || !body.data) throw new Error(body.error ?? 'No se pudo guardar.');
       envio.current = null;
       setGuardado({ ...body.data, datos: parsed.data });
-      imprimirEtiquetasRecepcion(parsed.data);
+      imprimirEtiquetasRecepcion(parsed.data, body.data.codigoBarras);
     } catch (err) {
       setError(
         err instanceof TypeError
@@ -266,6 +266,13 @@ function RecepcionInner() {
           <p className="mt-1 text-sm text-slate-300">
             {guardado.lote} · {guardado.datos.producto} · {fmt(sumarBultos(guardado.datos.cantidadesPorBulto))} en {n} bulto{n > 1 ? 's' : ''}
           </p>
+          {!guardado.codigoBarras && (
+            <p className="mt-1 text-sm text-amber-400">
+              {guardado.codigoBarras === null
+                ? 'Etiqueta sin código de barras: no se encontró uno para este producto en Odoo.'
+                : 'Etiqueta sin código de barras: no se pudo consultar Odoo.'}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={btnPrimario} onClick={() => seguir(true)}>
@@ -274,7 +281,7 @@ function RecepcionInner() {
           <button type="button" className={btnSecundario} onClick={() => seguir(false)}>
             Nueva recepción
           </button>
-          <button type="button" className={btnSecundario} onClick={() => imprimirEtiquetasRecepcion(guardado.datos)}>
+          <button type="button" className={btnSecundario} onClick={() => imprimirEtiquetasRecepcion(guardado.datos, guardado.codigoBarras)}>
             {n > 1 ? `Volver a imprimir las ${n} etiquetas` : 'Volver a imprimir la etiqueta'}
           </button>
           {m?.hojaUrl && (
