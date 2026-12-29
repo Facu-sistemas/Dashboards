@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { HORAS_DIA } from './odoo/rrhh-quincena';
 import {
   evaluarEmpleadoAusentismo,
-  FUERA_DEL_AUSENTISMO,
   grupoDeMotivo,
-  HORAS_DIA_AUSENTISMO,
+  JORNADA_PERFECTA,
+  MOTIVO_ENFERMEDAD_GRAVE,
+  MOTIVO_IN_ITINERE,
   MOTIVO_ENFERMEDAD_LARGA,
   MOTIVO_SIN_JUSTIFICAR,
   MOTIVO_TARDE,
   MOTIVO_TEMPRANO,
   resumirAusentismo,
-  tramosEnfermedadLarga,
+  tramosEnfermedad,
+  esTramoLargo,
   type EmpleadoAus,
   type LicenciaAus,
 } from './rrhh-ausentismo';
@@ -20,6 +21,7 @@ const base = (extra: Partial<EmpleadoAus> = {}): EmpleadoAus => ({
   id: 1,
   nombre: 'Prueba Uno',
   sector: 'Colchones',
+  ingreso: '2020-01-01',
   inicio: '2026-11-23',
   turnoSeis: true,
   feriados: new Set<string>(),
@@ -31,23 +33,17 @@ const ficha = (entrada: string, salida: string) => ({ entrada, salida });
 const completa = (tipo: string, desde: string, hasta = desde): LicenciaAus => ({ tipo, desde, hasta, completa: true, horas: 0 });
 const parcial = (tipo: string, desde: string, horas: number): LicenciaAus => ({ tipo, desde, hasta: desde, completa: false, horas });
 
-describe('constantes', () => {
-  it('las horas por día son las mismas que usa la conciliación de Horas', () => {
-    expect(HORAS_DIA_AUSENTISMO).toBe(HORAS_DIA);
-  });
-});
-
-describe('FUERA_DEL_AUSENTISMO', () => {
+describe('JORNADA_PERFECTA', () => {
   it('tiene a Chiappero y a Coronel (pedido de RRHH, 22/12)', () => {
-    expect([...FUERA_DEL_AUSENTISMO.keys()].sort((a, b) => a - b)).toEqual([3, 1253]);
+    expect([...JORNADA_PERFECTA.keys()].sort((a, b) => a - b)).toEqual([3, 1253]);
   });
 });
 
 describe('evaluarEmpleadoAusentismo', () => {
-  it('día hábil sin fichada ni licencia: 8,80 hs de falta sin justificar', () => {
+  it('día hábil sin fichada ni licencia: 8,30 hs de falta sin justificar', () => {
     const r = evaluarEmpleadoAusentismo(base(), '2026-11-23', '2026-11-23');
-    expect(r.base).toEqual([{ fecha: '2026-11-23', horas: 8.8 }]);
-    expect(r.eventos.map((e) => [e.motivo, e.horas])).toEqual([[MOTIVO_SIN_JUSTIFICAR, 8.8]]);
+    expect(r.base).toEqual([{ fecha: '2026-11-23', horas: 8.3 }]);
+    expect(r.eventos.map((e) => [e.motivo, e.horas])).toEqual([[MOTIVO_SIN_JUSTIFICAR, 8.3]]);
   });
 
   it('fines de semana y feriados no son base ni ausencia', () => {
@@ -56,10 +52,10 @@ describe('evaluarEmpleadoAusentismo', () => {
     expect(r.base.map((b) => b.fecha)).toEqual(['2026-11-23', '2026-11-25', '2026-11-26', '2026-11-27']);
   });
 
-  it('las vacaciones salen de la base y no cuentan', () => {
+  it('las vacaciones suman horas disponibles y no son ausencia', () => {
     const emp = base({ licencias: [completa('Vacaciones', '2026-11-23', '2026-11-24')] });
     const r = evaluarEmpleadoAusentismo(emp, '2026-11-23', '2026-11-24');
-    expect(r.base).toEqual([]);
+    expect(r.base).toHaveLength(2);
     expect(r.eventos).toEqual([]);
   });
 
@@ -80,8 +76,8 @@ describe('evaluarEmpleadoAusentismo', () => {
       ],
     });
     const r = evaluarEmpleadoAusentismo(emp, '2026-11-23', '2026-11-26');
-    expect(r.eventos.map((e) => e.motivo)).toEqual(['Enfermedad', 'Accidente', 'Maternidad', 'Permiso sin goce']);
-    expect(r.eventos.every((e) => e.horas === 8.8)).toBe(true);
+    expect(r.eventos.map((e) => e.motivo)).toEqual(['Enfermedad', 'Accidente de trabajo', 'Maternidad', 'Permiso sin goce']);
+    expect(r.eventos.every((e) => e.horas === 8.3)).toBe(true);
   });
 
   it('un trámite de día completo no cuenta', () => {
@@ -156,22 +152,36 @@ describe('evaluarEmpleadoAusentismo', () => {
   it('sin fichada pero con una licencia por horas: solo se cuenta el resto del día como falta', () => {
     const emp = base({ licencias: [parcial('Baja por enfermedad', '2026-11-23', 3)] });
     const r = evaluarEmpleadoAusentismo(emp, '2026-11-23', '2026-11-23');
-    expect(r.eventos.map((e) => [e.motivo, e.horas])).toEqual([['Enfermedad', 3], [MOTIVO_SIN_JUSTIFICAR, 5.8]]);
+    expect(r.eventos.map((e) => [e.motivo, e.horas])).toEqual([['Enfermedad', 3], [MOTIVO_SIN_JUSTIFICAR, 5.3]]);
   });
 
-  it('nunca se pasa de las 8,80 hs del día', () => {
+  it('nunca se pasa de las 8,30 hs del día', () => {
     const emp = base({
       licencias: [parcial('Baja por enfermedad', '2026-11-23', 12)],
       fichadas: new Map([['2026-11-23', ficha('06:00', '14:30')]]),
     });
     const r = evaluarEmpleadoAusentismo(emp, '2026-11-23', '2026-11-23');
-    expect(r.eventos.reduce((s, e) => s + e.horas, 0)).toBeLessThanOrEqual(8.8);
+    expect(r.eventos.reduce((s, e) => s + e.horas, 0)).toBeLessThanOrEqual(8.3);
   });
 
-  it('antes de su día de inicio no se lo evalúa', () => {
-    const emp = base({ inicio: '2026-11-25' });
+  it('antes de su ingreso no suma horas; entre el ingreso y su primera fichada suma horas sin ausencias', () => {
+    const emp = base({ ingreso: '2026-11-24', inicio: '2026-11-26' });
     const r = evaluarEmpleadoAusentismo(emp, '2026-11-23', '2026-11-26');
-    expect(r.base.map((b) => b.fecha)).toEqual(['2026-11-25', '2026-11-26']);
+    expect(r.base.map((b) => b.fecha)).toEqual(['2026-11-24', '2026-11-25', '2026-11-26']);
+    expect(r.eventos.map((e) => e.fecha)).toEqual(['2026-11-26']);
+  });
+
+  it('jornada perfecta (dueños, viajantes…): suma horas disponibles y nunca ausencia', () => {
+    const emp = base({ inicio: null, licencias: [completa('Baja por enfermedad', '2026-11-23')], fichadas: new Map([['2026-11-24', ficha('09:00', '10:00')]]) });
+    const r = evaluarEmpleadoAusentismo(emp, '2026-11-23', '2026-11-27');
+    expect(r.base).toHaveLength(5);
+    expect(r.eventos).toEqual([]);
+  });
+
+  it('ejemplo de RRHH: 11 días hábiles × 8,30 × 122 = 11.138,60', () => {
+    const r = evaluarEmpleadoAusentismo(base({ inicio: null }), '2026-12-16', '2026-12-30');
+    expect(r.base).toHaveLength(11);
+    expect(r.base.reduce((s, b) => s + b.horas, 0) * 122).toBeCloseTo(11138.6);
   });
 });
 
@@ -202,7 +212,33 @@ describe('resumirAusentismo', () => {
   });
 });
 
+describe('enfermedad grave y accidente in itinere, por la descripción de la licencia', () => {
+  const motivos = (licencias: LicenciaAus[], hasta = '2026-11-23') => evaluarEmpleadoAusentismo(base({ licencias }), '2026-11-23', hasta).eventos.map((e) => e.motivo);
+  const con = (l: LicenciaAus, descripcion: string): LicenciaAus => ({ ...l, descripcion });
+  it('una fractura es grave desde el día 1; una gastroenteritis no', () => {
+    expect(motivos([con(completa('Baja por enfermedad', '2026-11-23'), 'FRACTURAS TOBILLOS')])).toEqual([MOTIVO_ENFERMEDAD_GRAVE]);
+    expect(motivos([con(completa('Baja por enfermedad', '2026-11-23'), 'GASTROENTERITIS')])).toEqual(['Enfermedad']);
+  });
+  it('operaciones y accidentes de tránsito también son graves', () => {
+    for (const d of ['OPERACION RODILLA', 'Cirugía de hombro', 'ACCIDENTE DE TRÁNSITO. ENFERMEDAD INCULPABLE']) expect(motivos([con(completa('Baja por enfermedad', '2026-11-23'), d)])).toEqual([MOTIVO_ENFERMEDAD_GRAVE]);
+    expect(motivos([con(completa('Baja por enfermedad', '2026-11-23'), 'Operario con gripe')])).toEqual(['Enfermedad']);
+  });
+  it('la renovación de una fractura sigue siendo grave', () => {
+    const l = [con(completa('Baja por enfermedad', '2026-11-23'), 'Quebradura'), con(completa('Baja por enfermedad', '2026-11-24'), 'CONTROL')];
+    expect(motivos(l, '2026-11-24')).toEqual([MOTIVO_ENFERMEDAD_GRAVE, MOTIVO_ENFERMEDAD_GRAVE]);
+  });
+  it('in itinere, cargado como accidente o como enfermedad', () => {
+    expect(motivos([con(completa('Accidente', '2026-11-23'), 'Accidente In Itínere')])).toEqual([MOTIVO_IN_ITINERE]);
+    expect(motivos([con(completa('Baja por enfermedad', '2026-11-23'), 'in itinere, moto')])).toEqual([MOTIVO_IN_ITINERE]);
+  });
+  it('un accidente de trabajo con fractura sigue siendo accidente de trabajo', () => {
+    expect(motivos([con(completa('Accidente', '2026-11-23'), 'fractura de dedo')])).toEqual(['Accidente de trabajo']);
+  });
+});
+
 describe('enfermedad larga (30 días corridos o más)', () => {
+  const tramosEnfermedadLarga = (l: LicenciaAus[], f: Set<string>, corte: string) =>
+    tramosEnfermedad(l, f).filter((t) => esTramoLargo(t, corte)).map(({ desde, hasta }) => ({ desde, hasta }));
   const E = 'Baja por enfermedad';
   const F = new Set<string>();
   it('30 días es larga, 29 no', () => {
@@ -222,12 +258,12 @@ describe('enfermedad larga (30 días corridos o más)', () => {
   });
   it('cambia el motivo de los días, no las horas', () => {
     const larga = evaluarEmpleadoAusentismo(base({ licencias: [completa(E, '2026-11-24', '2027-01-10')] }), '2026-11-24', '2026-11-24', '2026-12-23').eventos;
-    expect(larga.map((e) => [e.motivo, e.horas])).toEqual([[MOTIVO_ENFERMEDAD_LARGA, 8.8]]);
+    expect(larga.map((e) => [e.motivo, e.horas])).toEqual([[MOTIVO_ENFERMEDAD_LARGA, 8.3]]);
     const corta = evaluarEmpleadoAusentismo(base({ licencias: [completa(E, '2026-11-24')] }), '2026-11-24', '2026-11-24').eventos;
-    expect(corta.map((e) => [e.motivo, e.horas])).toEqual([['Enfermedad', 8.8]]);
+    expect(corta.map((e) => [e.motivo, e.horas])).toEqual([['Enfermedad', 8.3]]);
   });
   it('grupos', () => {
-    expect(['Accidente', 'Maternidad', MOTIVO_ENFERMEDAD_LARGA].map(grupoDeMotivo)).toEqual(['inevitable', 'inevitable', 'inevitable']);
+    expect(['Accidente de trabajo', MOTIVO_IN_ITINERE, 'Maternidad', MOTIVO_ENFERMEDAD_LARGA, MOTIVO_ENFERMEDAD_GRAVE].every((m) => grupoDeMotivo(m) === 'inevitable')).toBe(true);
     expect(['Enfermedad', 'Permiso sin goce', MOTIVO_SIN_JUSTIFICAR, MOTIVO_TARDE, MOTIVO_TEMPRANO].every((m) => grupoDeMotivo(m) === 'controlable')).toBe(true);
   });
 });

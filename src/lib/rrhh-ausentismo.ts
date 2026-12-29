@@ -3,18 +3,19 @@
  *
  *   ausentismo % = horas ausentes / horas que se podía asistir × 100        (presentismo % = 100 − ausentismo %)
  *
- * Se mide por horas, día por día, para cada persona que ficha:
- *  - Base (horas disponibles): 8,80 hs por día hábil, sin feriados y sin vacaciones (igual que el índice del Tablero central).
+ * Se mide por horas, día por día, para todos los empleados de Frontera Living (definición de RRHH, reunión del 29/12/2026):
+ *  - Base (horas disponibles): días hábiles sin feriados × 8,30 hs × empleados. Las vacaciones NO se restan: quien está de vacaciones suma
+ *    horas disponibles y no suma ausencia. Quien no se controla por fichada (dueños, gerentes, viajantes) también suma, con ausencia cero.
  *  - Cuenta como ausente: enfermedad, accidente, maternidad y permisos sin goce (de día completo o por horas), el día hábil sin fichada
  *    ni licencia aprobada, la llegada tarde y la salida antes de las 14:18 que no cubre ninguna licencia.
- *  - NO cuenta: vacaciones (salen de la base), banco de horas, trámites y demás licencias aprobadas. El banco de horas queda afuera a
+ *  - NO cuenta: vacaciones, banco de horas, trámites y demás licencias aprobadas. El banco de horas queda afuera a
  *    propósito (criterio de la reunión del 15/12): esas horas se pagan y se devuelven; si cambia el criterio se toca `TIPO_A_MOTIVO`.
  */
 import { evaluarDia, TIPO_SIN_GOCE, type LicenciaParcialDia } from './rrhh-jornada';
 import { addDaysIso } from './date';
 
-/** Horas que computa RRHH por día trabajado (se ficha 8,30 pero se paga la media hora de descanso). Igual a `HORAS_DIA` de odoo/rrhh-quincena.ts: un test lo verifica. */
-export const HORAS_DIA_AUSENTISMO = 8.8;
+/** Jornada de 6:00 a 14:18, la misma que usa Odoo para las licencias. No es `HORAS_DIA` (8,80) de la liquidación, que suma la media hora paga de descanso. */
+export const HORAS_DIA_AUSENTISMO = 8.3;
 
 /**
  * Primer día con fichaje confiable. Noviembre fue de pruebas del kiosco y recién en la 2ª quincena se usó en serio (Mejora Continua, 15/12):
@@ -23,15 +24,14 @@ export const HORAS_DIA_AUSENTISMO = 8.8;
 export const INICIO_DATOS_CONFIABLES = '2026-11-16';
 
 /**
- * Personas que no se miden en el ausentismo (pedido de RRHH, 22/12/2026), por id de `hr.employee`. Es solo de esta pestaña: siguen apareciendo
- * en Horas, Novedades y demás (por eso no se usa "ignorar" de Administración, que los saca de todo RRHH). Para sumar a alguien, agregar su id.
+ * Personas que cuentan con jornada perfecta aunque fichen: suman horas disponibles y nunca ausencia (RRHH, 29/12/2026), por id de
+ * `hr.employee`. Se agregan a quienes están en "ignorar" en Administración (dueños, viajantes) y a quienes no fichan, que van igual.
  */
-export const FUERA_DEL_AUSENTISMO: ReadonlyMap<number, string> = new Map([
+export const JORNADA_PERFECTA: ReadonlyMap<number, string> = new Map([
   [1253, 'Chiappero Nicolas Oscar'],
   [3, 'Coronel Maximiliano Ezequiel'],
 ]);
 
-export const TIPO_VACACIONES = 'Vacaciones';
 export const TIPO_HORAS_EXTRA_AUS = 'Horas extra';
 
 export const MOTIVO_SIN_JUSTIFICAR = 'Falta sin justificar';
@@ -41,7 +41,7 @@ export const MOTIVO_TEMPRANO = 'Salida anticipada';
 /** Tipos de ausencia de Odoo que cuentan como ausentismo, con el motivo con que se muestran. Todo lo demás (banco, trámite…) no cuenta. */
 export const TIPO_A_MOTIVO: Record<string, string> = {
   'Baja por enfermedad': 'Enfermedad',
-  Accidente: 'Accidente',
+  Accidente: 'Accidente de trabajo',
   'Licencia por maternidad': 'Maternidad',
   [TIPO_SIN_GOCE]: 'Permiso sin goce',
 };
@@ -49,14 +49,27 @@ export const TIPO_A_MOTIVO: Record<string, string> = {
 /** Una enfermedad de estos días corridos o más es "larga" (confirmado por RRHH, 29/12/2026). */
 export const DIAS_ENFERMEDAD_LARGA = 30;
 export const MOTIVO_ENFERMEDAD_LARGA = 'Enfermedad larga';
+export const MOTIVO_ENFERMEDAD_GRAVE = 'Enfermedad grave';
+export const MOTIVO_IN_ITINERE = 'Accidente in itinere';
 
-/** Ausencias sobre las que la empresa no puede actuar. Todo el resto es "controlable". */
-export const MOTIVOS_INEVITABLES: ReadonlySet<string> = new Set(['Accidente', 'Maternidad', MOTIVO_ENFERMEDAD_LARGA]);
+/**
+ * Odoo no tiene un tipo para estos dos casos: se reconocen por la descripción que RRHH escribe en la licencia. "In itinere" vale en una
+ * licencia de accidente o de enfermedad; fractura, quebradura, operación o cirugía, accidente de tránsito o "grave", en una de enfermedad (RRHH, 29/12/2026).
+ */
+const sinAcentos = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const esInItinere = (l: LicenciaAus) => (l.tipo === 'Accidente' || l.tipo === 'Baja por enfermedad') && /\bin\s*itinere\b/.test(sinAcentos(l.descripcion ?? ''));
+const esGrave = (l: LicenciaAus) => l.tipo === 'Baja por enfermedad' && /fractur|quebradur|\bgrave|\boperaci|\boperad[oa]\b|cirug|quirurg|accidente de transito/.test(sinAcentos(l.descripcion ?? ''));
+
+/**
+ * Ausencias sobre las que la empresa no puede actuar. Todo el resto es "controlable".
+ * El accidente de trabajo también es inevitable (definido el 29/12/2026).
+ */
+export const MOTIVOS_INEVITABLES: ReadonlySet<string> = new Set(['Accidente de trabajo', MOTIVO_IN_ITINERE, 'Maternidad', MOTIVO_ENFERMEDAD_LARGA, MOTIVO_ENFERMEDAD_GRAVE]);
 export type GrupoAusencia = 'controlable' | 'inevitable';
 export const grupoDeMotivo = (motivo: string): GrupoAusencia => (MOTIVOS_INEVITABLES.has(motivo) ? 'inevitable' : 'controlable');
 
 /** Orden en que se muestran los motivos. */
-export const MOTIVOS = ['Enfermedad', MOTIVO_ENFERMEDAD_LARGA, 'Accidente', 'Maternidad', 'Permiso sin goce', MOTIVO_SIN_JUSTIFICAR, MOTIVO_TARDE, MOTIVO_TEMPRANO];
+export const MOTIVOS = ['Enfermedad', MOTIVO_ENFERMEDAD_LARGA, MOTIVO_ENFERMEDAD_GRAVE, 'Accidente de trabajo', MOTIVO_IN_ITINERE, 'Maternidad', 'Permiso sin goce', MOTIVO_SIN_JUSTIFICAR, MOTIVO_TARDE, MOTIVO_TEMPRANO];
 
 export interface LicenciaAus {
   tipo: string;
@@ -66,6 +79,8 @@ export interface LicenciaAus {
   completa: boolean;
   /** Horas de una licencia parcial. */
   horas: number;
+  /** Lo que RRHH escribió en la licencia. Solo se usa para reconocer el motivo: no se muestra en la pantalla. */
+  descripcion?: string;
 }
 
 export interface DiaFichado {
@@ -78,8 +93,10 @@ export interface EmpleadoAus {
   id: number;
   nombre: string;
   sector: string;
-  /** Primer día en que se lo puede evaluar (ver odoo/rrhh-fichaje-base.ts). */
-  inicio: string;
+  /** Fecha de ingreso ('' si no está cargada): desde ahí suma horas disponibles. */
+  ingreso: string;
+  /** Primer día en que se le pueden contar ausencias (ver odoo/rrhh-fichaje-base.ts). null: jornada perfecta, nunca suma ausencia. */
+  inicio: string | null;
   /**
    * Trabaja en el turno de 6:00 a 14:18 (convenio SOIVA o Madereros). Solo a ellos se les cuenta la llegada tarde y la salida anticipada:
    * esas reglas son de ese turno y a la gente de oficina le darían falsos atrasos. Los demás cuentan por licencias y días sin fichar.
@@ -117,14 +134,17 @@ export function esFinDeSemanaAus(iso: string): boolean {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/**
- * Tramos de enfermedad de `DIAS_ENFERMEDAD_LARGA` días corridos o más. Las bajas largas se renuevan en varias licencias seguidas: se unen
- * cuando entre una y otra solo hay fines de semana o feriados. Del día 1 al 29 la baja es corta (controlable) aunque ya esté aprobada por más
- * tiempo; al llegar al día 30, todo el tramo pasa a larga, también los días anteriores (RRHH, 29/12/2026). `corte`: último día cerrado.
- */
-export function tramosEnfermedadLarga(licencias: LicenciaAus[], feriados: Set<string>, corte: string): { desde: string; hasta: string }[] {
-  const tramos: { desde: string; hasta: string }[] = [];
-  const bajas = licencias.filter((l) => l.completa && TIPO_A_MOTIVO[l.tipo] === 'Enfermedad').sort((a, b) => a.desde.localeCompare(b.desde));
+export interface TramoEnfermedad {
+  desde: string;
+  hasta: string;
+  /** Alguna de sus licencias es grave: lo es todo el tramo (una fractura se renueva como "operación", "control"…). */
+  grave: boolean;
+}
+
+/** Enfermedades de día completo. Las bajas se renuevan en varias licencias seguidas: se unen cuando en el medio solo hay fines de semana o feriados. */
+export function tramosEnfermedad(licencias: LicenciaAus[], feriados: Set<string>): TramoEnfermedad[] {
+  const tramos: TramoEnfermedad[] = [];
+  const bajas = licencias.filter((l) => l.completa && l.tipo === 'Baja por enfermedad' && !esInItinere(l)).sort((a, b) => a.desde.localeCompare(b.desde));
   for (const l of bajas) {
     const previo = tramos[tramos.length - 1];
     let sigue = false;
@@ -133,13 +153,21 @@ export function tramosEnfermedadLarga(licencias: LicenciaAus[], feriados: Set<st
       while (d < l.desde && (esFinDeSemanaAus(d) || feriados.has(d))) d = addDaysIso(d, 1);
       sigue = d >= l.desde;
     }
-    if (previo && sigue) previo.hasta = l.hasta > previo.hasta ? l.hasta : previo.hasta;
-    else tramos.push({ desde: l.desde, hasta: l.hasta });
+    if (previo && sigue) {
+      previo.hasta = l.hasta > previo.hasta ? l.hasta : previo.hasta;
+      previo.grave ||= esGrave(l);
+    } else tramos.push({ desde: l.desde, hasta: l.hasta, grave: esGrave(l) });
   }
-  return tramos.filter((t) => {
-    const dia30 = addDaysIso(t.desde, DIAS_ENFERMEDAD_LARGA - 1);
-    return dia30 <= t.hasta && dia30 <= corte;
-  });
+  return tramos;
+}
+
+/**
+ * Si el tramo llegó a `DIAS_ENFERMEDAD_LARGA` días corridos. Del día 1 al 29 la baja es corta (controlable) aunque ya esté aprobada por más
+ * tiempo; al llegar al día 30, todo el tramo pasa a larga, también los días anteriores (RRHH, 29/12/2026). `corte`: último día cerrado.
+ */
+export function esTramoLargo(t: Pick<TramoEnfermedad, 'desde' | 'hasta'>, corte: string): boolean {
+  const dia30 = addDaysIso(t.desde, DIAS_ENFERMEDAD_LARGA - 1);
+  return dia30 <= t.hasta && dia30 <= corte;
 }
 
 /**
@@ -150,19 +178,27 @@ export function tramosEnfermedadLarga(licencias: LicenciaAus[], feriados: Set<st
 export function evaluarEmpleadoAusentismo(emp: EmpleadoAus, desde: string, hasta: string, corte = hasta): { base: { fecha: string; horas: number }[]; eventos: AusentismoEvento[] } {
   const base: { fecha: string; horas: number }[] = [];
   const eventos: AusentismoEvento[] = [];
-  const inicio = emp.inicio > desde ? emp.inicio : desde;
+  const primero = emp.ingreso > desde ? emp.ingreso : desde;
 
-  const largas = tramosEnfermedadLarga(emp.licencias, emp.feriados, corte);
+  const tramos = tramosEnfermedad(emp.licencias, emp.feriados);
+  const motivoDe = (l: LicenciaAus, d: string): string | undefined => {
+    if (esInItinere(l)) return MOTIVO_IN_ITINERE;
+    const motivo = TIPO_A_MOTIVO[l.tipo];
+    if (motivo !== 'Enfermedad') return motivo;
+    const tramo = l.completa ? tramos.find((t) => t.desde <= d && d <= t.hasta) : undefined;
+    if (esGrave(l) || tramo?.grave) return MOTIVO_ENFERMEDAD_GRAVE;
+    return tramo && esTramoLargo(tramo, corte) ? MOTIVO_ENFERMEDAD_LARGA : motivo;
+  };
   const completaEn = (d: string) => emp.licencias.find((l) => l.completa && l.desde <= d && d <= l.hasta);
   const parcialesEn = (d: string) => emp.licencias.filter((l) => !l.completa && l.desde === d && l.tipo !== TIPO_HORAS_EXTRA_AUS);
 
-  for (let d = inicio; d <= hasta; d = addDaysIso(d, 1)) {
+  for (let d = primero; d <= hasta; d = addDaysIso(d, 1)) {
     if (esFinDeSemanaAus(d) || emp.feriados.has(d)) continue;
 
-    const completa = completaEn(d);
-    if (completa?.tipo === TIPO_VACACIONES) continue; // sale de la base
-
     base.push({ fecha: d, horas: HORAS_DIA_AUSENTISMO });
+    if (emp.inicio === null || d < emp.inicio) continue;
+
+    const completa = completaEn(d);
     let restante = HORAS_DIA_AUSENTISMO;
     const evento = (motivo: string, horas: number, detalle: string) => {
       const h = Math.min(restante, horas);
@@ -172,15 +208,14 @@ export function evaluarEmpleadoAusentismo(emp: EmpleadoAus, desde: string, hasta
     };
 
     if (completa) {
-      const tipo = TIPO_A_MOTIVO[completa.tipo];
-      const motivo = tipo === 'Enfermedad' && largas.some((t) => t.desde <= d && d <= t.hasta) ? MOTIVO_ENFERMEDAD_LARGA : tipo;
+      const motivo = motivoDe(completa, d);
       if (motivo) evento(motivo, HORAS_DIA_AUSENTISMO, `${completa.tipo} (día completo)`);
       continue;
     }
 
     const parciales = parcialesEn(d);
     for (const p of parciales) {
-      const motivo = TIPO_A_MOTIVO[p.tipo];
+      const motivo = motivoDe(p, d);
       if (motivo) evento(motivo, p.horas, `${p.tipo} (${r2(p.horas)} hs)`);
     }
 

@@ -5,6 +5,8 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import { formatDias, formatFechaIso } from './format';
 import { ThOrden, ordenarFilas, useOrden } from './ordenar';
 import { ultimasQuincenas } from './quincena-utils';
+import { HORAS_DIA_AUSENTISMO, resumirAusentismo } from '@/lib/rrhh-ausentismo';
+import type { RrhhAusentismoResult } from '@/lib/odoo/rrhh-ausentismo';
 import type { QuincenaAlerta, QuincenaEmpleadoRow, RrhhQuincenaResult } from '@/lib/odoo/rrhh-quincena';
 
 interface Props {
@@ -147,6 +149,17 @@ function QuincenaInner({ hoy, rangoInicial, onRango }: Props) {
   const data = query.data;
   const allRows = data?.rows ?? [];
 
+  // La misma consulta y el mismo cálculo que RRHH > Ausentismo, para que los números coincidan siempre.
+  const ausQuery = useApiQuery<RrhhAusentismoResult>(['rrhh-ausentismo', desde, hasta], `/api/rrhh-ausentismo?desde=${desde}&hasta=${hasta}`, { enabled: !rangoError });
+  const aus = ausQuery.data;
+  const ausPorEmpleado = useMemo(() => {
+    const m = new Map<number, { horas: number; base: number }>();
+    if (!aus) return m;
+    for (const [id, dias] of Object.entries(aus.diasPorEmpleado)) m.set(Number(id), { horas: 0, base: dias.length * HORAS_DIA_AUSENTISMO });
+    for (const e of aus.eventos) m.get(e.empleadoId)!.horas += e.horas;
+    return m;
+  }, [aus]);
+
   const departamentos = useMemo(
     () => [...new Set(allRows.map((r) => r.departamento).filter((d): d is string => Boolean(d)))].sort((a, b) => a.localeCompare(b, 'es')),
     [allRows]
@@ -168,17 +181,21 @@ function QuincenaInner({ hoy, rangoInicial, onRango }: Props) {
       personal: (r) => r.tiempoPersonalHs,
       atrabajar: (r) => r.horasATrabajar,
       fichadas: (r) => r.fichadasHs,
-      ausentismo: (r) => (r.ausentismoBaseHs > 0 ? r.ausentismoHs / r.ausentismoBaseHs : null),
+      ausentismo: (r) => {
+        const a = ausPorEmpleado.get(r.id);
+        return a ? a.horas / a.base : null;
+      },
       bancousado: (r) => r.bancoUsado,
       banco: (r) => r.bancoSaldo,
       diferencias: (r) => r.alertas.length,
     });
-  }, [allRows, departamento, busqueda, soloDiferencias, orden]);
+  }, [allRows, departamento, busqueda, soloDiferencias, orden, ausPorEmpleado]);
 
   const hayFichadas = (data?.fichadasTotal ?? 0) > 0;
   const maxTipo = Math.max(1, ...(data?.porTipo ?? []).map((t) => t.horas));
   const tiempoPersonalPct = data && data.totales.horasEsperadas > 0 ? data.totales.tiempoPersonalHs / data.totales.horasEsperadas : null;
-  const ausentismo = data && data.totales.ausentismoBaseHs > 0 ? data.totales.ausentismoHs / data.totales.ausentismoBaseHs : null;
+  const ausTotal = aus ? resumirAusentismo(aus.base, aus.eventos, desde, hasta) : null;
+  const ausentismo = ausTotal?.ausentismo ?? null;
   const pct1 = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')}%`;
 
   function toggle(id: number) {
@@ -345,10 +362,10 @@ function QuincenaInner({ hoy, rangoInicial, onRango }: Props) {
               hint={tiempoPersonalPct === null ? undefined : `${pct1(tiempoPersonalPct)} de la jornada`}
             />
             <Kpi
-              title="Ausencias no programadas ÷ horas en las que se podía asistir (jornada − feriados − vacaciones). Cuenta enfermedad, accidente, permisos sin pagar y los días sin fichada ni licencia a partir de la primera fichada de cada persona. Trámites, banco de horas y demás permisos no cuentan."
+              title={`Horas ausentes ÷ horas disponibles (días hábiles sin feriados × 8,30 hs × empleados). Es el mismo cálculo que la pestaña Ausentismo. Cuenta enfermedad, accidente, maternidad, permisos sin goce, días sin fichada ni licencia, llegadas tarde y salidas anticipadas. No cuenta vacaciones, banco de horas ni trámites.${aus ? `\n\nMedido del ${formatFechaIso(aus.desde)} al ${formatFechaIso(aus.hasta)}.` : ''}`}
               label="Ausentismo"
-              value={ausentismo === null ? '—' : pct1(ausentismo)}
-              hint={`${hs(Math.round(data.totales.ausentismoHs))} de ${hs(Math.round(data.totales.ausentismoBaseHs))}`}
+              value={ausQuery.isLoading ? '…' : ausentismo === null ? '—' : pct1(ausentismo)}
+              hint={ausQuery.isError ? 'No se pudo cargar' : ausQuery.isLoading ? 'Cargando' : ausTotal && ausentismo !== null ? `${hs(Math.round(ausTotal.ausentesHs))} de ${hs(Math.round(ausTotal.baseHs))}` : 'Sin datos'}
               tone={ausentismo === null ? undefined : ausentismo > 0.05 ? 'text-rose-400' : ausentismo > 0.03 ? 'text-amber-400' : 'text-emerald-400'}
             />
             <Kpi title="Lo que efectivamente se espera trabajar: jornada − feriados − tiempo personal." label="Horas a trabajar" value={hs(Math.round(data.totales.horasATrabajar))} hint="Jornada − feriados − tiempo personal" tone="text-emerald-400" />
@@ -412,7 +429,7 @@ function QuincenaInner({ hoy, rangoInicial, onRango }: Props) {
                 {hayFichadas && (
                   <>
                     <ThOrden col="fichadas" orden={orden} alternar={alternar} className="whitespace-nowrap px-3 py-2 text-right font-medium" title="Horas de las fichadas propias (kiosco facial → hr.attendance de Odoo) en el período, y días distintos con fichada.">Fichadas</ThOrden>
-                    <ThOrden col="ausentismo" orden={orden} alternar={alternar} className="whitespace-nowrap px-3 py-2 text-right font-medium" title="Ausencias no programadas (enfermedad, accidente, sin pagar y días sin fichada ni licencia) sobre las horas en que podía asistir. Los días sin fichada solo cuentan desde la primera fichada de la persona en el período.">Ausentismo</ThOrden>
+                    <ThOrden col="ausentismo" orden={orden} alternar={alternar} className="whitespace-nowrap px-3 py-2 text-right font-medium" title="Horas ausentes de la persona ÷ sus horas disponibles (días hábiles sin feriados × 8,30 hs). Mismo cálculo que la pestaña Ausentismo.">Ausentismo</ThOrden>
                   </>
                 )}
                 <ThOrden col="bancousado" orden={orden} alternar={alternar} className="whitespace-nowrap px-3 py-2 text-right font-medium" title="Horas de licencia de tipo «Banco de horas» aprobadas dentro del período, o sea cuánto de la jornada se cubrió con banco en lugar de trabajarlo. Abajo, el porcentaje sobre las horas de jornada del período.">Banco usado</ThOrden>
@@ -423,6 +440,7 @@ function QuincenaInner({ hoy, rangoInicial, onRango }: Props) {
             <tbody>
               {rows.map((r) => {
                 const open = abierto.has(r.id);
+                const ausEmp = ausPorEmpleado.get(r.id);
                 return (
                   <Fragment key={r.id}>
                     <tr onClick={() => toggle(r.id)} className="cursor-pointer border-t border-slate-800 hover:bg-slate-900/60">
@@ -446,10 +464,10 @@ function QuincenaInner({ hoy, rangoInicial, onRango }: Props) {
                       {hayFichadas && <td className="px-3 py-2 text-right tabular-nums text-slate-400">{r.fichadasHs ? <>{hs(r.fichadasHs)}<span className="block text-xs text-slate-500">{r.diasTrabajados} {r.diasTrabajados === 1 ? 'día' : 'días'}</span></> : '—'}</td>}
                       {hayFichadas && (
                         <td
-                          className={`px-3 py-2 text-right tabular-nums ${r.ausentismoHs > 0 ? 'text-amber-300' : 'text-slate-600'}`}
-                          title={r.ausentismoBaseHs > 0 ? `${hs(r.ausentismoHs)} ausentes de ${hs(r.ausentismoBaseHs)} en las que podía asistir` : 'Sin horas de jornada en el período'}
+                          className={`px-3 py-2 text-right tabular-nums ${ausEmp && ausEmp.horas > 0 ? 'text-amber-300' : 'text-slate-600'}`}
+                          title={ausEmp ? `${hs(Math.round(ausEmp.horas * 10) / 10)} ausentes de ${hs(Math.round(ausEmp.base * 10) / 10)} disponibles` : 'Sin horas para medir en el período'}
                         >
-                          {r.ausentismoBaseHs > 0 && r.ausentismoHs > 0 ? pct1(r.ausentismoHs / r.ausentismoBaseHs) : '—'}
+                          {ausEmp && ausEmp.horas > 0 ? pct1(ausEmp.horas / ausEmp.base) : '—'}
                         </td>
                       )}
                       <td className="px-3 py-2 text-right tabular-nums text-slate-300" title={r.bancoUsado > 0 ? `${hs(r.bancoUsado)} de banco de horas sobre ${hs(r.horasEsperadas)} de jornada del período` : 'No usó banco de horas en el período'}>

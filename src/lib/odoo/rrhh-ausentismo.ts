@@ -5,12 +5,13 @@ import { getArgentinaTodayIso } from './oee';
 import { ApiValidationError } from '@/lib/api-helpers';
 import { withTtlCache, cacheKey } from '@/lib/cache';
 import { getEstadosResumen } from '@/lib/supabase/rrhh-resumen-estado';
-import { fechaArgentina, HORAS_DIA } from './rrhh-quincena';
+import { fechaArgentina } from './rrhh-quincena';
 import { cargarBaseFichaje, CONVENIOS_QUE_FICHAN } from './rrhh-fichaje-base';
 import { leerNominaOdoo } from './rrhh-nomina';
 import {
   evaluarEmpleadoAusentismo,
-  FUERA_DEL_AUSENTISMO,
+  HORAS_DIA_AUSENTISMO,
+  JORNADA_PERFECTA,
   INICIO_DATOS_CONFIABLES,
   type AusentismoEvento,
   type BaseDia,
@@ -22,9 +23,9 @@ import {
 /**
  * Ausentismo por horas (RRHH > Ausentismo). SOLO LECTURA de Odoo. Las reglas están en `lib/rrhh-ausentismo.ts`.
  *
- * Quién entra: los empleados activos que ficha (ver rrhh-fichaje-base.ts: quien ya fichó alguna vez, o es SOIVA/Madereros), menos los
- * que RRHH marcó "ignorar" en Administración. Cada uno se evalúa desde su primera fichada (o desde que arrancó el kiosco): antes no se
- * puede saber si faltó o todavía no fichaba.
+ * Quién entra: todos los empleados activos, cada uno desde su ingreso (RRHH, 29/12/2026). Las ausencias se cuentan desde su primera fichada
+ * (o desde que arrancó el kiosco): antes no se puede saber si faltó o todavía no fichaba. Van con jornada perfecta (cero ausencias) quienes
+ * no fichan (ver rrhh-fichaje-base.ts), los marcados "ignorar" en Administración y los de `JORNADA_PERFECTA`.
  * El último día que se mide es AYER: el día en curso no cerró (quien todavía no llegó no es una falta).
  */
 
@@ -51,6 +52,7 @@ type LeaveRow = {
   number_of_hours_display: number;
   number_of_days: number;
   request_unit_hours: boolean;
+  name: string | false;
 };
 
 type AsistenciaRow = { employee_id: M2o; check_in: string; check_out: string | false };
@@ -68,12 +70,12 @@ export interface RrhhAusentismoResult {
   hasta: string;
   hoy: string;
   empleadosEvaluados: number;
-  /** Personas que RRHH pidió no medir (ver `FUERA_DEL_AUSENTISMO`). */
-  excluidos: string[];
+  /** Personas que suman horas disponibles y nunca ausencia: dueños, gerentes, viajantes y quienes no fichan. */
+  jornadaPerfecta: string[];
   sectores: string[];
   /** Horas disponibles por día y sector. */
   base: BaseDia[];
-  /** Días en que cada persona podía asistir (8,80 hs cada uno), para el porcentaje por persona. */
+  /** Días en que cada persona podía asistir (8,30 hs cada uno), para el porcentaje por persona. */
   diasPorEmpleado: Record<number, string[]>;
   /** Cada ausencia con su motivo. */
   eventos: AusentismoEvento[];
@@ -110,7 +112,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
     hasta: cierre,
     hoy,
     empleadosEvaluados: 0,
-    excluidos: [...FUERA_DEL_AUSENTISMO.values()],
+    jornadaPerfecta: [],
     sectores: [],
     base: [],
     diasPorEmpleado: {},
@@ -133,7 +135,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
         ['request_date_from', '<=', addDaysIso(cierre, MARGEN_LICENCIAS)],
         ['request_date_to', '>=', addDaysIso(desde, -MARGEN_LICENCIAS)],
       ],
-      fields: ['employee_id', 'holiday_status_id', 'request_date_from', 'request_date_to', 'number_of_hours_display', 'number_of_days', 'request_unit_hours'],
+      fields: ['employee_id', 'holiday_status_id', 'request_date_from', 'request_date_to', 'number_of_hours_display', 'number_of_days', 'request_unit_hours', 'name'],
     }),
     searchReadAll<AsistenciaRow>({
       model: 'hr.attendance',
@@ -158,12 +160,13 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
     leerNominaOdoo().catch(() => null),
   ]);
 
-  const feriadosPorCalendario = new Map<number, Set<string>>();
+  // Los mismos feriados para todos: los de los calendarios que usan los empleados. Alguno tiene asignado un calendario de Odoo sin feriados
+  // cargados y le sumaría días hábiles de más.
+  const calendarios = new Set(empleados.flatMap((e) => (e.resource_calendar_id ? [e.resource_calendar_id[0]] : [])));
+  const feriados = new Set<string>();
   for (const g of feriadosRows) {
-    if (!g.calendar_id) continue;
-    const dias = feriadosPorCalendario.get(g.calendar_id[0]) ?? new Set<string>();
-    for (let d = fechaArgentina(g.date_from); d <= fechaArgentina(g.date_to); d = addDaysIso(d, 1)) dias.add(d);
-    feriadosPorCalendario.set(g.calendar_id[0], dias);
+    if (!g.calendar_id || !calendarios.has(g.calendar_id[0])) continue;
+    for (let d = fechaArgentina(g.date_from); d <= fechaArgentina(g.date_to); d = addDaysIso(d, 1)) feriados.add(d);
   }
 
   const licenciasPorEmpleado = new Map<number, LicenciaAus[]>();
@@ -172,9 +175,9 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
     const tipo = l.holiday_status_id ? l.holiday_status_id[1] : 'Sin tipo';
     // Igual que la conciliación de Horas: de día completo si no es por horas y son días enteros; si no, parcial (cuenta el primer día).
     const completa = !l.request_unit_hours && l.number_of_days >= 1 && Math.abs(l.number_of_days - Math.round(l.number_of_days)) < 0.01;
-    const horas = l.request_unit_hours ? l.number_of_hours_display : l.number_of_days * HORAS_DIA;
+    const horas = l.request_unit_hours ? l.number_of_hours_display : l.number_of_days * HORAS_DIA_AUSENTISMO;
     const lista = licenciasPorEmpleado.get(l.employee_id[0]) ?? [];
-    lista.push({ tipo, desde: l.request_date_from, hasta: l.request_date_to, completa, horas });
+    lista.push({ tipo, desde: l.request_date_from, hasta: l.request_date_to, completa, horas, descripcion: l.name || '' });
     licenciasPorEmpleado.set(l.employee_id[0], lista);
   }
 
@@ -204,12 +207,12 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
   const diasPorEmpleado: Record<number, string[]> = {};
   const eventos: AusentismoEvento[] = [];
   const sectores = new Set<string>();
+  const jornadaPerfecta: string[] = [];
   let evaluados = 0;
 
   for (const e of empleados) {
-    if (estados.get(e.id) === 'ignorar' || FUERA_DEL_AUSENTISMO.has(e.id)) continue;
-    const inicio = base.inicioEvaluacion({ id: e.id, name: e.name, barcode: e.barcode, x_studio_fecha_ingreso: e.x_studio_fecha_ingreso }, desde);
-    if (!inicio || inicio > cierre) continue;
+    const perfecta = estados.get(e.id) === 'ignorar' || JORNADA_PERFECTA.has(e.id);
+    const inicio = perfecta ? null : base.inicioEvaluacion({ id: e.id, name: e.name, barcode: e.barcode, x_studio_fecha_ingreso: e.x_studio_fecha_ingreso }, desde);
     const sector = nombreSector((e.x_studio_centro_de_costo ? e.x_studio_centro_de_costo[1] : e.department_id ? e.department_id[1] : '') || 'Sin centro de costo');
     // Sin la nómina (falla la lectura) no se sabe el convenio: no se cuentan llegadas tarde para no inventar atrasos.
     const turnoSeis = CONVENIOS_QUE_FICHAN.has(nomina?.porEmpleado.get(e.id)?.convenio ?? '');
@@ -217,15 +220,17 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
       id: e.id,
       nombre: e.name,
       sector,
+      ingreso: e.x_studio_fecha_ingreso || '',
       inicio,
       turnoSeis,
-      feriados: (e.resource_calendar_id ? feriadosPorCalendario.get(e.resource_calendar_id[0]) : undefined) ?? new Set<string>(),
+      feriados,
       licencias: licenciasPorEmpleado.get(e.id) ?? [],
       fichadas: fichadasPorEmpleado.get(e.id) ?? new Map<string, DiaFichado>(),
     };
     const r = evaluarEmpleadoAusentismo(emp, desde, cierre, ayer);
     if (r.base.length === 0) continue;
     evaluados += 1;
+    if (inicio === null) jornadaPerfecta.push(e.name);
     diasPorEmpleado[e.id] = r.base.map((b) => b.fecha);
     sectores.add(sector);
     for (const b of r.base) {
@@ -239,6 +244,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
   return {
     ...vacio,
     empleadosEvaluados: evaluados,
+    jornadaPerfecta,
     sectores: [...sectores].sort((a, b) => a.localeCompare(b, 'es')),
     base: [...baseAgregada.entries()]
       .map(([k, v]) => {

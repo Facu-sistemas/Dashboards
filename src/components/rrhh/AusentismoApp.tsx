@@ -246,7 +246,7 @@ function AusentismoInner({ hoy }: Props) {
 
       {data && (
         <p className="text-xs text-slate-500">
-          Se mide hasta el {hastaTxt}: el día en curso no cuenta hasta que cierra. {data.empleadosEvaluados} personas que fichan. Antes del {formatFechaIso(data.inicioDatos).slice(0, 5)} no se mide: el fichaje estaba en prueba.{data.excluidos.length > 0 && ` No se miden, a pedido de RRHH: ${data.excluidos.join(', ')}.`}
+          Se mide hasta el {hastaTxt}: el día en curso no cuenta hasta que cierra. {data.empleadosEvaluados} empleados. Antes del {formatFechaIso(data.inicioDatos).slice(0, 5)} no se mide: el fichaje estaba en prueba.{data.jornadaPerfecta.length > 0 && ` Cuentan con jornada perfecta (suman horas disponibles y nunca ausencia), por definición de Maxi: ${data.jornadaPerfecta.join(', ')}.`}
         </p>
       )}
 
@@ -291,7 +291,7 @@ function AusentismoInner({ hoy }: Props) {
                 detalle={etiquetaMes(mes)}
                 activa={alcance === 'mes'}
                 onClick={() => setAlcance('mes')}
-                title="Acumulado del mes hasta el último día cerrado. Es el indicador principal."
+                title="Acumulado del mes hasta el último día cerrado. Es el indicador principal. Horas disponibles = días hábiles sin feriados × 8,30 hs × empleados."
                 sinDato="Sin datos"
               />
               {rangoActivo && (
@@ -316,7 +316,7 @@ function AusentismoInner({ hoy }: Props) {
                     type="button"
                     aria-pressed={grupo === g.grupo}
                     onClick={() => setGrupo(grupo === g.grupo ? '' : g.grupo)}
-                    title={`${inev ? `Accidente, maternidad y enfermedad de ${DIAS_ENFERMEDAD_LARGA} días corridos o más (sumando las licencias renovadas una atrás de otra). Del día 1 al 29 cuenta como controlable; al llegar al día 30 pasan a inevitables también los días anteriores.` : `Enfermedad de menos de ${DIAS_ENFERMEDAD_LARGA} días corridos, permisos sin goce, faltas sin justificar, llegadas tarde y salidas anticipadas.`} Porcentaje sobre las mismas horas disponibles que el total: controlable + inevitable = ausentismo.\n\nClic para ver abajo solo a esas personas.`}
+                    title={`${inev ? `Accidente in itinere, accidente de trabajo, maternidad, enfermedad grave y enfermedad de ${DIAS_ENFERMEDAD_LARGA} días corridos o más (sumando las licencias renovadas una atrás de otra). Del día 1 al 29 cuenta como controlable; al llegar al día 30 pasan a inevitables también los días anteriores.\n\nSe reconocen por la descripción de la licencia en Odoo: «in itinere» para el accidente; «fractura», «quebradura», «operación», «cirugía», «accidente de tránsito» o «grave» para la enfermedad grave, que es inevitable desde el día 1.` : `Enfermedad no grave de menos de ${DIAS_ENFERMEDAD_LARGA} días corridos, permisos sin goce, faltas sin justificar, llegadas tarde y salidas anticipadas.`} Porcentaje sobre las mismas horas disponibles que el total: controlable + inevitable = ausentismo.\n\nClic para ver abajo solo a esas personas.`}
                     className={`rounded-lg border bg-slate-900 p-4 text-left transition hover:border-brand-500 ${grupo === g.grupo ? 'border-brand-500 ring-1 ring-brand-500' : 'border-slate-800'}`}
                     style={{ textTransform: 'none', letterSpacing: 'normal' }}
                   >
@@ -325,7 +325,7 @@ function AusentismoInner({ hoy }: Props) {
                     <p className="mt-0.5 text-xs text-slate-500">
                       {hs(Math.round(g.horas * 10) / 10)} · {g.personas} {g.personas === 1 ? 'persona' : 'personas'} · {tituloAlcance}
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-500">{inev ? `Accidente, maternidad y enfermedad de ${DIAS_ENFERMEDAD_LARGA}+ días` : 'Enfermedad corta, sin goce, faltas, tardanzas y salidas antes'}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">{inev ? `Accidentes, maternidad y enfermedad grave o de ${DIAS_ENFERMEDAD_LARGA}+ días` : 'Enfermedad corta, sin goce, faltas, tardanzas y salidas antes'}</p>
                   </button>
                 );
               })}
@@ -439,7 +439,7 @@ function AusentismoInner({ hoy }: Props) {
                         <ThOrden col="empleado" orden={orden} alternar={alternar} className="px-3 py-2 font-medium" title="Empleado que fichó o que figura con ausencias en el período.">Empleado</ThOrden>
                         <ThOrden col="sector" orden={orden} alternar={alternar} className="px-3 py-2 font-medium" title="Centro de costo del empleado en Odoo (si no tiene, su departamento).">Sector</ThOrden>
                         <ThOrden col="horas" orden={orden} alternar={alternar} className="px-3 py-2 text-right font-medium" title="Horas ausentes en el período: licencias que cuentan (enfermedad, accidente, maternidad, sin goce), días sin fichada ni licencia, llegadas tarde y salidas antes de las 14:18 sin licencia.">Horas ausentes</ThOrden>
-                        <ThOrden col="pct" orden={orden} alternar={alternar} className="px-3 py-2 text-right font-medium" title="Horas ausentes de la persona ÷ horas en las que esa persona podía asistir en el período (8,80 por día hábil, sin feriados ni vacaciones). 100% = no vino ningún día.">% ausentismo</ThOrden>
+                        <ThOrden col="pct" orden={orden} alternar={alternar} className="px-3 py-2 text-right font-medium" title="Horas ausentes de la persona ÷ horas en las que esa persona podía asistir en el período (8,30 por día hábil, sin feriados). 100% = no vino ningún día.">% ausentismo</ThOrden>
                         <ThOrden col="dias" orden={orden} alternar={alternar} className="px-3 py-2 text-right font-medium" title="Cantidad de días distintos con alguna ausencia.">Días</ThOrden>
                         <th className="px-3 py-2 font-medium">Motivos</th>
                       </tr>

@@ -23,7 +23,7 @@ export const ausentismo: Resolver = async ({ mes }) => {
   return {
     valor: r.ausentismo * 100,
     detalle:
-      `${n1(r.ausentesHs)} h ausentes / ${n1(r.baseHs)} h en las que se podía asistir, ${d.empleadosEvaluados} personas que fichan${parcial}. ` +
+      `${n1(r.ausentesHs)} h ausentes / ${n1(r.baseHs)} h disponibles (días hábiles sin feriados × 8,30 h × ${d.empleadosEvaluados} empleados)${parcial}. ` +
       'Cuenta enfermedad, accidente, maternidad, permisos sin goce, días sin fichar, llegadas tarde y salidas anticipadas; no cuenta vacaciones, banco de horas ni trámites. ' +
       'Mismo cálculo que RRHH > Ausentismo.',
   };
