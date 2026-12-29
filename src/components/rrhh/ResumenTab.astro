@@ -1,5 +1,6 @@
 ---
 import ResumenApp from './ResumenApp';
+import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import { buildRrhhVacacionesDehydratedState } from '@/lib/rrhh-vacaciones-ssr';
 
 let dehydratedState;
@@ -29,5 +30,5 @@ try {
     )
   }
 
-  <ResumenApp client:load dehydratedState={dehydratedState} />
+  <ResumenApp client:load hoy={getArgentinaTodayIso()} dehydratedState={dehydratedState} />
 </div>

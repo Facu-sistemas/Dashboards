@@ -6,12 +6,17 @@ import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import DiasHabilesStrip from '@/components/gerencia/DiasHabilesStrip';
 import EmpleadoCard from './EmpleadoCard';
-import { formatDias, formatHoras } from './format';
+import { formatDias, formatFechaIso, formatHoras } from './format';
 import { buildConvenioColors, convenioDe, cumplimiento, resumirPorConvenio } from './resumen-utils';
+import { addDaysIso, monthBounds } from '@/lib/date';
 import { RRHH_VACACIONES_QUERY_KEY } from '@/lib/rrhh-vacaciones-ssr';
+import { resumirAusentismo } from '@/lib/rrhh-ausentismo';
+import type { RrhhAusentismoResult } from '@/lib/odoo/rrhh-ausentismo';
 import type { EmpleadoVacacionesRow, RrhhVacacionesResult } from '@/lib/odoo/rrhh-vacaciones';
 
 interface Props {
+  /** Fecha de hoy (ISO) calculada en el servidor, para no depender de la zona horaria del navegador. */
+  hoy: string;
   dehydratedState?: DehydratedState;
 }
 
@@ -32,9 +37,10 @@ const ORDEN_OPTIONS: { value: Orden; label: string }[] = [
   { value: 'estado-fichaje', label: 'Estado de fichaje' },
 ];
 
-function Kpi({ label, value, hint, tone, tip }: { label: string; value: string; hint?: string; tone?: string; tip?: string }) {
+function Kpi({ label, value, hint, tone, tip, href }: { label: string; value: string; hint?: string; tone?: string; tip?: string; href?: string }) {
+  const Caja = href ? 'a' : 'div';
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+    <Caja href={href} className={`block rounded-lg border border-slate-800 bg-slate-900 p-4 ${href ? 'transition hover:border-brand-500' : ''}`}>
       <p className="text-xs uppercase tracking-wide text-slate-500">
         {tip ? (
           <Tip text={tip} className="cursor-help border-b border-dotted border-slate-500">
@@ -46,11 +52,35 @@ function Kpi({ label, value, hint, tone, tip }: { label: string; value: string; 
       </p>
       <p className={`mt-1 text-2xl font-semibold ${tone ?? 'text-slate-100'}`}>{value}</p>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
-    </div>
+    </Caja>
   );
 }
 
-function ResumenInner() {
+/**
+ * Ausentismo del mes: la misma consulta y el mismo cálculo que la tarjeta «Mes» de RRHH > Ausentismo (comparte la cache), para que
+ * los dos números coincidan siempre. Como allá, el mes es el del último día cerrado: el día 1 todavía muestra el mes anterior.
+ */
+function KpiAusentismo({ hoy }: { hoy: string }) {
+  const mes = addDaysIso(hoy, -1).slice(0, 7);
+  const desde = `${mes}-01`;
+  const hasta = addDaysIso(monthBounds(mes).endExclusive, -1);
+  const q = useApiQuery<RrhhAusentismoResult>(['rrhh-ausentismo', desde, hasta], `/api/rrhh-ausentismo?desde=${desde}&hasta=${hasta}`);
+  const r = q.data ? resumirAusentismo(q.data.base, q.data.eventos, desde, hasta) : null;
+  const v = r?.ausentismo ?? null;
+  const pct = (n: number) => `${(n * 100).toFixed(1).replace('.', ',')}%`;
+  return (
+    <Kpi
+      label="Ausentismo"
+      value={q.isLoading ? '…' : v === null ? '—' : pct(v)}
+      hint={q.isError ? 'No se pudo cargar' : v === null ? (q.isLoading ? 'Cargando' : 'Sin datos') : `Presentismo ${pct(1 - v)}`}
+      tone={v === null ? undefined : v > 0.05 ? 'text-rose-400' : v > 0.03 ? 'text-amber-400' : 'text-emerald-400'}
+      href="/rrhh/ausentismo"
+      tip={`Horas ausentes ÷ horas en las que se podía asistir en el mes${q.data ? `, medido hasta el ${formatFechaIso(q.data.hasta)}` : ''}. Es el mismo número que la tarjeta «Mes» de la pestaña Ausentismo.${r && v !== null ? `\n\n${formatHoras(Math.round(r.ausentesHs))} ausentes de ${formatHoras(Math.round(r.baseHs))}, sobre ${q.data!.empleadosEvaluados} personas que fichan.` : ''}\n\nCuenta enfermedad, accidente, maternidad, permisos sin goce, días sin fichar, llegadas tarde y salidas anticipadas. No cuenta vacaciones, banco de horas ni trámites.\n\nTocá la tarjeta para ver el detalle.`}
+    />
+  );
+}
+
+function ResumenInner({ hoy }: { hoy: string }) {
   const query = useApiQuery<RrhhVacacionesResult>(RRHH_VACACIONES_QUERY_KEY, '/api/rrhh-vacaciones');
   const [convenio, setConvenio] = useState('');
   const [departamento, setDepartamento] = useState('');
@@ -152,13 +182,14 @@ function ResumenInner() {
       {query.isLoading ? (
         <div className="h-28 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
       ) : (
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <Kpi
             label="Empleados activos"
             value={formatDias(activos.length)}
             hint={`${kpis.deLicencia} de licencia hoy`}
             tip={`Empleados activos en Odoo de la empresa Frontera Living S.A. No incluye a los externos de la empresa Presupuesto.${sinTarjeta.length ? `\n\nCuentan acá pero no tienen tarjeta abajo, porque están en «Ignorar» en RRHH > Administración (${sinTarjeta.length}): ${sinTarjeta.join(', ')}.` : ''}${externosConTarjeta.length ? `\n\nTienen tarjeta abajo pero no cuentan, por ser externos (${externosConTarjeta.length}): ${externosConTarjeta.join(', ')}.` : ''}`}
           />
+          <KpiAusentismo hoy={hoy} />
           <Kpi
             label="Horas a favor"
             value={formatHoras(Math.round(kpis.aFavor))}
@@ -275,10 +306,10 @@ function ResumenInner() {
 }
 
 /** Entry point mounted as an Astro client island (`client:load`), same pattern as the other tabs. Comparte query key con Vacaciones, así que navegar entre ambas pestañas no vuelve a pedir a Odoo. */
-export default function ResumenApp({ dehydratedState }: Props) {
+export default function ResumenApp({ hoy, dehydratedState }: Props) {
   return (
     <QueryProvider dehydratedState={dehydratedState}>
-      <ResumenInner />
+      <ResumenInner hoy={hoy} />
     </QueryProvider>
   );
 }
