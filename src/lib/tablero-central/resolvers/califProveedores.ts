@@ -16,10 +16,10 @@ export const califProveedores: Resolver = async ({ mes }) => {
   if (start > getArgentinaTodayIso()) return { valor: null, detalle: 'El mes todavía no empezó.' };
   const data = await getCumplimientoProveedores(start, addDaysIso(endExclusive, -1));
   if (data.lineas.length === 0) return { valor: null, detalle: 'Sin líneas de OC con fecha prometida vencida en el mes.' };
-  const provs = indicePorProveedor(data.lineas);
+  const provs = indicePorProveedor(data.lineas, data.hoy);
   const valor = indiceGeneral(provs);
   const bandas = contarPorSemaforo(provs);
-  const n = data.lineas.length;
+  const n = provs.reduce((s, p) => s + p.lineas, 0);
   const pl = (provs.reduce((s, p) => s + p.pctPlazo * p.lineas, 0) / n).toFixed(1);
   const ca = (provs.reduce((s, p) => s + p.pctCantidad * p.lineas, 0) / n).toFixed(1);
   return {

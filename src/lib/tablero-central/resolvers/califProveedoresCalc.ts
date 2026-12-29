@@ -17,9 +17,11 @@ export interface ProveedorIndice {
 export const PESO_PLAZO = 0.25;
 export const PESO_CANTIDAD = 0.15;
 
-export function indicePorProveedor(lineas: LineaCumplimiento[]): ProveedorIndice[] {
+/** `hoy`: una línea que vence hoy (o después) y todavía no llegó sigue en plazo, no se evalúa (igual que la pestaña). */
+export function indicePorProveedor(lineas: LineaCumplimiento[], hoy?: string): ProveedorIndice[] {
   const por = new Map<string, LineaCumplimiento[]>();
-  for (const l of lineas) por.set(l.proveedor, [...(por.get(l.proveedor) ?? []), l]);
+  const evaluables = hoy ? lineas.filter((l) => l.recepciones.length > 0 || l.fechaPrometida < hoy) : lineas;
+  for (const l of evaluables) por.set(l.proveedor, [...(por.get(l.proveedor) ?? []), l]);
   return [...por.entries()].map(([proveedor, ls]) => {
     let aTiempo = 0;
     let sumCant = 0;

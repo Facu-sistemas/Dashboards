@@ -5,6 +5,8 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
+import ResumenIndicador from '@/components/shared/ResumenIndicador';
+import { contarPorSemaforo, indiceGeneral, indicePorProveedor, PESO_CANTIDAD, PESO_PLAZO } from '@/lib/tablero-central/resolvers/califProveedoresCalc';
 import type { CumplimientoProveedoresData, LineaCumplimiento } from '@/lib/odoo/cumplimiento-proveedores';
 
 type EstadoPlazo = 'a-tiempo' | 'tarde' | 'sin-entregar' | 'en-plazo';
@@ -232,8 +234,11 @@ const FILTROS: { key: FiltroDetalle; label: string }[] = [
   { key: 'sobrante', label: 'Con sobrante' },
 ];
 
+const indiceDe = (p: ResumenProveedor) => (PESO_PLAZO * p.pctATiempo + PESO_CANTIDAD * p.pctCantidad) / (PESO_PLAZO + PESO_CANTIDAD);
+
 const COLS_PROV: Col<ResumenProveedor>[] = [
   { key: 'proveedor', label: 'Proveedor', value: (r) => r.proveedor },
+  { key: 'indice', label: 'Índice', num: true, value: (r) => indiceDe(r), tip: 'Calificación del proveedor: (% a tiempo × 25 + % cantidad × 15) ÷ 40. El promedio de esta columna, sin filtros ni tolerancias, es «Calificación de proveedores» del Tablero central.' },
   { key: 'lineas', label: 'Líneas', num: true, value: (r) => r.lineas, tip: 'Líneas de OC con fecha prometida dentro del período ya vencida (o ya recibidas). Una línea = un producto pedido en una OC.' },
   { key: 'pctATiempo', label: '% a tiempo', num: true, value: (r) => r.pctATiempo, tip: 'Líneas cuya 1.ª recepción (remito validado en Odoo) fue el día prometido o antes, más la tolerancia elegida ÷ líneas evaluadas.\nLas vencidas sin entregar cuentan como no cumplidas.' },
   { key: 'tarde', label: 'Tarde', num: true, value: (r) => r.tarde, tip: 'Líneas que llegaron después de la fecha prometida (+ tolerancia).' },
@@ -354,6 +359,12 @@ function CumplimientoInner() {
     }
     return [...g].map(([p, ls]) => resumir(p, ls));
   }, [evaluadas]);
+
+  // El número del Tablero central: siempre sobre todo el período, sin los filtros ni las tolerancias de arriba.
+  const oficial = useMemo(() => {
+    const provs = query.data ? indicePorProveedor(query.data.lineas, query.data.hoy) : [];
+    return { n: provs.length, valor: indiceGeneral(provs), bandas: contarPorSemaforo(provs) };
+  }, [query.data]);
 
   const prov = useOrden(proveedores, COLS_PROV, { key: 'lineas', dir: 'descending' });
 
@@ -535,6 +546,30 @@ function CumplimientoInner() {
         <div className="h-64 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
       ) : (
         <>
+          {query.data && (
+            <ResumenIndicador
+              titulo="Calificación de proveedores"
+              tip="Promedio simple del índice de cada proveedor en el período elegido."
+              real={(oficial.valor ?? 0) * oficial.n}
+              base={oficial.n * 100}
+              objetivo={85}
+              cuenta={
+                <>
+                  <p className="tabular-nums">
+                    Promedio de <b className="text-slate-100">{num.format(oficial.n)}</b> proveedores
+                  </p>
+                  <p className="text-xs tabular-nums text-slate-500">
+                    {oficial.bandas.rojo} con menos de 70% · {oficial.bandas.amarillo} entre 70 y 79% · {oficial.bandas.verde} con 80% o más
+                  </p>
+                </>
+              }
+            >
+              Cruza cada línea de orden de compra contra sus remitos de entrada. Cada proveedor saca un índice (entrega a tiempo 25 + cantidad 15, sobre
+              40) y todos pesan igual, tengan 1 línea o 100: por eso no coincide con «Entrega a tiempo» de abajo, que suma líneas. Calidad, precio y
+              servicio todavía no se miden. No usa los filtros ni las tolerancias.
+            </ResumenIndicador>
+          )}
+
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Kpi
               label="Entrega a tiempo"
@@ -590,6 +625,7 @@ function CumplimientoInner() {
                           {p.proveedor}
                         </button>
                       </th>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-100">{pctFmt(indiceDe(p))}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.lineas)}</td>
                       <td className={`px-3 py-2 text-right font-semibold tabular-nums ${pctClass(p.pctATiempo)}`}>{pctFmt(p.pctATiempo)}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-slate-300">{num.format(p.tarde)}</td>
