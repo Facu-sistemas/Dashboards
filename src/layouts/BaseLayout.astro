@@ -18,6 +18,7 @@ import manropeLatin from '@fontsource-variable/manrope/files/manrope-latin-wght-
 import ScrollToTop from '@/components/nav/ScrollToTop.astro';
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
+import { tieneGuardado } from '@/lib/paginas-con-guardado';
 
 interface Props {
   title: string;
@@ -35,6 +36,8 @@ const usuario = Astro.locals.usuario;
 const commitSha = import.meta.env.VERCEL_GIT_COMMIT_SHA;
 const commitShort = commitSha?.slice(0, 7);
 const commitMessage = import.meta.env.VERCEL_GIT_COMMIT_MESSAGE?.split('\n')[0];
+const verVersion = usuario?.rol === 'dev' || usuario?.username.toLowerCase().includes('aure');
+const conGuardado = tieneGuardado(Astro.url.pathname);
 
 // Cada app instalable tiene su manifest: Fichaje (kiosco) en /fichaje, Embalaje (puesto de escaneo) en su pantalla y Frontera Living en el resto.
 const ruta = Astro.url.pathname;
@@ -345,12 +348,15 @@ const manifest = ruta.startsWith('/fichaje')
     }
 
     {
-      (usuario?.rol === 'dev' || usuario?.username.toLowerCase().includes('aure')) && commitShort && (
-        <p
-          class="pointer-events-none fixed bottom-3 right-4 z-40 font-mono text-[11px] text-slate-600"
-          title={commitMessage ? `${commitMessage} (${commitSha})` : commitSha}
-        >
-          ({commitShort})
+      verVersion && (commitShort || conGuardado) && (
+        <p class="pointer-events-none fixed bottom-3 right-4 z-40 flex items-center gap-1.5 font-mono text-[11px] text-slate-600">
+          {conGuardado && (
+            <span
+              class="pointer-events-auto h-2 w-2 rounded-full bg-emerald-500"
+              title="Esta página usa datos guardados: abre con lo último calculado y lo actualiza por detrás."
+            />
+          )}
+          {commitShort && <span class="pointer-events-auto" title={commitMessage ? `${commitMessage} (${commitSha})` : commitSha}>({commitShort})</span>}
         </p>
       )
     }
