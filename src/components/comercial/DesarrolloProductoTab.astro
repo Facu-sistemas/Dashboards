@@ -1,0 +1,18 @@
+---
+import DesarrolloProductoApp from './DesarrolloProductoApp';
+import { puedeEditarDesarrollo, puedeValidarDesarrollo } from '@/lib/desarrollo-permisos';
+
+const u = Astro.locals.usuario;
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Desarrollo de producto</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Productos nuevos contra su cronograma y ahorro por mejoras de diseño. Son los dos indicadores de Desarrollo de producto del Tablero central. Los proyectos y las
+      mejoras se cargan acá; las unidades fabricadas salen de Odoo.
+    </p>
+  </header>
+
+  <DesarrolloProductoApp client:only="react" editable={puedeEditarDesarrollo(u)} valida={puedeValidarDesarrollo(u)} />
+</div>

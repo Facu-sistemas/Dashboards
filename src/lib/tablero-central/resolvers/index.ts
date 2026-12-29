@@ -35,6 +35,7 @@ import { scrap } from './scrap';
 import { plazoProduccionColchones, plazoProduccionSillones } from './plazoProduccion';
 import { prevVsCorrectivo } from './prevVsCorrectivo';
 import { ncAbiertasDe } from './ncAbiertas';
+import { ahorroDesarrollo, productosNuevos } from './desarrolloProducto';
 
 /**
  * Registro de resolvers por clave (la del campo `resolver` del catálogo). Los indicadores cuya clave no está acá se
@@ -84,6 +85,8 @@ export const RESOLVERS: Record<string, Resolver> = {
   prevVsCorrectivo,
   plazoProduccionSillones,
   plazoProduccionColchones,
+  ahorroDesarrollo,
+  productosNuevos,
   ncAbiertasProduccion: ncAbiertasDe('produccion'),
   ncAbiertasComercial: ncAbiertasDe('comercial'),
   ncAbiertasLogistica: ncAbiertasDe('logistica'),

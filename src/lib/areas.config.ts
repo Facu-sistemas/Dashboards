@@ -221,6 +221,7 @@ export const AREAS: AreaConfig[] = [
       { slug: 'costos', name: 'Costos' },
       { slug: 'tendencia-precios', name: 'Tendencia de Precios' },
       { slug: 'detalle-produccion', name: 'Detalle de Producción' },
+      { slug: 'desarrollo-producto', name: 'Desarrollo de producto' },
     ],
   },
   {

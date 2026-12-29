@@ -9,6 +9,8 @@ export const ANCLAS: Record<string, string> = {
   'costo-no-calidad-logistica': 'Semáforo contra objetivo',
   'indice-mix-constante': 'Índice a mix constante',
   'plan-venta': 'Total eq. sillones',
+  'ahorro-desarrollo': 'Ahorro por mejoras de producto',
+  'productos-nuevos': 'Productos nuevos contra cronograma',
   'plan-consensuado': 'Consensuado vs Real',
   'facturacion-objetivo': 'Total facturado $',
   'dif-inventario-pf-monto': 'Objetivo',
