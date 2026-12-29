@@ -120,3 +120,19 @@ export function acumularRotacion(meses: (MesRotacion | null)[]): AcumuladoRotaci
   const promedio = con.reduce((a, m) => a + m.promedio, 0) / con.length;
   return { bajas, bajasIndice, altas: con.reduce((a, m) => a + m.altas, 0), promedio, indice: indice(bajasIndice, promedio) };
 }
+
+export interface AnioRotacion extends AcumuladoRotacion {
+  anio: number;
+  /** Meses con dato. */
+  meses: number;
+  enCurso: boolean;
+}
+
+/** Índice anual (el acumulado a diciembre, o a hoy en el año en curso) de cada año con datos. */
+export function anualRotacion(anios: number[], hoy: string, emps: EmpleadoRotacion[], historico: MesHistorico[]): AnioRotacion[] {
+  return anios.flatMap((anio) => {
+    const serie = serieRotacion(anio, hoy, emps, historico);
+    const acumulado = acumularRotacion(serie);
+    return acumulado ? [{ ...acumulado, anio, meses: serie.filter(Boolean).length, enCurso: String(anio) === hoy.slice(0, 4) }] : [];
+  });
+}

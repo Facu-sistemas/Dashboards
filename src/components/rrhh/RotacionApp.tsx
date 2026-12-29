@@ -4,6 +4,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import CabeceraPeriodo, { dentroDelLimite } from '@/components/gerencia/CabeceraPeriodo';
 import { resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicador';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
+import RotacionAnual from './RotacionAnual';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
@@ -260,6 +261,8 @@ function Inner() {
               No se cuentan {d.excluidos.length} fichas archivadas de Odoo que parecen de prueba (sin fecha de ingreso ni departamento, o sin fecha de baja): {d.excluidos.join(', ')}.
             </p>
           )}
+
+          <RotacionAnual anual={d.anual} limiteMensual={IND.objetivo} anio={anio} onElegir={setAnio} />
         </>
       )}
     </div>

@@ -2,7 +2,7 @@ import { searchReadAll } from './client';
 import { EMPLEADOS_FL, TERCERIZADOS } from './rrhh-empleados';
 import { getArgentinaTodayIso } from './oee';
 import historico from '@/data/rrhh-rotacion-historico.json';
-import { motivoBaja, serieRotacion, type EmpleadoRotacion, type MesHistorico, type MesRotacion } from '@/lib/rrhh-rotacion';
+import { anualRotacion, motivoBaja, serieRotacion, ULTIMO_MES_HISTORICO, type AnioRotacion, type EmpleadoRotacion, type MesHistorico, type MesRotacion } from '@/lib/rrhh-rotacion';
 
 type Row = {
   id: number;
@@ -29,6 +29,8 @@ export interface RrhhRotacionResult {
   serie: (MesRotacion | null)[];
   /** Años con datos, para el desplegable. */
   anios: number[];
+  /** Índice anual de cada año con datos. */
+  anual: AnioRotacion[];
   /** Altas y bajas del año según Odoo (persona por persona). */
   movimientos: MovimientoRotacion[];
   activosHoy: number;
@@ -71,11 +73,16 @@ export async function getRrhhRotacion(anio: number): Promise<RrhhRotacionResult>
     return r;
   });
   const anioHoy = Number(hoy.slice(0, 4));
+  const anios = [...new Set([...fijos.map((h) => Number(h.mes.slice(0, 4))), anioHoy])].sort((a, b) => a - b);
+  // Desde 2027 no hay dato fijo: los años intermedios también se calculan.
+  for (let a = Number(ULTIMO_MES_HISTORICO.slice(0, 4)) + 1; a < anioHoy; a++) if (!anios.includes(a)) anios.push(a);
+  anios.sort((a, b) => a - b);
   return {
     anio,
     hoy,
     serie: serieRotacion(anio, hoy, emps, fijos),
-    anios: [...new Set([...fijos.map((h) => Number(h.mes.slice(0, 4))), anioHoy])].sort((a, b) => a - b),
+    anios,
+    anual: anualRotacion(anios, hoy, emps, fijos),
     movimientos: movimientos.sort((a, b) => b.fecha.localeCompare(a.fecha)),
     activosHoy: rows.filter((r) => r.active).length,
     excluidos: rows.filter((r) => !esReal(r)).map((r) => r.name),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import historico from '@/data/rrhh-rotacion-historico.json';
-import { acumularRotacion, mesDesdeLegajos, motivoBaja, serieRotacion, type EmpleadoRotacion, type MesHistorico } from './rrhh-rotacion';
+import { acumularRotacion, mesDesdeLegajos, motivoBaja, serieRotacion, type EmpleadoRotacion, type MesHistorico, anualRotacion } from './rrhh-rotacion';
 
 const e = (ingreso: string | null, egreso: string | null = null, motivo: EmpleadoRotacion['motivo'] = 'Voluntaria'): EmpleadoRotacion => ({ id: 1, nombre: 'x', sector: '', ingreso, egreso, motivo: egreso ? motivo : null });
 const H = historico as MesHistorico[];
@@ -66,5 +66,17 @@ describe('cálculo desde Odoo (2027 en adelante)', () => {
     expect(['Renuncia', 'RENUNCIA POR JUBILAC', 'Abandono de trabajo', 'Fin de Período de Prueba', 'Despido sin Causa', 'Acuerdo de partes', 'Fin contrato pasantía', 'Pase a efectivo', 'Bajas otras causales'].map(motivoBaja)).toEqual([
       'Voluntaria', 'Jubilación', 'Voluntaria', 'Período de prueba', 'Despido', 'Acuerdo de partes', 'Fin de pasantía', 'Pase a efectivo', 'Otras',
     ]);
+  });
+});
+
+describe('evolutivo anual', () => {
+  it('da un índice por año con datos, igual al acumulado de sus meses', () => {
+    const historico = [
+      { mes: '2024-01', dotInicio: 100, altas: 0, bajas: 2, dotFin: 98 },
+      { mes: '2025-01', dotInicio: 98, altas: 2, bajas: 1, dotFin: 99, motivos: { Jubilación: 1 } },
+    ];
+    const r = anualRotacion([2023, 2024, 2025], '2026-12-29', [], historico);
+    expect(r.map((a) => [a.anio, a.meses, a.bajasIndice])).toEqual([[2024, 1, 2], [2025, 1, 0]]);
+    expect(r[0]!.indice).toBeCloseTo((2 / 99) * 100);
   });
 });
