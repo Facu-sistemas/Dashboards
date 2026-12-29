@@ -46,7 +46,7 @@ export interface Sku {
   ideal: number;
 }
 
-/** t: 0 producción · 1 colchones · 2 living · 4 no conforme · 5 conteo físico (3 = venta, que va por «Venta de block»). */
+/** t: 0 producción · 1 colchones · 2 living · 4 no conforme · 5 conteo físico (3 = venta/transferencia a Winny, que carga el espumador). */
 export interface MaiCarga {
   f: string;
   t: number;
@@ -203,7 +203,7 @@ export interface Dia {
   a: Record<string, number>;
 }
 
-/** Días con movimientos: el historial de la planilla + lo cargado en la web + los pedidos retirados. */
+/** Días con movimientos: el historial de la planilla + lo cargado en la web. Marcar un pedido como retirado NO mueve el stock: la venta la carga el espumador en «Cargar» (así se revisa y no se descuenta doble). */
 export function armarDias(d: MaiDatos, st: MaiEstado): Dia[] {
   const o: Dia[] = d.days.map((x) => ({ f: iso(x.d), m: x.m.map((e) => e.slice()), a: { ...x.a } }));
   const dia = (f: string): Dia => {
@@ -222,10 +222,6 @@ export function armarDias(d: MaiDatos, st: MaiEstado): Dia[] {
       e[c.t + 1] = c.q;
       x.m.push(e);
     }
-  }
-  for (const p of st.ped2 ?? []) {
-    if (p.hist || !p.ret || p.i === '') continue;
-    dia(p.ret).m.push([p.i, 0, 0, 0, p.q, 0]);
   }
   return o.sort((a, b) => a.f.localeCompare(b.f));
 }

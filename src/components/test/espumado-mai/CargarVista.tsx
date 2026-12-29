@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { TIPOS_CARGA, corta } from '@/lib/espumado-mai';
 import { Btn, Card, Ayuda, Sw, fkg, inputCls, tdCls, thCls, useMai } from './contexto';
 
-/** Los botones de «Qué vas a cargar»: la venta (3) va por «Venta de block»; el conteo físico es el 5. */
-const BOTONES = [0, 1, 2, 4, 5];
+/** Los botones de «Qué vas a cargar»: 3 = venta (lo que transfiere Winny); el conteo físico es el 5. */
+const BOTONES = [0, 1, 2, 3, 4, 5];
 
 export default function CargarVista() {
   const { sk, st, mutar, ui, setUi, stock, dias } = useMai();
@@ -26,6 +26,17 @@ export default function CargarVista() {
     pc[c][0] += prod[i]!;
     pc[c][1] += prod[i]! * sk[+i]!.kg;
   }
+  /* transferido del día (colchones + living + venta) por color, en bloques y kg teóricos */
+  const tr: Record<string, [number, number]> = {};
+  dia?.m.forEach((e) => {
+    const q = (e[2] ?? 0) + (e[3] ?? 0) + (e[4] ?? 0);
+    if (!q) return;
+    const c = sk[e[0]!]!.c;
+    tr[c] ??= [0, 0];
+    tr[c][0] += q;
+    tr[c][1] += q * sk[e[0]!]!.kg;
+  });
+  const totTr = Object.values(tr).reduce<[number, number]>((a, x) => [a[0] + x[0], a[1] + x[1]], [0, 0]);
   const tot = Object.values(pc).reduce<[number, number]>((a, x) => [a[0] + x[0], a[1] + x[1]], [0, 0]);
 
   const guardar = () => {
@@ -48,7 +59,7 @@ export default function CargarVista() {
   return (
     <div className="flex flex-col gap-4">
       <Card titulo="1. Fecha y qué vas a cargar">
-        <Ayuda>Las ventas se cargan en «Venta de block».</Ayuda>
+        <Ayuda>«Venta» es lo que transfiere Winny: descuenta del stock igual que colchones y living. Marcar un pedido como retirado en «Venta de block» no descuenta nada.</Ayuda>
         <div className="flex flex-wrap items-center gap-2">
           <input type="date" className={`${inputCls} !py-2.5 text-base`} value={ui.fechaSel} onChange={(e) => e.target.value && setUi({ fechaSel: e.target.value })} />
           {BOTONES.map((k) => (
@@ -139,6 +150,43 @@ export default function CargarVista() {
           </>
         ) : (
           <p className="text-sm text-slate-400">Todavía no hay producción cargada en esta fecha.</p>
+        )}
+      </Card>
+
+      <Card titulo={`Transferencia de block · ${corta(ui.fechaSel)}`} className="!border-status-yellow/40">
+        {totTr[0] ? (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm tabular-nums">
+                <thead className="text-xs text-slate-400">
+                  <tr>
+                    <th className={`${thCls} text-left`}>Color</th>
+                    <th className={`${thCls} text-right`} title="Colchones + living + venta cargados en esta fecha.">Bloques</th>
+                    <th className={`${thCls} text-right`} title="Bloques × kg por unidad de la planilla.">Kg transferidos</th>
+                  </tr>
+                </thead>
+                <tbody className="text-slate-200">
+                  {Object.entries(tr).map(([c, x]) => (
+                    <tr key={c} className="border-t border-slate-800/60">
+                      <td className={tdCls}><Sw c={c} />{c}</td>
+                      <td className={`${tdCls} text-right`}>{x[0]}</td>
+                      <td className={`${tdCls} text-right font-semibold`}>{fkg(x[1])}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-t-2 border-slate-600 font-semibold text-slate-100">
+                  <tr>
+                    <td className={tdCls}>TOTAL</td>
+                    <td className={`${tdCls} text-right`}>{totTr[0]}</td>
+                    <td className={`${tdCls} text-right`}>{fkg(totTr[1])} kg</td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">Colchones + living + venta, en kg teóricos (bloques × kg por unidad de la planilla).</p>
+          </>
+        ) : (
+          <p className="text-sm text-slate-400">Todavía no hay transferencias cargadas en esta fecha.</p>
         )}
       </Card>
     </div>

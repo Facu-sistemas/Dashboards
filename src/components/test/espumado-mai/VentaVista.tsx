@@ -119,7 +119,7 @@ export default function VentaVista() {
       </Card>
 
       <Card titulo="Seguimiento de pedidos">
-        <Ayuda>Pendiente → Enviado a espumar → En corte → Entregado. La entrega pactada la carga Euge: se puede dejar «Sin fecha» y completarla después con Editar. Color y bloques se pueden cambiar hasta que el block está espumado. Al marcar el retiro se descuenta del stock.</Ayuda>
+        <Ayuda>Pendiente → Enviado a espumar → En corte → Entregado. La entrega pactada la carga Euge: se puede dejar «Sin fecha» y completarla después con Editar. Color y bloques se pueden cambiar hasta que el block está espumado. Marcar el retiro no mueve el stock: la venta la carga el espumador en «Cargar (espumador)» → Venta.</Ayuda>
         {pend.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm tabular-nums">
