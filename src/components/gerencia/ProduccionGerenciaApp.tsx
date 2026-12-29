@@ -4,6 +4,7 @@ import type { DehydratedState } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
+import ResumenIndicador from '@/components/shared/ResumenIndicador';
 import GerenciaSyncButton from './GerenciaSyncButton';
 import VentasGerenciaKpiCard from './VentasGerenciaKpiCard';
 import EvolutivoSemaforo from './EvolutivoSemaforo';
@@ -73,6 +74,8 @@ function pctOf(real: number, objetivoProrr: number): number | null {
 function eqSillonesMonthly(sillones: number[], colchones: number[]): number[] {
   return sillones.map((_, i) => eqSillones(sillones[i] ?? 0, colchones[i] ?? 0));
 }
+
+const unidades = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
 
 function ProduccionGerenciaInner() {
   const [anio, setAnio] = useState(anioActual);
@@ -150,6 +153,28 @@ function ProduccionGerenciaInner() {
               />
 
               {barraInfo}
+
+              <ResumenIndicador
+                titulo="Consensuado vs Real"
+                tip="Unidades equivalentes terminadas ÷ plan consensuado del período prorrateado a días hábiles transcurridos."
+                real={totalEq.real}
+                base={totalEq.obj}
+                objetivo={95}
+                cuenta={
+                  <>
+                    <p className="tabular-nums">
+                      <b className="text-slate-100">{unidades.format(totalEq.real)}</b> producidas ÷ <b className="text-slate-100">{unidades.format(totalEq.obj)}</b> del plan, en u equivalentes
+                    </p>
+                    <p className="text-xs tabular-nums text-slate-500">
+                      Real: sillones {unidades.format(sum(data.real.sillonesUE, idxs))} UE + colchones {unidades.format(sum(data.real.colchonesCant, idxs))} u ÷ {EQ_COL_PROD}
+                    </p>
+                  </>
+                }
+              >
+                Cruza las órdenes de fabricación terminadas en Odoo (lo real) contra el plan consensuado del tablero de gestión de Odoo (lo
+                objetivo). Si el mes está en curso, el plan se toma solo por los días hábiles que ya pasaron. Cada {EQ_COL_PROD} colchones equivalen a
+                un sillón. Es el mismo número que la tarjeta «Total eq. sillones» de abajo.
+              </ResumenIndicador>
 
               <DiasHabilesStrip diasTranscurridos={data.diasTranscurridos} diasTotal={data.diasTotal} idxs={idxs} />
 
