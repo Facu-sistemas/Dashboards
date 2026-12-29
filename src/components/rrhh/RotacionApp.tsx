@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
-import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
+import CabeceraPeriodo, { dentroDelLimite } from '@/components/gerencia/CabeceraPeriodo';
 import { resumenCabeceraIndicador } from '@/components/gerencia/cabecera-indicador';
 import { idxsForPeriodo, periodoActual } from '@/components/gerencia/PeriodPicker';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -97,8 +97,15 @@ function Inner() {
         nMeses={nMeses}
         periodo={per}
         onChange={setPer}
-        indicador={`rotación mensual vs máximo ${pct(IND.objetivo)}`}
+        indicador="Rotación mensual"
         {...cab}
+        valores={{
+          limite: IND.objetivo,
+          meses: Array.from({ length: 12 }, (_, i) => {
+            const m = serie[i];
+            return { valor: m?.indice ?? null, detalle: m ? `${m.bajasIndice} bajas ÷ ${n1.format(m.promedio)} personas` : '' };
+          }),
+        }}
       />
       <div className="flex justify-end">
         <LastUpdated dataUpdatedAt={q.dataUpdatedAt} />
@@ -115,7 +122,7 @@ function Inner() {
               tip={`Bajas del período, sin jubilaciones ni pases de pasante a efectivo, ÷ dotación promedio × 100.${esMes ? '' : ' En un período de varios meses, la dotación promedio es el promedio de las dotaciones promedio de cada mes.'}${esMes ? `\n\nObjetivo del Tablero central: hasta ${pct(IND.objetivo)} por mes.` : ''}`}
               valor={pct(delPeriodo?.indice)}
               sub={delPeriodo ? `${delPeriodo.bajasIndice} bajas ÷ ${n1.format(delPeriodo.promedio)} personas` : 'Sin datos'}
-              color={esMes && delPeriodo?.indice != null ? (delPeriodo.indice <= IND.objetivo ? 'text-[rgb(var(--status-green))]' : 'text-[rgb(var(--status-red))]') : undefined}
+              color={esMes && delPeriodo?.indice != null ? (dentroDelLimite(delPeriodo.indice, IND.objetivo) ? 'text-[rgb(var(--status-green))]' : 'text-[rgb(var(--status-red))]') : undefined}
             />
             <Kpi
               label={hasta === 11 ? `Anual ${anio}` : `Acumulado ${anio}`}
@@ -181,7 +188,7 @@ function Inner() {
                       <td className="px-1.5 py-2 text-right font-medium text-slate-100">{m.bajasIndice}</td>
                       <td className="px-1.5 py-2 text-right text-slate-300">{m.dotFin}</td>
                       <td className="px-1.5 py-2 text-right text-slate-300">{n1.format(m.promedio)}</td>
-                      <td className={`px-1.5 py-2 text-right font-semibold ${m.indice > IND.objetivo ? 'text-[rgb(var(--status-red))]' : 'text-[rgb(var(--status-green))]'}`}>{pct(m.indice)}</td>
+                      <td className={`px-1.5 py-2 text-right font-semibold ${dentroDelLimite(m.indice, IND.objetivo) ? 'text-[rgb(var(--status-green))]' : 'text-[rgb(var(--status-red))]'}`}>{pct(m.indice)}</td>
                       <td className="px-1.5 py-2 text-right text-slate-300">{pct(acumularRotacion(serie.slice(0, i + 1))?.indice)}</td>
                       <td className="px-1.5 py-2">
                         <Tip text={f.ayuda} className={`inline-block cursor-help rounded px-1.5 py-0.5 text-xs ${f.clase}`}>
