@@ -6,7 +6,7 @@ import { COLCHONES_CATEG_IDS, LIVING_CATEG_IDS, getArgentinaTodayIso } from './o
 import { familiasDeCategorias } from './logistica-rotacion-politica';
 import { BLOCK_ESPUMA_CATEG_ID, FICHAS_EXCLUIDAS, getUbicacionesAptas } from './logistica-demora-despacho';
 import { getKanbanData } from './kanban';
-import { reconstruirCola, type Llegada, type Salida } from '@/lib/demora-logistica';
+import { diferenciaDias, reconstruirCola, type Llegada, type Salida } from '@/lib/demora-logistica';
 import { iniciosPendientes, type InicioUnidades, type ProductoCorte } from '@/lib/composicion-stock';
 
 /**
@@ -20,6 +20,8 @@ import { iniciosPendientes, type InicioUnidades, type ProductoCorte } from '@/li
  *    posteriores al corte generan el remanente después del corte y no se ven.
  *  - Espera de lo que tiene pedido (No Kanban): misma fecha de inicio de LOG 05 (la mayor entre la demanda y la disponibilidad de la unidad en
  *    el depósito apto, cola FIFO por variante), medida hasta el corte en vez de hasta el despacho.
+ *  - Ritmo de salida = despachos hechos a cliente en los 90 días terminados al corte ÷ días en que la variante ya había ingresado al depósito
+ *    apto (primer ingreso registrado, tope 90). No son ventas confirmadas ni descuenta días sin stock. Con él se separa la reventa por cobertura.
  *  - Política: Kanban = colchón sin la ruta MTO de hoy (no hay historial de política); Sillones y Reventa son No Kanban. Máximo vigente = nivel
  *    del Kanban de hoy: no está aprobado y puede estar sobredimensionado, por eso la pantalla lo muestra como opcional.
  * No hay bloqueos comerciales ni de calidad verificables: lo que tiene pedido es un techo potencialmente despachable.
@@ -71,7 +73,7 @@ interface GrupoMov extends Record<string, unknown> {
 export function getComposicionStock(corte: string): Promise<ComposicionStock> {
   const hoy = getArgentinaTodayIso();
   const c = corte > hoy ? hoy : corte;
-  return conCachePersistente(`comp1-${c}`, c.slice(0, 7), c >= hoy ? TTL_ABIERTO_MS : TTL_CERRADO_MS, () => calcular(c, hoy));
+  return conCachePersistente(`comp2-${c}`, c.slice(0, 7), c >= hoy ? TTL_ABIERTO_MS : TTL_CERRADO_MS, () => calcular(c, hoy));
 }
 
 async function calcular(corte: string, hoy: string): Promise<ComposicionStock> {
@@ -122,6 +124,7 @@ async function calcular(corte: string, hoy: string): Promise<ComposicionStock> {
       valor: valor > 0 ? valor : null,
       pendiente: 0,
       despachado90: 0,
+      diasObservados: null,
       inicios: null,
       maximoVigente: null,
       costoOrigen: valor > 0 ? 'capas de valoración' : 'sin costo confiable',
@@ -164,15 +167,28 @@ async function calcular(corte: string, hoy: string): Promise<ComposicionStock> {
     demandas.set(pid, l);
   }
 
-  // Despachos a cliente de los 90 días terminados al corte (para el subconjunto "sin despacho").
+  // Despachos a cliente de los 90 días terminados al corte (subconjunto "sin despacho" y ritmo de salida), sin devoluciones de compra.
   const desde90 = addDaysIso(corteExcl, -90);
-  const desp90 = (await readGroup({
+  const aptas = await getUbicacionesAptas();
+  const [desp90, primeros] = (await Promise.all([readGroup({
     model: 'stock.move',
-    domain: [['state', '=', 'done'], ['location_dest_id.complete_name', '=', CUSTOMERS], ['picking_id.picking_type_code', '=', 'outgoing'], ['date', '>=', utcInicioDia(desde90)], ['date', '<', cortaUtc], ['product_id', 'in', nk]],
+    domain: [['state', '=', 'done'], ['location_dest_id.complete_name', '=', CUSTOMERS], ['picking_id.picking_type_code', '=', 'outgoing'], ['date', '>=', utcInicioDia(desde90)], ['date', '<', cortaUtc], ['product_id', 'in', pids], '|', ['picking_id.origin', 'not ilike', 'Devolución'], ['sale_line_id', '!=', false]],
     fields: ['quantity'],
     groupBy: ['product_id'],
     lazy: false,
-  })) as unknown as GrupoMov[];
+  }),
+  // Primer ingreso de cada variante al depósito apto: desde cuándo pudo venderse.
+  readGroup({
+    model: 'stock.move',
+    domain: [['state', '=', 'done'], ['location_dest_id', 'in', aptas], ['location_id', 'not in', aptas], ['date', '<', cortaUtc], ['product_id', 'in', pids]],
+    fields: ['date:min'],
+    groupBy: ['product_id'],
+    lazy: false,
+  })])) as unknown as [GrupoMov[], { product_id: [number, string] | false; date: string | false }[]];
+  for (const g of primeros) {
+    const p = g.product_id ? base.get(g.product_id[0]) : undefined;
+    if (p && g.date) p.diasObservados = Math.min(90, Math.max(1, diferenciaDias(fechaArgentina(g.date), corte) + 1));
+  }
   for (const g of desp90) if (g.product_id) {
     const p = base.get(g.product_id[0]);
     if (p) p.despachado90 = Number(g.quantity) || 0;
@@ -182,7 +198,6 @@ async function calcular(corte: string, hoy: string): Promise<ComposicionStock> {
   const conDemanda = nk.filter((id) => base.get(id)!.pendiente > 0);
   let sinReconstruccion = 0;
   if (conDemanda.length) {
-    const aptas = await getUbicacionesAptas();
     const dom: OdooDomain = [['state', '=', 'done'], ['date', '>=', utcInicioDia(inicioVentana)], ['date', '<', cortaUtc]];
     const [lleg, sal] = await Promise.all([
       searchReadPorLotes<{ product_id: [number, string]; quantity: number; date: string } & Record<string, unknown>>(

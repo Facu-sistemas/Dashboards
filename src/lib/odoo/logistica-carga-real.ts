@@ -213,3 +213,63 @@ export async function getCargaRealPeriodo(year: number, desde: number, hasta: nu
     },
   };
 }
+
+/** Un punto de la tendencia de eficiencia de carga (LOG 07): un mes, con numerador y denominador de las mismas cargas. */
+export interface EficienciaMesPunto {
+  mes: string;
+  /** Mes en curso: todavía incompleto. */
+  parcial: boolean;
+  cargas: number;
+  m3: number;
+  capacidad: number;
+  /** Cargas con capacidad conocida (las únicas que entran en el % y en la capacidad). */
+  cargasConCapacidad: number;
+  /** Σ m³ ÷ Σ capacidad × 100 de las cargas con capacidad; null si el mes no tiene cargas (sin dato, no 0 %). */
+  pct: number | null;
+  sinCapacidad: string[];
+}
+
+export interface EficienciaDoceMeses {
+  corte: string;
+  objetivo: number;
+  meses: EficienciaMesPunto[];
+}
+
+export const OBJETIVO_EFICIENCIA_CARGA = 95;
+
+/**
+ * Eficiencia mensual de los últimos 12 meses móviles (incluye el mes en curso, parcial).
+ * Eficiencia = 100 × Σ m³ de las cargas del mes ÷ Σ capacidad del camión de cada carga (cada viaje cuenta una vez).
+ * Una carga sin capacidad conocida no suma m³ al porcentaje (para que numerador y denominador sean de las mismas cargas) y se informa en `sinCapacidad`.
+ */
+export async function getEficienciaCarga12Meses(): Promise<EficienciaDoceMeses> {
+  const hoy = getArgentinaTodayIso();
+  const y = Number(hoy.slice(0, 4));
+  const m = Number(hoy.slice(5, 7));
+  const meses: string[] = [];
+  for (let i = 11; i >= 0; i--) {
+    const idx = y * 12 + (m - 1) - i;
+    meses.push(`${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, '0')}`);
+  }
+  const res: CargaRealMes[] = [];
+  for (let i = 0; i < meses.length; i += 3) res.push(...(await Promise.all(meses.slice(i, i + 3).map(getCargaRealMes))));
+  return {
+    corte: hoy,
+    objetivo: OBJETIVO_EFICIENCIA_CARGA,
+    meses: res.map((r) => {
+      const conCap = r.porCarga.filter((c) => c.capacidad !== null);
+      const m3Cap = conCap.reduce((a, c) => a + c.m3, 0);
+      const capacidad = conCap.reduce((a, c) => a + (c.capacidad ?? 0), 0);
+      return {
+        mes: r.mes,
+        parcial: r.mes === hoy.slice(0, 7),
+        cargas: r.porCarga.length,
+        m3: r.m3,
+        capacidad,
+        cargasConCapacidad: conCap.length,
+        pct: capacidad > 0 ? (m3Cap / capacidad) * 100 : null,
+        sinCapacidad: r.sinCapacidad,
+      };
+    }),
+  };
+}

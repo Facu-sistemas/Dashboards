@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clasificarProducto, iniciosPendientes, participacion, sumarClasificaciones, totalValorizado, tramoDeEspera, type ProductoCorte } from './composicion-stock';
+import { clasificarProducto, coberturaDe, repartirCobertura, reventaHasta90, iniciosPendientes, participacion, sumarClasificaciones, totalValorizado, tramoDeEspera, type ProductoCorte } from './composicion-stock';
 
 const base: ProductoCorte = { id: 1, nombre: 'P', categoria: 'Colchones', familia: 'colchones', kanban: false, stock: 0, valor: 0, pendiente: 0, maximo: null, despachado90: 0, inicios: null };
 const prod = (o: Partial<ProductoCorte>): ProductoCorte => ({ ...base, ...o });
@@ -80,6 +80,44 @@ describe('LOG 04 · clasificación (casos de aceptación del informe)', () => {
 
   it('tramos de espera: 0–4 verde, 5–10 amarillo, más de 10 rojo', () => {
     expect([0, 4, 5, 10, 11, 60].map(tramoDeEspera)).toEqual(['verde', 'verde', 'amarillo', 'amarillo', 'rojo', 'rojo']);
+  });
+});
+
+describe('LOG 04 · reventa por cobertura', () => {
+  const rev = (o: Partial<ProductoCorte>) => prod({ familia: 'reventa', diasObservados: 90, ...o });
+  it('120 sin pedido, 1 por día, $100: 60 saludables, 30 alerta, 30 excedentes', () => {
+    const c = clasificarProducto(rev({ stock: 120, valor: 12000, despachado90: 90 }));
+    expect([c.reventaSaludable.v, c.reventaAlerta.v, c.reventaExcedente.v]).toEqual([6000, 3000, 3000]);
+    expect(reventaHasta90(c)).toEqual({ u: 90, v: 9000 });
+    expect(c.sinPedido).toEqual({ u: 30, v: 3000 });
+    expect(totalValorizado(c)).toEqual({ u: 120, v: 12000 });
+  });
+  it('primero aparta lo que tiene pedido; los umbrales van solo sobre el resto', () => {
+    const c = clasificarProducto(rev({ stock: 120, valor: 12000, pendiente: 40, despachado90: 90 }));
+    expect([c.conPedido.u, c.reventaSaludable.u, c.reventaAlerta.u, c.sinPedido.u]).toEqual([40, 60, 20, 0]);
+    expect(totalValorizado(c).v).toBe(12000);
+  });
+  it('sin salidas con historia: cobertura infinita y todo excedente', () => {
+    const p = rev({ stock: 20, valor: 2000 });
+    expect(coberturaDe(p)).toMatchObject({ diasSinPedido: Infinity, calidad: 'sin-salidas' });
+    expect(clasificarProducto(p).reventaExcedente.u).toBe(20);
+  });
+  it('lanzamiento reciente o sin ingreso registrado: a revisar, dentro de sin pedido', () => {
+    for (const diasObservados of [13, null]) {
+      const c = clasificarProducto(rev({ stock: 31, valor: 3100, despachado90: 9, diasObservados }));
+      expect(c.reventaRevisar.u).toBe(31);
+      expect(c.sinPedido.u).toBe(31);
+      expect(reventaHasta90(c).u).toBe(0);
+    }
+  });
+  it('redondea hacia abajo y no pierde unidades', () => {
+    expect(repartirCobertura(10, 0.05)).toEqual({ saludable: 3, alerta: 1, excedente: 6 });
+    expect(repartirCobertura(120, 1)).toEqual({ saludable: 60, alerta: 30, excedente: 30 });
+  });
+  it('un sillón con salidas no entra en la tarjeta de reventa', () => {
+    const c = clasificarProducto(prod({ familia: 'sillones', stock: 10, valor: 1000, despachado90: 90, diasObservados: 90 }));
+    expect(reventaHasta90(c).u).toBe(0);
+    expect(c.sinPedido.u).toBe(10);
   });
 });
 

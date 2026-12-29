@@ -1,8 +1,9 @@
-import { readGroup, searchCount, searchReadAll } from './client';
+import { searchCount, searchReadAll, searchReadPorLotes } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { addDaysIso, lastMonthKeys, monthBounds } from '@/lib/date';
 import { getArgentinaTodayIso, COLCHONES_CATEG_IDS, LIVING_CATEG_IDS } from './oee';
 import type { OdooDomain } from './types';
+import { ajusteEntregadoDeMas, asignarStockFifo, estadoDeLinea, opDeLinea, type EstadoLinea, type OpAbierta, type OpDeLinea } from '@/lib/pendientes-despacho';
 
 export type DespachoEstado = 'assigned' | 'confirmed' | 'waiting';
 
@@ -26,8 +27,32 @@ export interface DespachosAntiguedadBucket {
   count: number;
 }
 
+/** Una línea pendiente de entrega (pedido + producto), con el stock asignado virtualmente por FIFO. */
+export interface LineaPendiente {
+  id: number;
+  familia: 'colchones' | 'sillones';
+  cliente: string;
+  localidad: string;
+  pedido: string;
+  producto: string;
+  /** Unidades equivalentes por unidad física (1 en colchones). */
+  ue: number;
+  pendiente: number;
+  disponible: number;
+  falta: number;
+  fechaConfirmacion: string;
+  porAprobar: boolean;
+  estado: EstadoLinea;
+  /** OP de referencia de lo que falta; null si no falta nada. */
+  op: OpDeLinea | null;
+}
+
 export interface DespachosData {
   hoy: string;
+  /** Mismas filas que suman las tarjetas de colchones y sillones pendientes. */
+  detalle: LineaPendiente[];
+  /** Lo que restan en las tarjetas las líneas entregadas de más, que no se listan en el detalle (colchones en unidades, sillones en UE). */
+  ajusteDetalle: Record<LineaPendiente['familia'], { pendiente: number; disponible: number }>;
   pendientes: DespachoPendiente[];
   porEstado: Record<DespachoEstado, number>;
   atrasados: number;
@@ -69,6 +94,16 @@ interface ProductRow extends Record<string, unknown> {
   categ_id: [number, string];
 }
 
+interface VentaRow extends Record<string, unknown> {
+  id: number;
+  name: string;
+  date: string | false;
+  partner_id: [number, string] | false;
+  product_id: [number, string] | false;
+  state: string;
+  qty_to_deliver: number;
+}
+
 interface PickingRow extends Record<string, unknown> {
   id: number;
   name: string;
@@ -99,23 +134,44 @@ const BUCKETS: { label: string; max: number }[] = [
  * borrador, enviados ni cancelados. Incluye los "Pendiente de aprobación", que todavía no
  * tienen WH/PICK, por eso se informan aparte en `*PorAprobar`.
  */
-async function getPendienteVentas() {
-  const rows = await readGroup({
+async function getPendienteVentas(hoy: string) {
+  const rows = await searchReadAll<VentaRow>({
     model: 'sale.report',
     domain: [
       ['state', 'not in', ['draft', 'sent', 'cancel']],
       ['categ_id', 'in', [...COLCHONES_CATEG_IDS, ...LIVING_CATEG_IDS]],
+      ['qty_to_deliver', '!=', 0],
     ],
-    fields: ['qty_to_deliver:sum'],
-    groupBy: ['product_id', 'state'],
-    lazy: false,
+    fields: ['name', 'date', 'partner_id', 'product_id', 'state', 'qty_to_deliver'],
   });
-  const products = await searchReadAll<ProductRow>({
-    model: 'product.product',
-    domain: [['id', 'in', [...new Set(rows.flatMap((r) => (r.product_id ? [(r.product_id as [number, string])[0]] : [])))]]],
-    fields: ['x_studio_equivalente_produccion', 'categ_id'],
-    context: { active_test: false },
-  });
+  const pids = [...new Set(rows.flatMap((r) => (r.product_id ? [r.product_id[0]] : [])))];
+  const [products, stock, partners, ops] = await Promise.all([
+    searchReadAll<ProductRow>({
+      model: 'product.product',
+      domain: [['id', 'in', pids]],
+      fields: ['x_studio_equivalente_produccion', 'categ_id'],
+      context: { active_test: false },
+    }),
+    // Stock físico a mano de todos los productos de ambas categorías.
+    searchReadAll<ProductRow & { qty_available: number }>({
+      model: 'product.product',
+      domain: [['categ_id', 'in', [...COLCHONES_CATEG_IDS, ...LIVING_CATEG_IDS]], ['qty_available', '>', 0]],
+      fields: ['x_studio_equivalente_produccion', 'categ_id', 'qty_available'],
+      context: { active_test: false },
+    }),
+    searchReadPorLotes<{ id: number; city: string | false } & Record<string, unknown>>(
+      { model: 'res.partner', fields: ['city'], context: { active_test: false } },
+      'id',
+      [...new Set(rows.flatMap((r) => (r.partner_id ? [r.partner_id[0]] : [])))],
+      400
+    ),
+    searchReadPorLotes<{ name: string; origin: string | false; product_id: [number, string]; planning_date: string | false } & Record<string, unknown>>(
+      { model: 'mrp.production', domain: [['state', 'not in', ['done', 'cancel']]], fields: ['name', 'origin', 'product_id', 'planning_date'] },
+      'product_id',
+      pids,
+      400
+    ),
+  ]);
   const productById = new Map(products.map((p) => [p.id, p]));
   const out = {
     colchones: 0, sillonesEq: 0, colchonesPorAprobar: 0, sillonesEqPorAprobar: 0,
@@ -123,7 +179,7 @@ async function getPendienteVentas() {
   };
   const pendientePorProducto = new Map<number, number>();
   for (const r of rows) {
-    const pid = r.product_id ? (r.product_id as [number, string])[0] : undefined;
+    const pid = r.product_id ? r.product_id[0] : undefined;
     const prod = pid !== undefined ? productById.get(pid) : undefined;
     if (!prod || pid === undefined) continue;
     const qty = Number(r.qty_to_deliver) || 0;
@@ -138,14 +194,6 @@ async function getPendienteVentas() {
       if (porAprobar) out.sillonesEqPorAprobar += ue;
     }
   }
-
-  // Stock físico a mano de todos los productos de ambas categorías.
-  const stock = await searchReadAll<ProductRow & { qty_available: number }>({
-    model: 'product.product',
-    domain: [['categ_id', 'in', [...COLCHONES_CATEG_IDS, ...LIVING_CATEG_IDS]], ['qty_available', '>', 0]],
-    fields: ['x_studio_equivalente_produccion', 'categ_id', 'qty_available'],
-    context: { active_test: false },
-  });
   for (const p of stock) {
     const esColchon = COLCHONES_CATEG_IDS.includes(p.categ_id[0]);
     const peso = esColchon ? 1 : p.x_studio_equivalente_produccion || 0;
@@ -159,7 +207,46 @@ async function getPendienteVentas() {
       out.sillonesEqFabricados += cubierto;
     }
   }
-  return out;
+
+  // Detalle: las mismas filas, con el stock repartido por orden de confirmación. Las líneas entregadas de más (pendiente negativo) no se listan.
+  const ciudad = new Map(partners.map((p) => [p.id, p.city || '']));
+  const abiertas = new Map<number, OpAbierta[]>();
+  for (const o of ops) {
+    const pid = o.product_id[0];
+    const lista = abiertas.get(pid) ?? [];
+    lista.push({ nombre: o.name, origen: o.origin || '', productoId: pid, fecha: o.planning_date ? o.planning_date.slice(0, 10) : null });
+    abiertas.set(pid, lista);
+  }
+  const todas = rows.flatMap((r) => {
+    const prod = r.product_id ? productById.get(r.product_id[0]) : undefined;
+    if (!r.product_id || !prod) return [];
+    const familia: LineaPendiente['familia'] = COLCHONES_CATEG_IDS.includes(prod.categ_id[0]) ? 'colchones' : 'sillones';
+    return [{
+      id: r.id,
+      productoId: r.product_id[0],
+      confirmacion: r.date || '',
+      porAprobar: r.state === 'pending_approval',
+      pendiente: r.qty_to_deliver,
+      familia,
+      cliente: r.partner_id ? r.partner_id[1] : '—',
+      localidad: r.partner_id ? ciudad.get(r.partner_id[0]) || '' : '',
+      pedido: r.name,
+      producto: r.product_id[1],
+      ue: familia === 'colchones' ? 1 : prod.x_studio_equivalente_produccion || 0,
+    }];
+  });
+  const stockDe = new Map(stock.map((p) => [p.id, p.qty_available]));
+  const ajusteDetalle = {
+    colchones: ajusteEntregadoDeMas(todas.filter((l) => l.familia === 'colchones'), stockDe),
+    sillones: ajusteEntregadoDeMas(todas.filter((l) => l.familia === 'sillones'), stockDe),
+  };
+  const detalle: LineaPendiente[] = asignarStockFifo(todas.filter((l) => l.pendiente > 0), stockDe).map(({ productoId, confirmacion, ...l }) => ({
+    ...l,
+    fechaConfirmacion: confirmacion ? new Date(Date.parse(`${confirmacion.replace(' ', 'T')}Z`) - 3 * 3_600_000).toISOString().slice(0, 10) : '',
+    estado: estadoDeLinea(l),
+    op: l.falta > 0 ? opDeLinea(l.pedido, productoId, abiertas.get(productoId) ?? [], hoy) : null,
+  }));
+  return { ...out, detalle, ajusteDetalle };
 }
 
 /** Se abre en el servidor al entrar a la pestaña: sin caché cada visita repetía ~10 consultas a Odoo. */
@@ -189,7 +276,7 @@ async function calcularDespachos(): Promise<DespachosData> {
         return { month, count };
       })
     ),
-    getPendienteVentas(),
+    getPendienteVentas(hoy),
     // Colchones y sillones (UE) pendientes: demanda de los movimientos de los pickings pendientes.
     searchReadAll<MoveRow>({
       model: 'stock.move',
@@ -251,6 +338,8 @@ async function calcularDespachos(): Promise<DespachosData> {
 
   return {
     hoy,
+    detalle: ventas.detalle,
+    ajusteDetalle: ventas.ajusteDetalle,
     pendientes,
     porEstado,
     atrasados: pendientes.filter((p) => p.diasAtraso > 0).length,

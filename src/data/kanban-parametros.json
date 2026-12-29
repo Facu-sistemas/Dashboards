@@ -13,5 +13,12 @@
       "dias": 2
     }
   ],
-  "coberturaElegibleObjetivo": 80
+  "coberturaElegibleObjetivo": 80,
+  "semanasMinExclusivo": 7,
+  "mantenerPorDecision": [
+    {
+      "patron": "CORONA.*140\\s*X\\s*190\\s*X\\s*24.*NO\\s*VOL",
+      "motivo": "Permanece en Kanban por decisión de Martín y Gastón (28/12/2026)"
+    }
+  ]
 }

@@ -3,9 +3,10 @@ import { diferenciaDias, type Llegada } from './demora-logistica';
 /**
  * LOG 04 · Composición del stock. Lógica pura, sin Odoo.
  *
- * Foto del stock físico de producto terminado, valorizado a costo, a una fecha de corte, en tres grupos que no se superponen:
+ * Foto del stock físico de producto terminado, valorizado a costo, a una fecha de corte, en cuatro grupos que no se superponen:
  *  - Kanban: todo el stock físico Kanban, tenga o no pedido (se abre en dentro del máximo aprobado y excedente sobre el máximo).
  *  - No Kanban con pedido: unidades físicas asignadas a demanda pendiente, hasta el menor entre stock y demanda de la variante.
+ *  - Reventa con cobertura hasta 90 días: stock de reventa sin pedido que se consume en 90 días al ritmo de despacho de la variante.
  *  - No Kanban sin pedido: el resto del stock No Kanban, que ningún pedido pendiente cubre (incluye productos con ventas recientes).
  * El costo es costo de inventario, no precio de venta. Lo que no se puede valorizar o clasificar se informa aparte, nunca como $0.
  */
@@ -22,6 +23,12 @@ export const tramoDeEspera = (dias: number): TramoEspera => (dias <= 4 ? 'verde'
 
 /** Ventana sin despacho a cliente que marca el subconjunto "sin despacho" del stock sin pedido. */
 export const DIAS_SIN_DESPACHO = 90;
+
+/** Cobertura de la reventa sin pedido: saludable hasta 60 días, alerta de 61 a 90, excedente más de 90. */
+export const COBERTURA_SALUDABLE_DIAS = 60;
+export const COBERTURA_MAXIMA_DIAS = 90;
+/** Con menos días de disponibilidad que estos el ritmo no es confiable (los primeros despachos liberan preventas): queda a revisar. Parámetro a validar. */
+export const MIN_DIAS_OBSERVADOS = 30;
 
 export interface InicioUnidades {
   cantidad: number;
@@ -67,6 +74,8 @@ export interface ProductoCorte {
   maximo: number | null;
   /** Unidades despachadas a cliente en los 90 días terminados al corte. */
   despachado90: number;
+  /** Días de la ventana de 90 en que la variante ya había ingresado al depósito (90 = toda la ventana). Null = sin ingreso registrado. */
+  diasObservados?: number | null;
   /** Espera de las unidades No Kanban con pedido; null = no se pudo reconstruir (todas van a la bolsa de excepciones). */
   inicios: InicioUnidades[] | null;
 }
@@ -77,6 +86,36 @@ export interface UV {
 }
 const cero = (): UV => ({ u: 0, v: 0 });
 const sumaUV = (a: UV, b: UV): UV => ({ u: a.u + b.u, v: a.v + b.v });
+
+export type CalidadCobertura = 'suficiente' | 'parcial' | 'preliminar' | 'sin-salidas' | 'sin-historia';
+export interface CoberturaProducto {
+  /** Unidades despachadas por día observado; null si no hay historia. */
+  porDia: number | null;
+  /** Stock ÷ ritmo. Infinity = sin salidas; null = no estimable. */
+  diasFisica: number | null;
+  /** Stock sin pedido ÷ ritmo. */
+  diasSinPedido: number | null;
+  calidad: CalidadCobertura;
+}
+
+const unidadesConPedido = (p: Pick<ProductoCorte, 'stock' | 'pendiente' | 'kanban'>) => (p.kanban ? 0 : Math.min(p.stock, Math.max(0, p.pendiente)));
+
+export function coberturaDe(p: Pick<ProductoCorte, 'stock' | 'pendiente' | 'kanban' | 'despachado90' | 'diasObservados'>): CoberturaProducto {
+  const dias = p.diasObservados ?? null;
+  if (dias === null || dias <= 0) return { porDia: null, diasFisica: null, diasSinPedido: null, calidad: 'sin-historia' };
+  const porDia = Math.max(0, p.despachado90) / dias;
+  const cubre = (u: number) => (u <= 0 ? 0 : porDia > 0 ? u / porDia : Infinity);
+  const calidad: CalidadCobertura = dias < MIN_DIAS_OBSERVADOS ? 'preliminar' : porDia <= 0 ? 'sin-salidas' : dias < COBERTURA_MAXIMA_DIAS ? 'parcial' : 'suficiente';
+  return { porDia, diasFisica: cubre(p.stock), diasSinPedido: cubre(p.stock - unidadesConPedido(p)), calidad };
+}
+
+/** Reparte las unidades de reventa sin pedido en saludable / alerta / excedente, en unidades enteras hacia abajo para no pasar el límite. */
+export function repartirCobertura(sinPedido: number, porDia: number): { saludable: number; alerta: number; excedente: number } {
+  // El épsilon evita que 60 × (90 / 90) o similares caigan una unidad por redondeo binario.
+  const q60 = Math.min(sinPedido, Math.floor(COBERTURA_SALUDABLE_DIAS * porDia + 1e-9));
+  const q90 = Math.min(sinPedido, Math.floor(COBERTURA_MAXIMA_DIAS * porDia + 1e-9));
+  return { saludable: q60, alerta: q90 - q60, excedente: sinPedido - q90 };
+}
 
 export interface ClasificacionProducto {
   kanban: UV;
@@ -89,7 +128,15 @@ export interface ClasificacionProducto {
   espera: Record<TramoEspera, UV>;
   /** Con pedido cuya espera no se pudo calcular (bolsa de excepciones). */
   esperaSinInicio: UV;
+  /** Reventa sin pedido con cobertura de hasta 60 días y de 61 a 90. Las dos forman la tarjeta "Reventa con cobertura hasta 90 días". */
+  reventaSaludable: UV;
+  reventaAlerta: UV;
+  /** No Kanban sin pedido, ya sin la reventa con cobertura admisible. */
   sinPedido: UV;
+  /** Subconjunto de sin pedido: reventa con historia que supera los 90 días de cobertura. */
+  reventaExcedente: UV;
+  /** Subconjunto de sin pedido: reventa sin historia suficiente para estimar la cobertura; hay que revisarla a mano. */
+  reventaRevisar: UV;
   /** Subconjunto de sin pedido: productos sin despacho a cliente en los últimos 90 días. No se suma al total. */
   sinPedidoSinDespacho: UV;
   /** Unidades de productos sin costo confiable (no entran en ningún valor). */
@@ -104,7 +151,11 @@ export const clasificacionVacia = (): ClasificacionProducto => ({
   conPedido: cero(),
   espera: { verde: cero(), amarillo: cero(), rojo: cero() },
   esperaSinInicio: cero(),
+  reventaSaludable: cero(),
+  reventaAlerta: cero(),
   sinPedido: cero(),
+  reventaExcedente: cero(),
+  reventaRevisar: cero(),
   sinPedidoSinDespacho: cero(),
   sinValorar: 0,
 });
@@ -131,7 +182,19 @@ export function clasificarProducto(p: ProductoCorte): ClasificacionProducto {
 
   const con = Math.min(p.stock, Math.max(0, p.pendiente));
   c.conPedido = uv(con);
-  c.sinPedido = uv(p.stock - con);
+  const libre = p.stock - con;
+  c.sinPedido = uv(libre);
+  if (p.familia === 'reventa' && libre > 0) {
+    const cob = coberturaDe(p);
+    if (cob.porDia === null || cob.calidad === 'preliminar') c.reventaRevisar = uv(libre);
+    else {
+      const r = repartirCobertura(libre, cob.porDia);
+      c.reventaSaludable = uv(r.saludable);
+      c.reventaAlerta = uv(r.alerta);
+      c.reventaExcedente = uv(r.excedente);
+      c.sinPedido = c.reventaExcedente;
+    }
+  }
   if (p.despachado90 <= 0) c.sinPedidoSinDespacho = c.sinPedido;
   let asignadas = 0;
   for (const i of p.inicios ?? []) {
@@ -154,15 +217,18 @@ export function sumarClasificaciones(lista: ClasificacionProducto[]): Clasificac
     t.conPedido = sumaUV(t.conPedido, c.conPedido);
     for (const k of ['verde', 'amarillo', 'rojo'] as const) t.espera[k] = sumaUV(t.espera[k], c.espera[k]);
     t.esperaSinInicio = sumaUV(t.esperaSinInicio, c.esperaSinInicio);
-    t.sinPedido = sumaUV(t.sinPedido, c.sinPedido);
+    for (const k of ['reventaSaludable', 'reventaAlerta', 'sinPedido', 'reventaExcedente', 'reventaRevisar'] as const) t[k] = sumaUV(t[k], c[k]);
     t.sinPedidoSinDespacho = sumaUV(t.sinPedidoSinDespacho, c.sinPedidoSinDespacho);
     t.sinValorar += c.sinValorar;
   }
   return t;
 }
 
-/** Total valorizado calculable = Kanban + No Kanban con pedido + No Kanban sin pedido. */
-export const totalValorizado = (c: ClasificacionProducto): UV => sumaUV(sumaUV(c.kanban, c.conPedido), c.sinPedido);
+/** Reventa sin pedido con cobertura de hasta 90 días (saludable + alerta). */
+export const reventaHasta90 = (c: ClasificacionProducto): UV => sumaUV(c.reventaSaludable, c.reventaAlerta);
+
+/** Total valorizado calculable = Kanban + No Kanban con pedido + Reventa hasta 90 días + No Kanban sin pedido. */
+export const totalValorizado = (c: ClasificacionProducto): UV => sumaUV(sumaUV(sumaUV(c.kanban, c.conPedido), reventaHasta90(c)), c.sinPedido);
 
 /** Participación de un valor sobre el total valorizado del mismo corte y filtro (null si no hay stock). */
 export const participacion = (parte: number, total: number): number | null => (total > 0 ? (parte / total) * 100 : null);

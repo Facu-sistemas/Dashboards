@@ -5,7 +5,7 @@ import { getArgentinaTodayIso } from './oee';
 import { getKanbanData } from './kanban';
 import { getCoberturaKanban } from './logistica-kanban-cobertura';
 import { CUPO_KANBAN } from './kanban-capacidad';
-import { filasExclusivos, type ClaseExclusividad, type ProductoClasificado } from '@/lib/kanban-cobertura';
+import { cobertura, filasExclusivos, type ClaseExclusividad, type ProductoClasificado } from '@/lib/kanban-cobertura';
 import { calcularNiveles, leadDeReposicion, serieDiaria, type ReglaLead } from '@/lib/kanban-niveles';
 import { cantidadSugerida, proponerKanban, type CandidatoKanban, type ResultadoPropuesta, type SugeridoFabricar } from '@/lib/kanban-propuesta';
 import parametros from '@/data/kanban-parametros.json';
@@ -22,9 +22,13 @@ const TTL_MS = 5 * 60_000;
 const sinCodigo = (n: string) => n.replace(/^\[[^\]]*\]\s*/, '').trim();
 
 export interface PropuestaKanbanData extends ResultadoPropuesta {
+  /** Escenario que además considera exclusivos. Los campos `filas` y `resumen` de arriba son el escenario "solo propios". */
+  ampliado: ResultadoPropuesta;
+  /** Kanban de hoy, con el mismo denominador total que los dos escenarios. */
+  actual: { nSku: number; sumaMaximos: number; demandaCubierta: number; demandaTotal: number; coberturaTotalPct: number | null };
   corte: string;
   generado: string;
-  parametros: { ventanaDias: number; percentil: number; leadDefectoDias: number; leadPorModelo: ReglaLead[]; objetivoCoberturaPct: number; cupo: number };
+  parametros: { ventanaDias: number; percentil: number; leadDefectoDias: number; leadPorModelo: ReglaLead[]; objetivoCoberturaPct: number; cupo: number; semanasMinExclusivo: number };
   /** Cantidad sugerida a fabricar de cada producto Kanban actual (por id). */
   sugeridos: Record<number, SugeridoFabricar>;
   /** Clasificación de exclusividad de cada producto Kanban actual (por id), para las restricciones. */
@@ -38,8 +42,8 @@ async function calcular(): Promise<PropuestaKanbanData> {
   const kanbanPor = new Map(kd.productos.map((p) => [p.id, p]));
   const noKanban = cob.productos.filter((p) => !p.kanban && !kanbanPor.has(p.id) && p.demanda90 > 0);
 
-  // Serie diaria de pedidos de los candidatos que no son Kanban hoy (los Kanban ya la traen calculada en kanban.ts).
-  const ids = noKanban.map((p) => p.id);
+  // Serie diaria de pedidos de todos los candidatos: niveles de los que no son Kanban (los Kanban ya la traen de kanban.ts) y regularidad de todos.
+  const ids = [...noKanban, ...kd.productos].map((p) => p.id);
   const limite = addDaysIso(hoy, -(VENTANA - 1));
   const lineas = await searchReadPorLotes<{ id: number; product_id: [number, string]; product_uom_qty: number; order_id: [number, string] } & Record<string, unknown>>(
     { model: 'sale.order.line', domain: [['order_id.state', 'in', ['sale', 'done']], ['order_id.date_order', '>=', `${limite} 0${ARG_UTC_OFFSET_H}:00:00`]], fields: ['product_id', 'product_uom_qty', 'order_id'] },
@@ -62,6 +66,13 @@ async function calcular(): Promise<PropuestaKanbanData> {
   const stockDe = new Map(stocks.map((s) => [s.id, s]));
   const reglas = parametros.leadPorModelo as ReglaLead[];
 
+  const decisiones = parametros.mantenerPorDecision.map((d) => ({ re: new RegExp(d.patron, 'i'), motivo: d.motivo }));
+  const extras = (id: number, nombre: string, c: ProductoClasificado | undefined) => {
+    const dias = [...(porDia.get(id) ?? new Map<string, number>())].filter(([, u]) => u > 0).map(([iso]) => iso);
+    // 90 días = 13 semanas contadas hacia atrás desde hoy.
+    const semanas = new Set(dias.map((iso) => Math.floor((Date.parse(hoy) - Date.parse(iso)) / (7 * 86_400_000))));
+    return { concentracion: c?.concentracion ?? null, diasConDemanda: dias.length, semanasConDemanda: semanas.size, decision: decisiones.find((d) => d.re.test(nombre))?.motivo ?? null };
+  };
   const candidatos: CandidatoKanban[] = [];
   for (const p of kd.productos) {
     const c = claseDe.get(p.id);
@@ -79,6 +90,7 @@ async function calcular(): Promise<PropuestaKanbanData> {
       leadDias: p.leadTotal,
       leadOrigen: p.leadOrigen,
       niveles: { conNivel: p.estado !== 'Sin nivel', demandaMedia: p.demandaDiaria, seguridad: p.stockSeguridad, puntoPedido: p.puntoPedido, maximo: p.nivelMaximo },
+      ...extras(p.id, p.nombre, c),
     });
   }
   for (const p of noKanban) {
@@ -98,20 +110,35 @@ async function calcular(): Promise<PropuestaKanbanData> {
       leadDias: lead.dias,
       leadOrigen: lead.origen,
       niveles: calcularNiveles(serieDiaria(porDia.get(p.id) ?? new Map(), hoy, VENTANA, (iso, n) => addDaysIso(iso, -n)), lead.dias, parametros.percentil),
+      ...extras(p.id, p.nombre, p),
     });
   }
 
-  const res = proponerKanban(candidatos, { cupo: CUPO_KANBAN, objetivoCoberturaPct: parametros.coberturaElegibleObjetivo });
+  // Mismo denominador que la tarjeta "Cobertura 90 d": toda la demanda de Colchones.
+  const demandaTotal = cobertura(cob.productos).denTotal;
+  const opts = { cupo: CUPO_KANBAN, objetivoCoberturaPct: parametros.coberturaElegibleObjetivo, demandaTotal, semanasMinExclusivo: parametros.semanasMinExclusivo };
+  const res = proponerKanban(candidatos, { ...opts, escenario: 'propios' });
+  const ampliado = proponerKanban(candidatos, { ...opts, escenario: 'ampliado' });
+  const hoyKanban = candidatos.filter((c) => c.kanban);
+  const cubiertaHoy = hoyKanban.reduce((a, c) => a + c.demanda90, 0);
   const sugeridos: Record<number, SugeridoFabricar> = {};
   for (const p of kd.productos) sugeridos[p.id] = cantidadSugerida({ estado: p.estado, posicion: p.pronostico, maximo: p.nivelMaximo, clase: (claseDe.get(p.id)?.clase ?? null) as ClaseExclusividad | null });
   return {
     ...res,
+    ampliado,
+    actual: {
+      nSku: hoyKanban.length,
+      sumaMaximos: hoyKanban.reduce((a, c) => a + (c.niveles.conNivel ? c.niveles.maximo : 0), 0),
+      demandaCubierta: cubiertaHoy,
+      demandaTotal,
+      coberturaTotalPct: demandaTotal > 0 ? (cubiertaHoy / demandaTotal) * 100 : null,
+    },
     corte: hoy,
     generado: new Date().toISOString(),
-    parametros: { ventanaDias: VENTANA, percentil: parametros.percentil, leadDefectoDias: parametros.leadDefectoDias, leadPorModelo: reglas, objetivoCoberturaPct: parametros.coberturaElegibleObjetivo, cupo: CUPO_KANBAN },
+    parametros: { ventanaDias: VENTANA, percentil: parametros.percentil, leadDefectoDias: parametros.leadDefectoDias, leadPorModelo: reglas, objetivoCoberturaPct: parametros.coberturaElegibleObjetivo, cupo: CUPO_KANBAN, semanasMinExclusivo: parametros.semanasMinExclusivo },
     sugeridos,
     exclusivos: filasExclusivos(cob.productos),
   };
 }
 
-export const getPropuestaKanban = () => withTtlCache('logistica-kanban-propuesta-v1', TTL_MS, calcular);
+export const getPropuestaKanban = () => withTtlCache('logistica-kanban-propuesta-v2', TTL_MS, calcular);

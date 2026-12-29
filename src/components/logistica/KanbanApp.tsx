@@ -142,7 +142,7 @@ function Inner() {
   const t = useChartTheme();
   const q = useApiQuery<KanbanData>(['logistica-kanban'], '/api/logistica-kanban');
   const [corte, setCorte] = useState('');
-  const prop = useApiQuery<PropuestaKanbanData>(['logistica-kanban-propuesta'], '/api/logistica-kanban-propuesta');
+  const prop = useApiQuery<PropuestaKanbanData>(['logistica-kanban-propuesta'], '/api/logistica-kanban-propuesta?v=2');
   const [sel, setSel] = useState<string[]>([]); // vacío = todos los colores
   const d = q.data;
 

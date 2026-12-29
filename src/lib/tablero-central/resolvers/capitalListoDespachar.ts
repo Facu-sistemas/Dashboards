@@ -1,5 +1,5 @@
 import { getComposicionStock } from '@/lib/odoo/logistica-composicion-stock';
-import { clasificarProducto, participacion, sumarClasificaciones, totalValorizado } from '@/lib/composicion-stock';
+import { clasificarProducto, participacion, reventaHasta90, sumarClasificaciones, totalValorizado } from '@/lib/composicion-stock';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import { fmtNum, fmtPesos } from './calculos-comercial';
 import type { Resolver } from './tipos';
@@ -24,7 +24,7 @@ export const capitalListoDespachar: Resolver = async ({ mes }) => {
     secundario: {
       etiqueta: 'Sobre el stock total',
       texto: `${fmtNum(participacion(t.conPedido.v, total.v) ?? 0, 1)} %`,
-      ayuda: `Parte del stock valorizado del corte (${fmtPesos(total.v)}) que es No Kanban con pedido. Kanban ${fmtNum(participacion(t.kanban.v, total.v) ?? 0, 1)} % y No Kanban sin pedido ${fmtNum(participacion(t.sinPedido.v, total.v) ?? 0, 1)} %.`,
+      ayuda: `Parte del stock valorizado del corte (${fmtPesos(total.v)}) que es No Kanban con pedido. Kanban ${fmtNum(participacion(t.kanban.v, total.v) ?? 0, 1)} %, Reventa con cobertura hasta 90 días ${fmtNum(participacion(reventaHasta90(t).v, total.v) ?? 0, 1)} % y No Kanban sin pedido ${fmtNum(participacion(t.sinPedido.v, total.v) ?? 0, 1)} %.`,
     },
     detalle:
       `${fmtPesos(t.conPedido.v)} a costo en ${fmtNum(t.conPedido.u)} unidades No Kanban con pedido, ${fmtNum(participacion(t.conPedido.v, total.v) ?? 0, 1)} % del stock valorizado (${fmtPesos(total.v)}), al ${fecha}. ` +

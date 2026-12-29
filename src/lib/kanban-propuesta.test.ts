@@ -15,6 +15,10 @@ const c = (id: number, demanda90: number, max: number, kanban: boolean, clase: C
   leadDias: 3,
   leadOrigen: 'supuesto',
   niveles: { conNivel: demanda90 > 0, demandaMedia: demanda90 / 90, seguridad: 0, puntoPedido: max, maximo: max },
+  concentracion: null,
+  diasConDemanda: 40,
+  semanasConDemanda: 13,
+  decision: null,
 });
 
 describe('propuesta de SKU Kanban', () => {
@@ -48,6 +52,50 @@ describe('propuesta de SKU Kanban', () => {
     const r = proponerKanban([c(1, 0, 0, true), c(2, 100, 20, false)], { cupo: 1800, objetivoCoberturaPct: 80 });
     expect(r.filas.find((f) => f.id === 1)!.accion).toBe('Evaluar baja');
     expect(r.filas.find((f) => f.id === 1)!.motivo).toMatch(/Sin pedidos/);
+  });
+});
+
+describe('escenario propios y exclusivos', () => {
+  const opts = { cupo: 1800, objetivoCoberturaPct: 80, semanasMinExclusivo: 7 };
+  const lista = () => [c(1, 900, 200, true, 'exclusivo-confirmado', 1), c(2, 600, 100, false, 'posible-exclusivo', 1), c(3, 500, 100, true), c(4, 100, 30, true)];
+  it('suma exclusivos y mantiene el mismo denominador total', () => {
+    const p = proponerKanban(lista(), { ...opts, escenario: 'propios' });
+    const a = proponerKanban(lista(), { ...opts, escenario: 'ampliado' });
+    expect(p.resumen.demandaTotal).toBe(a.resumen.demandaTotal);
+    expect(p.filas.filter((f) => f.propuesto).map((f) => f.id)).toEqual([3]);
+    expect(a.filas.filter((f) => f.propuesto).map((f) => f.id)).toEqual([1, 2, 3]);
+    expect(a.filas.find((f) => f.id === 1)!.accion).toBe('Mantener');
+    expect(a.filas.find((f) => f.id === 2)!.accion).toBe('Evaluar alta');
+    expect(a.resumen.coberturaTotalPct!).toBeGreaterThan(p.resumen.coberturaTotalPct!);
+  });
+  it('en el ampliado una baja nunca es por exclusividad', () => {
+    const a = proponerKanban([c(1, 900, 200, false), c(2, 5, 3, true, 'exclusivo-confirmado', 1)], { ...opts, escenario: 'ampliado' });
+    expect(a.filas.find((f) => f.id === 2)!.accion).toBe('Evaluar baja');
+    expect(a.filas.find((f) => f.id === 2)!.motivo).not.toMatch(/xclusivo/);
+  });
+  it('lo mantenido por decisión no es baja en propios (se informa aparte) y entra primero en el ampliado', () => {
+    const corona = { ...c(1, 50, 200, true, 'exclusivo-confirmado', 1), decision: 'Decisión' };
+    const p = proponerKanban([corona, c(2, 500, 100, true)], opts);
+    expect(p.filas.find((f) => f.id === 1)!.accion).toBe('Mantener (decisión)');
+    expect(p.resumen).toMatchObject({ bajas: 0, mantenidosAparte: 1, maximosAparte: 200, sumaMaximos: 100 });
+    const a = proponerKanban([corona, c(2, 500, 100, true)], { ...opts, escenario: 'ampliado' });
+    expect(a.filas.find((f) => f.id === 1)).toMatchObject({ propuesto: true, accion: 'Mantener' });
+  });
+  it('un exclusivo irregular o sin historial queda a revisar, no como alta', () => {
+    const a = proponerKanban([c(1, 900, 200, false), { ...c(2, 950, 100, false, 'posible-exclusivo', 1), semanasConDemanda: 2 }, c(3, 950, 10, false, 'pendiente', 1)], { ...opts, escenario: 'ampliado' });
+    expect(a.filas.filter((f) => f.accion === 'Revisar antes de alta').map((f) => f.id).sort()).toEqual([2, 3]);
+    expect(a.resumen.altas).toBe(1);
+  });
+  it('no rellena el cupo con productos que no hacen falta para el objetivo', () => {
+    const r = proponerKanban([c(1, 500, 150, false), c(2, 400, 100, false), c(3, 10, 5, false)], { cupo: 160, objetivoCoberturaPct: 80 });
+    expect(r.filas.filter((f) => f.propuesto).map((f) => f.id)).toEqual([1]);
+    expect(r.filas.find((f) => f.id === 3)!.accion).toBeNull();
+  });
+  it('sobre el cupo informa la brecha y no lo pasa', () => {
+    const a = proponerKanban([c(1, 500, 150, false), c(2, 400, 100, false, 'exclusivo-confirmado', 1)], { ...opts, cupo: 200, escenario: 'ampliado' });
+    expect(a.resumen.sumaMaximos).toBe(150);
+    expect(a.resumen.brechaPlazas).toBe(50);
+    expect(a.resumen.alcanzaObjetivo).toBe(false);
   });
 });
 

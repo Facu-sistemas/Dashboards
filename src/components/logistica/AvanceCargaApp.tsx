@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -231,6 +231,102 @@ function CargaEvolutivo({ year, mesPicker }: { year: number; mesPicker: number }
               </BarChart>
             </ResponsiveContainer>
           </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+interface EficienciaPunto {
+  mes: string;
+  parcial: boolean;
+  cargas: number;
+  m3: number;
+  capacidad: number;
+  cargasConCapacidad: number;
+  pct: number | null;
+  sinCapacidad: string[];
+}
+
+const HINT_TENDENCIA =
+  'Eficiencia mensual = 100 × Σ m³ cargados de las cargas del mes ÷ Σ capacidad nominal del camión de cada carga (cada viaje cuenta una vez; no es promedio de porcentajes).\n' +
+  'Mismas fuentes y misma lógica que la eficiencia real de arriba (LOG 07): planilla REGISTRO DE CARGAS (CARGAS, PedidosPorCarga, AJUSTES CARGAS, CAMIONES) y m³ de Odoo de los remitos a clientes en estado Hecho.\n' +
+  'Un mes sin cargas queda sin dato (no es 0 %). Las cargas cuya patente no tiene capacidad cargada no entran en el porcentaje y se avisan en el tooltip. El mes en curso es parcial.';
+
+/** Eficiencia de carga de los últimos 12 meses móviles contra la meta de 95 %. */
+function EficienciaTendencia() {
+  const t = useChartTheme();
+  const q = useApiQuery<{ corte: string; objetivo: number; meses: EficienciaPunto[] }>(['logistica-carga-eficiencia'], '/api/logistica-carga-eficiencia');
+  const tooltip = { background: t.tooltipBg, border: `1px solid ${t.tooltipBorder}`, borderRadius: 8 };
+  const datos = (q.data?.meses ?? []).map((m) => ({ ...m, nombre: `${MESES_CORTO[Number(m.mes.slice(5, 7)) - 1]} ${m.mes.slice(2, 4)}${m.parcial ? '*' : ''}`, y: m.pct === null ? null : Math.round(m.pct * 10) / 10 }));
+  const objetivo = q.data?.objetivo ?? 95;
+  const colorPunto = (pct: number | null) => (pct === null ? t.axis : pct >= objetivo ? t.secondary : pct >= 75 ? t.warn : t.danger);
+  const valores = datos.map((d) => d.y).filter((v): v is number => v !== null);
+  const minY = Math.min(85, Math.floor((Math.min(...valores, objetivo) - 2) / 5) * 5);
+  const maxY = Math.max(100, Math.ceil(Math.max(...valores, objetivo) / 5) * 5);
+  const marcas = Array.from({ length: (maxY - minY) / 5 + 1 }, (_, i) => minY + i * 5);
+  const parcial = datos.find((d) => d.parcial);
+
+  return (
+    <section className="rounded-lg border border-slate-800 bg-slate-900 p-5">
+      <h3 className="text-base font-semibold text-slate-100" title={HINT_TENDENCIA}>
+        Eficiencia de carga · últimos 12 meses
+      </h3>
+      <p className="mb-3 text-xs text-slate-400">Σ m³ cargados ÷ Σ capacidad de las mismas cargas × 100. Línea punteada: objetivo {n0.format(objetivo)} %.</p>
+      {q.isError && !q.data ? (
+        <p className="text-sm text-red-300">No se pudo cargar la tendencia: {(q.error as Error).message}</p>
+      ) : !q.data ? (
+        <div className="h-64 w-full animate-pulse-slow rounded-lg bg-slate-800/60" />
+      ) : (
+        <>
+          <div style={{ height: 260 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={datos} margin={{ top: 18, right: 24, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={t.grid} />
+                <XAxis dataKey="nombre" stroke={t.axis} fontSize={12} />
+                <YAxis stroke={t.axis} fontSize={12} width={50} domain={[minY, maxY]} ticks={marcas} tickFormatter={(v) => `${v} %`} />
+                <Tooltip
+                  contentStyle={tooltip}
+                  labelStyle={{ color: t.tooltipText }}
+                  content={({ active, payload }) => {
+                    const p = active ? (payload?.[0]?.payload as (EficienciaPunto & { nombre: string }) | undefined) : undefined;
+                    if (!p) return null;
+                    return (
+                      <div className="rounded-lg border px-3 py-2 text-xs" style={tooltip}>
+                        <p className="font-semibold" style={{ color: t.tooltipText }}>{p.nombre}{p.parcial ? ' · mes parcial' : ''}</p>
+                        {p.pct === null ? (
+                          <p style={{ color: t.tooltipText }}>Sin dato (no hay cargas con capacidad en el mes)</p>
+                        ) : (
+                          <p style={{ color: t.tooltipText }}>
+                            <b>{n1.format(p.pct)} %</b> · {n0.format(p.m3)} m³ sobre {n0.format(p.capacidad)} m³ de capacidad
+                          </p>
+                        )}
+                        <p style={{ color: t.tooltipText }}>{p.cargas} cargas ({p.cargasConCapacidad} con capacidad)</p>
+                        {p.sinCapacidad.length > 0 && <p style={{ color: t.warn }}>Sin capacidad cargada: {p.sinCapacidad.join(', ')}</p>}
+                        <p style={{ color: t.axisSecondary }}>Corte {fmtFecha(q.data!.corte)}</p>
+                      </div>
+                    );
+                  }}
+                />
+                <ReferenceLine y={objetivo} stroke={t.secondary} strokeDasharray="5 5" label={{ value: `Objetivo ${n0.format(objetivo)} %`, fill: t.secondary, fontSize: 11, position: 'insideTopLeft' }} />
+                <Line
+                  type="monotone"
+                  dataKey="y"
+                  stroke={t.primary}
+                  strokeWidth={2}
+                  connectNulls={false}
+                  isAnimationActive={false}
+                  dot={(props: { cx?: number; cy?: number; payload?: { pct: number | null }; index?: number }) =>
+                    props.cx === undefined || props.cy === undefined || props.payload?.pct === null ? <g key={props.index} /> : <circle key={props.index} cx={props.cx} cy={props.cy} r={5} fill={colorPunto(props.payload?.pct ?? null)} stroke={t.primary} strokeWidth={1} />
+                  }
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            Verde: cumple el objetivo · amarillo: entre 75 % y el objetivo · rojo: menos de 75 % (mismo criterio que la eficiencia real de arriba). Los meses sin cargas quedan sin punto.
+            {parcial ? ` * ${parcial.nombre.replace('*', '')} es un mes parcial (corte ${fmtFecha(q.data.corte)}).` : ''}
+          </p>
         </>
       )}
     </section>
@@ -481,6 +577,8 @@ function Inner() {
       </section>
 
       <CargaEvolutivo year={year} mesPicker={hasta} />
+
+      <EficienciaTendencia />
 
       <p className="text-xs text-slate-500">
         Objetivo m³ = objetivo mensual de facturación (colchones en unidades × {n2.format(d.conversion.m3PorColchon)} m³/colchón + sillones en UE × {n2.format(d.conversion.m3PorUeSillon)} m³/UE, promedios de {d.conversion.mesesBase.join(', ')}) ÷ días hábiles del mes.
