@@ -11,7 +11,7 @@ import { formatDias, formatFechaIso, formatHoras } from './format';
 import { buildConvenioColors, convenioDe, cumplimiento, paretoBanco, resumirPorConvenio } from './resumen-utils';
 import { addDaysIso, monthBounds } from '@/lib/date';
 import { RRHH_VACACIONES_QUERY_KEY } from '@/lib/rrhh-vacaciones-ssr';
-import { resumirAusentismo } from '@/lib/rrhh-ausentismo';
+import { DIAS_ENFERMEDAD_LARGA, grupoDeMotivo, resumirAusentismo } from '@/lib/rrhh-ausentismo';
 import type { RrhhAusentismoResult } from '@/lib/odoo/rrhh-ausentismo';
 import type { EmpleadoVacacionesRow, RrhhVacacionesResult } from '@/lib/odoo/rrhh-vacaciones';
 
@@ -73,15 +73,16 @@ function KpiAusentismo({ hoy }: { hoy: string }) {
   const q = useApiQuery<RrhhAusentismoResult>(['rrhh-ausentismo', desde, hasta], `/api/rrhh-ausentismo?desde=${desde}&hasta=${hasta}`);
   const r = q.data ? resumirAusentismo(q.data.base, q.data.eventos, desde, hasta) : null;
   const v = r?.ausentismo ?? null;
+  const controlable = r && r.baseHs > 0 ? q.data!.eventos.filter((e) => e.fecha >= desde && e.fecha <= hasta && grupoDeMotivo(e.motivo) === 'controlable').reduce((s, e) => s + e.horas, 0) / r.baseHs : 0;
   const pct = (n: number) => `${(n * 100).toFixed(1).replace('.', ',')}%`;
   return (
     <Kpi
       label="Ausentismo"
       value={q.isLoading ? '…' : v === null ? '—' : pct(v)}
-      hint={q.isError ? 'No se pudo cargar' : v === null ? (q.isLoading ? 'Cargando' : 'Sin datos') : `Presentismo ${pct(1 - v)}`}
+      hint={q.isError ? 'No se pudo cargar' : v === null ? (q.isLoading ? 'Cargando' : 'Sin datos') : `Controlable ${pct(controlable)}`}
       tone={v === null ? undefined : v > 0.05 ? 'text-rose-400' : v > 0.03 ? 'text-amber-400' : 'text-emerald-400'}
       href="/rrhh/ausentismo"
-      tip={`Horas ausentes ÷ horas en las que se podía asistir en el mes${q.data ? `, medido hasta el ${formatFechaIso(q.data.hasta)}` : ''}. Es el mismo número que la tarjeta «Mes» de la pestaña Ausentismo.${r && v !== null ? `\n\n${formatHoras(Math.round(r.ausentesHs))} ausentes de ${formatHoras(Math.round(r.baseHs))}, sobre ${q.data!.empleadosEvaluados} personas que fichan.` : ''}\n\nCuenta enfermedad, accidente, maternidad, permisos sin goce, días sin fichar, llegadas tarde y salidas anticipadas. No cuenta vacaciones, banco de horas ni trámites.\n\nTocá la tarjeta para ver el detalle.`}
+      tip={`Horas ausentes ÷ horas en las que se podía asistir en el mes${q.data ? `, medido hasta el ${formatFechaIso(q.data.hasta)}` : ''}. Es el mismo número que la tarjeta «Mes» de la pestaña Ausentismo.${r && v !== null ? `\n\n${formatHoras(Math.round(r.ausentesHs))} ausentes de ${formatHoras(Math.round(r.baseHs))}, sobre ${q.data!.empleadosEvaluados} personas que fichan. Presentismo ${pct(1 - v)}.\n\nControlable ${pct(controlable)}: enfermedad corta, sin goce, faltas, tardanzas y salidas anticipadas. Inevitable ${pct(v - controlable)}: accidente, maternidad y enfermedad de ${DIAS_ENFERMEDAD_LARGA} días o más.` : ''}\n\nCuenta enfermedad, accidente, maternidad, permisos sin goce, días sin fichar, llegadas tarde y salidas anticipadas. No cuenta vacaciones, banco de horas ni trámites.\n\nTocá la tarjeta para ver el detalle.`}
     />
   );
 }

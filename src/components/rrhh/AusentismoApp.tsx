@@ -4,7 +4,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { formatDias, formatFechaIso } from './format';
 import { ThOrden, ordenarFilas, useOrden } from './ordenar';
-import { MOTIVOS, resumirAusentismo, type AusentismoEvento, type ResumenAus } from '@/lib/rrhh-ausentismo';
+import { DIAS_ENFERMEDAD_LARGA, grupoDeMotivo, HORAS_DIA_AUSENTISMO, MOTIVOS, resumirAusentismo, type GrupoAusencia, type AusentismoEvento, type ResumenAus } from '@/lib/rrhh-ausentismo';
 import type { RrhhAusentismoResult } from '@/lib/odoo/rrhh-ausentismo';
 
 interface Props {
@@ -97,6 +97,7 @@ function AusentismoInner({ hoy }: Props) {
   const [rHasta, setRHasta] = useState('');
   const [sector, setSector] = useState('');
   const [busqueda, setBusqueda] = useState('');
+  const [grupo, setGrupo] = useState<GrupoAusencia | ''>('');
   const [abierto, setAbierto] = useState<Set<number>>(new Set());
 
   function cambiarMes(m: string) {
@@ -122,6 +123,7 @@ function AusentismoInner({ hoy }: Props) {
 
   const base = data?.base ?? [];
   const eventos = data?.eventos ?? [];
+  const diasPorEmpleado = data?.diasPorEmpleado;
   const sectorSel = sector || undefined;
   const resumen = (a: Alcance, s: string | undefined = sectorSel) => {
     const r = rangoDe(a);
@@ -139,6 +141,11 @@ function AusentismoInner({ hoy }: Props) {
   const totalAus = porMotivo.reduce((s, m) => s + m.horas, 0);
   const maxMotivo = Math.max(1, ...porMotivo.map((m) => m.horas));
 
+  const grupos = (['controlable', 'inevitable'] as const).map((g) => {
+    const horas = eventosSel.filter((e) => grupoDeMotivo(e.motivo) === g).reduce((s, e) => s + e.horas, 0);
+    return { grupo: g, horas, pct: resumenSel.baseHs > 0 ? horas / resumenSel.baseHs : null, personas: new Set(eventosSel.filter((e) => grupoDeMotivo(e.motivo) === g).map((e) => e.empleadoId)).size };
+  });
+
   const porSector = (data?.sectores ?? []).map((s) => ({ sector: s, ...resumirAusentismo(base, eventos, rangoSel.desde, rangoSel.hasta, s) })).filter((s) => s.baseHs > 0);
 
   const diasMes = useMemo(() => {
@@ -147,19 +154,24 @@ function AusentismoInner({ hoy }: Props) {
   }, [base, eventos, inicioMes, finMes, sectorSel]);
   const maxDia = Math.max(0.01, ...diasMes.map((d) => d.ausentismo ?? 0));
 
-  interface PersonaAgg { id: number; nombre: string; sector: string; horas: number; dias: number; motivos: Map<string, number>; eventos: AusentismoEvento[] }
+  interface PersonaAgg { id: number; nombre: string; sector: string; horas: number; pct: number | null; dias: number; motivos: Map<string, number>; eventos: AusentismoEvento[] }
   const personas = useMemo(() => {
     const m = new Map<number, PersonaAgg>();
     for (const e of eventosSel) {
-      const p = m.get(e.empleadoId) ?? { id: e.empleadoId, nombre: e.empleado, sector: e.sector, horas: 0, dias: 0, motivos: new Map<string, number>(), eventos: [] };
+      if (grupo && grupoDeMotivo(e.motivo) !== grupo) continue;
+      const p = m.get(e.empleadoId) ?? { id: e.empleadoId, nombre: e.empleado, sector: e.sector, horas: 0, pct: null, dias: 0, motivos: new Map<string, number>(), eventos: [] };
       p.horas += e.horas;
       p.motivos.set(e.motivo, (p.motivos.get(e.motivo) ?? 0) + e.horas);
       p.eventos.push(e);
       m.set(e.empleadoId, p);
     }
-    for (const p of m.values()) p.dias = new Set(p.eventos.map((e) => e.fecha)).size;
+    for (const p of m.values()) {
+      p.dias = new Set(p.eventos.map((e) => e.fecha)).size;
+      const podia = (diasPorEmpleado?.[p.id] ?? []).filter((f) => f >= rangoSel.desde && f <= rangoSel.hasta).length * HORAS_DIA_AUSENTISMO;
+      p.pct = podia > 0 ? p.horas / podia : null;
+    }
     return [...m.values()];
-  }, [eventosSel]);
+  }, [eventosSel, grupo, diasPorEmpleado, rangoSel.desde, rangoSel.hasta]);
   const { orden, alternar } = useOrden();
   const personasVista = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -168,6 +180,7 @@ function AusentismoInner({ hoy }: Props) {
       empleado: (p) => p.nombre,
       sector: (p) => p.sector,
       horas: (p) => p.horas,
+      pct: (p) => p.pct,
       dias: (p) => p.dias,
     });
   }, [personas, busqueda, orden]);
@@ -294,6 +307,30 @@ function AusentismoInner({ hoy }: Props) {
               )}
             </div>
 
+            <div className="grid gap-4 sm:grid-cols-2">
+              {grupos.map((g) => {
+                const inev = g.grupo === 'inevitable';
+                return (
+                  <button
+                    key={g.grupo}
+                    type="button"
+                    aria-pressed={grupo === g.grupo}
+                    onClick={() => setGrupo(grupo === g.grupo ? '' : g.grupo)}
+                    title={`${inev ? `Accidente, maternidad y enfermedad de ${DIAS_ENFERMEDAD_LARGA} días corridos o más (sumando las licencias renovadas una atrás de otra).` : `Enfermedad de menos de ${DIAS_ENFERMEDAD_LARGA} días corridos, permisos sin goce, faltas sin justificar, llegadas tarde y salidas anticipadas.`} Porcentaje sobre las mismas horas disponibles que el total: controlable + inevitable = ausentismo.\n\nClic para ver abajo solo a esas personas.`}
+                    className={`rounded-lg border bg-slate-900 p-4 text-left transition hover:border-brand-500 ${grupo === g.grupo ? 'border-brand-500 ring-1 ring-brand-500' : 'border-slate-800'}`}
+                    style={{ textTransform: 'none', letterSpacing: 'normal' }}
+                  >
+                    <p className="text-xs uppercase tracking-wide text-slate-500">{inev ? 'Inevitable' : 'Controlable'}</p>
+                    <p className="mt-1 text-2xl font-semibold text-slate-100">{g.pct === null ? '—' : pct1(g.pct)}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {hs(Math.round(g.horas * 10) / 10)} · {g.personas} {g.personas === 1 ? 'persona' : 'personas'} · {tituloAlcance}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-500">{inev ? `Accidente, maternidad y enfermedad de ${DIAS_ENFERMEDAD_LARGA}+ días` : 'Enfermedad corta, sin goce, faltas, tardanzas y salidas antes'}</p>
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="rounded-lg border border-slate-800 bg-slate-900 p-4">
               <h3 className="mb-1 text-sm font-semibold text-slate-200">Ausentismo por día de {etiquetaMes(mes)}</h3>
               <p className="mb-3 text-xs text-slate-500">Tocá una barra para ver ese día. Solo días hábiles.</p>
@@ -382,7 +419,7 @@ function AusentismoInner({ hoy }: Props) {
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-200">Quién y cuándo</h3>
-                  <p className="text-xs text-slate-500">Las personas con ausencias en {tituloAlcance}. Tocá una fila para ver los días.</p>
+                  <p className="text-xs text-slate-500">Las personas con ausencias {grupo ? `${grupo === 'inevitable' ? 'inevitables' : 'controlables'} ` : ''}en {tituloAlcance}. Tocá una fila para ver los días.</p>
                 </div>
                 <input
                   type="search"
@@ -402,6 +439,7 @@ function AusentismoInner({ hoy }: Props) {
                         <ThOrden col="empleado" orden={orden} alternar={alternar} className="px-3 py-2 font-medium" title="Empleado que fichó o que figura con ausencias en el período.">Empleado</ThOrden>
                         <ThOrden col="sector" orden={orden} alternar={alternar} className="px-3 py-2 font-medium" title="Centro de costo del empleado en Odoo (si no tiene, su departamento).">Sector</ThOrden>
                         <ThOrden col="horas" orden={orden} alternar={alternar} className="px-3 py-2 text-right font-medium" title="Horas ausentes en el período: licencias que cuentan (enfermedad, accidente, maternidad, sin goce), días sin fichada ni licencia, llegadas tarde y salidas antes de las 14:18 sin licencia.">Horas ausentes</ThOrden>
+                        <ThOrden col="pct" orden={orden} alternar={alternar} className="px-3 py-2 text-right font-medium" title="Horas ausentes de la persona ÷ horas en las que esa persona podía asistir en el período (8,80 por día hábil, sin feriados ni vacaciones). 100% = no vino ningún día.">% ausentismo</ThOrden>
                         <ThOrden col="dias" orden={orden} alternar={alternar} className="px-3 py-2 text-right font-medium" title="Cantidad de días distintos con alguna ausencia.">Días</ThOrden>
                         <th className="px-3 py-2 font-medium">Motivos</th>
                       </tr>
@@ -413,6 +451,7 @@ function AusentismoInner({ hoy }: Props) {
                             <td className="px-3 py-2 text-slate-200">{p.nombre}</td>
                             <td className="px-3 py-2 text-slate-400">{p.sector}</td>
                             <td className="px-3 py-2 text-right tabular-nums text-amber-300">{hs(Math.round(p.horas * 10) / 10)}</td>
+                            <td className="px-3 py-2 text-right tabular-nums text-slate-200">{p.pct === null ? '—' : pct1(p.pct)}</td>
                             <td className="px-3 py-2 text-right tabular-nums text-slate-300">{p.dias}</td>
                             <td className="px-3 py-2 text-slate-400">
                               {[...p.motivos.entries()].sort((a, b) => b[1] - a[1]).map(([m, h]) => `${m} ${formatDias(Math.round(h * 10) / 10)} hs`).join(' · ')}
@@ -420,7 +459,7 @@ function AusentismoInner({ hoy }: Props) {
                           </tr>
                           {abierto.has(p.id) && (
                             <tr className="border-t border-slate-800 bg-slate-950/40">
-                              <td colSpan={5} className="px-3 py-3">
+                              <td colSpan={6} className="px-3 py-3">
                                 <table className="w-full max-w-3xl text-left text-xs">
                                   <thead className="uppercase tracking-wide text-slate-500">
                                     <tr>

@@ -3,11 +3,14 @@ import { HORAS_DIA } from './odoo/rrhh-quincena';
 import {
   evaluarEmpleadoAusentismo,
   FUERA_DEL_AUSENTISMO,
+  grupoDeMotivo,
   HORAS_DIA_AUSENTISMO,
+  MOTIVO_ENFERMEDAD_LARGA,
   MOTIVO_SIN_JUSTIFICAR,
   MOTIVO_TARDE,
   MOTIVO_TEMPRANO,
   resumirAusentismo,
+  tramosEnfermedadLarga,
   type EmpleadoAus,
   type LicenciaAus,
 } from './rrhh-ausentismo';
@@ -196,5 +199,30 @@ describe('resumirAusentismo', () => {
 
   it('sin horas base devuelve null (sin dato, no 0%)', () => {
     expect(resumirAusentismo(baseDias, eventos, '2026-12-01', '2026-12-02').ausentismo).toBeNull();
+  });
+});
+
+describe('enfermedad larga (30 días corridos o más)', () => {
+  const E = 'Baja por enfermedad';
+  const F = new Set<string>();
+  it('30 días es larga, 29 no', () => {
+    expect(tramosEnfermedadLarga([completa(E, '2026-11-01', '2026-11-30')], F)).toHaveLength(1);
+    expect(tramosEnfermedadLarga([completa(E, '2026-11-01', '2026-11-29')], F)).toHaveLength(0);
+  });
+  it('une licencias renovadas si en el medio solo hay fin de semana o feriado', () => {
+    // Viernes 13/11 y martes 17/11: en el medio, sábado, domingo y lunes 16.
+    const l = [completa(E, '2026-11-17', '2026-12-05'), completa(E, '2026-11-02', '2026-11-13')];
+    expect(tramosEnfermedadLarga(l, new Set(['2026-11-16']))).toEqual([{ desde: '2026-11-02', hasta: '2026-12-05' }]);
+    expect(tramosEnfermedadLarga(l, F)).toEqual([]);
+  });
+  it('cambia el motivo de los días, no las horas', () => {
+    const larga = evaluarEmpleadoAusentismo(base({ licencias: [completa(E, '2026-11-24', '2027-01-10')] }), '2026-11-24', '2026-11-24').eventos;
+    expect(larga.map((e) => [e.motivo, e.horas])).toEqual([[MOTIVO_ENFERMEDAD_LARGA, 8.8]]);
+    const corta = evaluarEmpleadoAusentismo(base({ licencias: [completa(E, '2026-11-24')] }), '2026-11-24', '2026-11-24').eventos;
+    expect(corta.map((e) => [e.motivo, e.horas])).toEqual([['Enfermedad', 8.8]]);
+  });
+  it('grupos', () => {
+    expect(['Accidente', 'Maternidad', MOTIVO_ENFERMEDAD_LARGA].map(grupoDeMotivo)).toEqual(['inevitable', 'inevitable', 'inevitable']);
+    expect(['Enfermedad', 'Permiso sin goce', MOTIVO_SIN_JUSTIFICAR, MOTIVO_TARDE, MOTIVO_TEMPRANO].every((m) => grupoDeMotivo(m) === 'controlable')).toBe(true);
   });
 });

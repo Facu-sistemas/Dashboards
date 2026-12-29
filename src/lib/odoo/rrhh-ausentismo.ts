@@ -28,6 +28,7 @@ import {
  */
 
 const MAX_DIAS = 93;
+const MARGEN_LICENCIAS = 60;
 
 type M2o = [number, string] | false;
 
@@ -71,6 +72,8 @@ export interface RrhhAusentismoResult {
   sectores: string[];
   /** Horas disponibles por día y sector. */
   base: BaseDia[];
+  /** Días en que cada persona podía asistir (8,80 hs cada uno), para el porcentaje por persona. */
+  diasPorEmpleado: Record<number, string[]>;
   /** Cada ausencia con su motivo. */
   eventos: AusentismoEvento[];
 }
@@ -109,6 +112,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
     excluidos: [...FUERA_DEL_AUSENTISMO.values()],
     sectores: [],
     base: [],
+    diasPorEmpleado: {},
     eventos: [],
   };
   if (desde > cierre) return { ...vacio, desde: desdePedido > cierre ? desdePedido : desde };
@@ -124,8 +128,9 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
       model: 'hr.leave',
       domain: [
         ['state', '=', 'validate'],
-        ['request_date_from', '<=', cierre],
-        ['request_date_to', '>=', desde],
+        // Con margen a los dos lados para reconocer las enfermedades largas, que se renuevan en varias licencias seguidas.
+        ['request_date_from', '<=', addDaysIso(cierre, MARGEN_LICENCIAS)],
+        ['request_date_to', '>=', addDaysIso(desde, -MARGEN_LICENCIAS)],
       ],
       fields: ['employee_id', 'holiday_status_id', 'request_date_from', 'request_date_to', 'number_of_hours_display', 'number_of_days', 'request_unit_hours'],
     }),
@@ -142,8 +147,8 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
       model: 'resource.calendar.leaves',
       domain: [
         ['resource_id', '=', false],
-        ['date_from', '<=', `${addDaysIso(cierre, 1)} 23:59:59`],
-        ['date_to', '>=', `${desde} 00:00:00`],
+        ['date_from', '<=', `${addDaysIso(cierre, MARGEN_LICENCIAS)} 23:59:59`],
+        ['date_to', '>=', `${addDaysIso(desde, -MARGEN_LICENCIAS)} 00:00:00`],
       ],
       fields: ['calendar_id', 'date_from', 'date_to'],
     }),
@@ -195,6 +200,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
   }
 
   const baseAgregada = new Map<string, { horas: number; personas: number }>();
+  const diasPorEmpleado: Record<number, string[]> = {};
   const eventos: AusentismoEvento[] = [];
   const sectores = new Set<string>();
   let evaluados = 0;
@@ -219,6 +225,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
     const r = evaluarEmpleadoAusentismo(emp, desde, cierre);
     if (r.base.length === 0) continue;
     evaluados += 1;
+    diasPorEmpleado[e.id] = r.base.map((b) => b.fecha);
     sectores.add(sector);
     for (const b of r.base) {
       const k = `${b.fecha}|${sector}`;
@@ -238,6 +245,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
         return { fecha, sector, horas: Math.round(v.horas * 100) / 100, personas: v.personas };
       })
       .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.sector.localeCompare(b.sector, 'es')),
+    diasPorEmpleado,
     eventos: eventos.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.empleado.localeCompare(b.empleado, 'es')),
   };
 }

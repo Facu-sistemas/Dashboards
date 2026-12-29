@@ -46,8 +46,17 @@ export const TIPO_A_MOTIVO: Record<string, string> = {
   [TIPO_SIN_GOCE]: 'Permiso sin goce',
 };
 
+/** Una enfermedad de estos días corridos o más es "larga" (criterio propuesto el 29/12/2026, a confirmar con RRHH). */
+export const DIAS_ENFERMEDAD_LARGA = 30;
+export const MOTIVO_ENFERMEDAD_LARGA = 'Enfermedad larga';
+
+/** Ausencias sobre las que la empresa no puede actuar. Todo el resto es "controlable". */
+export const MOTIVOS_INEVITABLES: ReadonlySet<string> = new Set(['Accidente', 'Maternidad', MOTIVO_ENFERMEDAD_LARGA]);
+export type GrupoAusencia = 'controlable' | 'inevitable';
+export const grupoDeMotivo = (motivo: string): GrupoAusencia => (MOTIVOS_INEVITABLES.has(motivo) ? 'inevitable' : 'controlable');
+
 /** Orden en que se muestran los motivos. */
-export const MOTIVOS = ['Enfermedad', 'Accidente', 'Maternidad', 'Permiso sin goce', MOTIVO_SIN_JUSTIFICAR, MOTIVO_TARDE, MOTIVO_TEMPRANO];
+export const MOTIVOS = ['Enfermedad', MOTIVO_ENFERMEDAD_LARGA, 'Accidente', 'Maternidad', 'Permiso sin goce', MOTIVO_SIN_JUSTIFICAR, MOTIVO_TARDE, MOTIVO_TEMPRANO];
 
 export interface LicenciaAus {
   tipo: string;
@@ -109,6 +118,27 @@ export function esFinDeSemanaAus(iso: string): boolean {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
+ * Tramos de enfermedad de `DIAS_ENFERMEDAD_LARGA` días corridos o más. Las bajas largas se renuevan en varias licencias seguidas: se unen
+ * cuando entre una y otra solo hay fines de semana o feriados. Cuentan los días ya aprobados, aunque todavía no hayan pasado.
+ */
+export function tramosEnfermedadLarga(licencias: LicenciaAus[], feriados: Set<string>): { desde: string; hasta: string }[] {
+  const tramos: { desde: string; hasta: string }[] = [];
+  const bajas = licencias.filter((l) => l.completa && TIPO_A_MOTIVO[l.tipo] === 'Enfermedad').sort((a, b) => a.desde.localeCompare(b.desde));
+  for (const l of bajas) {
+    const previo = tramos[tramos.length - 1];
+    let sigue = false;
+    if (previo) {
+      let d = addDaysIso(previo.hasta, 1);
+      while (d < l.desde && (esFinDeSemanaAus(d) || feriados.has(d))) d = addDaysIso(d, 1);
+      sigue = d >= l.desde;
+    }
+    if (previo && sigue) previo.hasta = l.hasta > previo.hasta ? l.hasta : previo.hasta;
+    else tramos.push({ desde: l.desde, hasta: l.hasta });
+  }
+  return tramos.filter((t) => addDaysIso(t.desde, DIAS_ENFERMEDAD_LARGA - 1) <= t.hasta);
+}
+
+/**
  * Horas disponibles y ausentes de una persona entre `desde` y `hasta` (inclusive; `hasta` es el último día ya cerrado).
  * Devuelve las horas base por día y la lista de ausencias con su motivo.
  */
@@ -117,6 +147,7 @@ export function evaluarEmpleadoAusentismo(emp: EmpleadoAus, desde: string, hasta
   const eventos: AusentismoEvento[] = [];
   const inicio = emp.inicio > desde ? emp.inicio : desde;
 
+  const largas = tramosEnfermedadLarga(emp.licencias, emp.feriados);
   const completaEn = (d: string) => emp.licencias.find((l) => l.completa && l.desde <= d && d <= l.hasta);
   const parcialesEn = (d: string) => emp.licencias.filter((l) => !l.completa && l.desde === d && l.tipo !== TIPO_HORAS_EXTRA_AUS);
 
@@ -136,7 +167,8 @@ export function evaluarEmpleadoAusentismo(emp: EmpleadoAus, desde: string, hasta
     };
 
     if (completa) {
-      const motivo = TIPO_A_MOTIVO[completa.tipo];
+      const tipo = TIPO_A_MOTIVO[completa.tipo];
+      const motivo = tipo === 'Enfermedad' && largas.some((t) => t.desde <= d && d <= t.hasta) ? MOTIVO_ENFERMEDAD_LARGA : tipo;
       if (motivo) evento(motivo, HORAS_DIA_AUSENTISMO, `${completa.tipo} (día completo)`);
       continue;
     }
