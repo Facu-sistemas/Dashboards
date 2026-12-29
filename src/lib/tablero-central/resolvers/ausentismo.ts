@@ -1,34 +1,30 @@
 import type { Resolver } from './tipos';
-import { getRrhhQuincena } from '@/lib/odoo/rrhh-quincena';
+import { getRrhhAusentismo } from '@/lib/odoo/rrhh-ausentismo';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import { addDaysIso, monthBounds } from '@/lib/date';
+import { INICIO_DATOS_CONFIABLES, resumirAusentismo } from '@/lib/rrhh-ausentismo';
+
+const fecha = (iso: string) => iso.split('-').reverse().join('/');
+const n1 = (v: number) => v.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
- * Índice de ausentismo (%) del mes = horas de ausencia no programada / horas en las que se podía asistir × 100.
- * Reutiliza la conciliación de RRHH > Horas (getRrhhQuincena, sin los empleados "ignorados"), que ya define:
- * - Ausencia = Baja por enfermedad + Accidente + Permisos sin pagar + días hábiles sin fichada ni licencia ni feriado
- *   (estos últimos solo desde la primera fichada de cada persona en el período, y sin pasar de ayer).
- * - NO cuentan como ausencia: vacaciones, trámites, banco de horas y demás licencias aprobadas.
- * - Base (horas programadas) = jornada − feriados − vacaciones.
- * Solo lectura de Odoo.
+ * Índice de ausentismo (%) del mes: el mismo cálculo que la tarjeta «Mes» de RRHH > Ausentismo (y la del Resumen), para que los números
+ * coincidan siempre. Las reglas están en `lib/rrhh-ausentismo.ts`. Solo lectura de Odoo.
  */
 export const ausentismo: Resolver = async ({ mes }) => {
   const { start, endExclusive } = monthBounds(mes);
-  const hoy = getArgentinaTodayIso();
-  if (start > hoy) return { valor: null, detalle: 'El mes todavía no empezó.' };
   const finMes = addDaysIso(endExclusive, -1);
-  const hasta = finMes < hoy ? finMes : hoy;
-  const q = await getRrhhQuincena(start, hasta, { sinIgnorados: true });
-  const { ausentismoHs, ausentismoBaseHs, empleados } = q.totales;
-  if (ausentismoBaseHs <= 0) return { valor: null, detalle: 'Sin horas programadas en el mes.' };
-  const valor = (ausentismoHs / ausentismoBaseHs) * 100;
-  const parcial = hasta < finMes ? ` (mes en curso, medido hasta el ${hasta})` : '';
-  const sinFichadas = q.fichadasTotal === 0 ? ' Sin fichadas en el período: solo cuentan las licencias cargadas.' : '';
+  if (start > getArgentinaTodayIso()) return { valor: null, detalle: 'El mes todavía no empezó.' };
+  if (finMes < INICIO_DATOS_CONFIABLES) return { valor: null, detalle: `No se mide antes del ${fecha(INICIO_DATOS_CONFIABLES)}: el fichaje estaba en prueba.` };
+  const d = await getRrhhAusentismo(start, finMes);
+  const r = resumirAusentismo(d.base, d.eventos, start, finMes);
+  if (r.ausentismo === null) return { valor: null, detalle: 'Sin horas para medir: todavía no cerró ningún día hábil del mes.' };
+  const parcial = d.desde > start || d.hasta < finMes ? `, medido del ${fecha(d.desde)} al ${fecha(d.hasta)}` : '';
   return {
-    valor,
+    valor: r.ausentismo * 100,
     detalle:
-      `${ausentismoHs.toFixed(1)} h de ausencia / ${ausentismoBaseHs.toFixed(1)} h programadas, ${empleados} empleados${parcial}. ` +
-      `Ausencia = enfermedad + accidente + permisos sin pagar + días sin fichar ni justificar; no cuentan vacaciones ni otras licencias; ` +
-      `base = jornada − feriados − vacaciones.${sinFichadas}`,
+      `${n1(r.ausentesHs)} h ausentes / ${n1(r.baseHs)} h en las que se podía asistir, ${d.empleadosEvaluados} personas que fichan${parcial}. ` +
+      'Cuenta enfermedad, accidente, maternidad, permisos sin goce, días sin fichar, llegadas tarde y salidas anticipadas; no cuenta vacaciones, banco de horas ni trámites. ' +
+      'Mismo cálculo que RRHH > Ausentismo.',
   };
 };

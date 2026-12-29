@@ -673,7 +673,7 @@ export const INDICADORES: Indicador[] = [
     frecuencia: "Mensual",
     responsable: "Responsable de RRHH",
     fuenteDato: "Sistema de fichadas",
-    destino: "/rrhh/horas",
+    destino: "/rrhh/ausentismo",
     resolver: "ausentismo",
   },
   {
