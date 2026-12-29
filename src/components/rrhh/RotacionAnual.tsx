@@ -53,7 +53,9 @@ export default function RotacionAnual({ anual, limiteMensual, anio, onElegir }: 
                 {a.enCurso ? ' (en curso)' : ''}
               </span>
               <span className="text-[11px] text-slate-500">
-                {a.bajasIndice} bajas · dot. {n1(a.promedio)}
+                {a.bajasIndice} bajas
+                <br />
+                dot. {n1(a.promedio)}
               </span>
             </button>
           );
