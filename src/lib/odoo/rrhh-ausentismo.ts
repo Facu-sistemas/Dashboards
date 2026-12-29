@@ -1,4 +1,5 @@
 import { searchReadAll } from './client';
+import { EMPLEADOS_ACTIVOS_FL } from './rrhh-empleados';
 import { addDaysIso } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
 import { ApiValidationError } from '@/lib/api-helpers';
@@ -120,7 +121,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
   const [empleados, leaves, asistencias, feriadosRows, base, estados, nomina] = await Promise.all([
     searchReadAll<EmpleadoRow>({
       model: 'hr.employee',
-      domain: [['active', '=', true]],
+      domain: EMPLEADOS_ACTIVOS_FL,
       fields: ['name', 'department_id', 'resource_calendar_id', 'barcode', 'x_studio_centro_de_costo', 'x_studio_fecha_ingreso'],
       order: 'name asc',
     }),

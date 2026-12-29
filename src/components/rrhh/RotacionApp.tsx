@@ -142,7 +142,7 @@ function Inner() {
               <thead className="text-[10px] tracking-normal uppercase text-slate-500">
                 <tr>
                   <Th izq tip="Tocá un mes para verlo arriba.">Mes</Th>
-                  <Th tip="Personas al cierre del mes anterior.">Inicio</Th>
+                  <Th tip="Personas al cierre del mes anterior. Los 4 dueños tienen fecha de alta en enero de 2025, pero se cuentan desde enero de 2023 por decisión de Gastón.">Inicio</Th>
                   <Th tip="Ingresos del mes, por fecha de ingreso.">Altas</Th>
                   <Th tip="Todas las salidas del mes, por fecha de baja (el último día trabajado).">Bajas</Th>
                   {MOTIVOS_BAJA.map((m) => (

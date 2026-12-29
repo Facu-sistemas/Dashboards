@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "name": "Fired",
+    "sequence": 0
+  },
+  {
+    "id": 2,
+    "name": "Resigned",
+    "sequence": 1
+  },
+  {
+    "id": 3,
+    "name": "Retired",
+    "sequence": 2
+  },
+  {
+    "id": 4,
+    "name": "Acuerdo de partes",
+    "sequence": 10
+  },
+  {
+    "id": 5,
+    "name": "Despido sin Causa",
+    "sequence": 10
+  },
+  {
+    "id": 6,
+    "name": "Abandono de trabajo",
+    "sequence": 10
+  },
+  {
+    "id": 7,
+    "name": "Fin de Período de Prueba",
+    "sequence": 10
+  },
+  {
+    "id": 8,
+    "name": "Bajas otras causales",
+    "sequence": 10
+  }
+]

@@ -99,9 +99,8 @@ function ResumenInner({ hoy }: { hoy: string }) {
   // entran en los KPIs ni en el orden por horas: de esas personas solo importa si están fichadas.
   const allRows = useMemo(() => (data?.rows ?? []).filter((r) => r.estadoResumen !== 'ignorar'), [data]);
   // El total de activos es el de Odoo para Frontera Living, estén o no en las tarjetas de abajo (los "Ignorar" también cuentan).
-  const activos = useMemo(() => (data?.rows ?? []).filter((r) => r.activo && r.esFronteraLiving), [data]);
+  const activos = useMemo(() => (data?.rows ?? []).filter((r) => r.activo), [data]);
   const sinTarjeta = activos.filter((r) => r.estadoResumen === 'ignorar').map((r) => r.nombre);
-  const externosConTarjeta = allRows.filter((r) => !r.esFronteraLiving).map((r) => r.nombre);
   const conHoras = useMemo(() => allRows.filter((r) => r.estadoResumen !== 'reporte_perfecto'), [allRows]);
 
   const colors = useMemo(() => buildConvenioColors(allRows), [allRows]);
@@ -189,7 +188,7 @@ function ResumenInner({ hoy }: { hoy: string }) {
             label="Empleados activos"
             value={formatDias(activos.length)}
             hint={`${kpis.deLicencia} de licencia hoy`}
-            tip={`Empleados activos en Odoo de la empresa Frontera Living S.A. No incluye a los externos de la empresa Presupuesto ni a los tercerizados (Miranda Mario).${sinTarjeta.length ? `\n\nCuentan acá pero no tienen tarjeta abajo, porque están en «Ignorar» en RRHH > Administración (${sinTarjeta.length}): ${sinTarjeta.join(', ')}.` : ''}${externosConTarjeta.length ? `\n\nTienen tarjeta abajo pero no cuentan, por ser externos (${externosConTarjeta.length}): ${externosConTarjeta.join(', ')}.` : ''}`}
+            tip={`Empleados activos en Odoo de la empresa Frontera Living S.A. Los viajantes tercerizados (Miranda Mario y los externos de la empresa Presupuesto) no cuentan ni aparecen en RRHH.${sinTarjeta.length ? `\n\nCuentan acá pero no tienen tarjeta abajo, porque están en «Ignorar» en RRHH > Administración (${sinTarjeta.length}): ${sinTarjeta.join(', ')}.` : ''}`}
           />
           <KpiAusentismo hoy={hoy} />
           <Kpi

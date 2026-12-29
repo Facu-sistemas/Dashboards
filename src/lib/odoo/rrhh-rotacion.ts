@@ -1,18 +1,8 @@
 import { searchReadAll } from './client';
+import { EMPLEADOS_FL, TERCERIZADOS } from './rrhh-empleados';
 import { getArgentinaTodayIso } from './oee';
 import historico from '@/data/rrhh-rotacion-historico.json';
 import { motivoBaja, serieRotacion, type EmpleadoRotacion, type MesHistorico, type MesRotacion } from '@/lib/rrhh-rotacion';
-
-/** Frontera Living S.A. Los de la empresa "Presupuesto" son externos y no cuentan. */
-export const COMPANIA_FL = 1;
-
-/**
- * Activos en Odoo que ya no son empleados: siguen trabajando tercerizados y no se archivan porque los usan las rutinas de cobranzas y
- * comisiones. No cuentan en la dotación. Por id de `hr.employee`.
- */
-export const TERCERIZADOS: ReadonlyMap<number, string> = new Map([
-  [1336, 'Miranda Mario'], // viajante, jubilado el 19/04/2024 (RRHH, 29/12/2026)
-]);
 
 type Row = {
   id: number;
@@ -52,15 +42,14 @@ export interface RrhhRotacionResult {
 /** Rotación de personal del año. Empleados activos y archivados de Frontera Living. SOLO LECTURA de Odoo. */
 export async function getRrhhRotacion(anio: number): Promise<RrhhRotacionResult> {
   const hoy = getArgentinaTodayIso();
-  const todos = await searchReadAll<Row>({
+  const rows = await searchReadAll<Row>({
     model: 'hr.employee',
     domain: [
       ['active', 'in', [true, false]],
-      ['company_id', '=', COMPANIA_FL],
+      ...EMPLEADOS_FL,
     ],
     fields: ['name', 'active', 'x_studio_fecha_ingreso', 'departure_date', 'departure_reason_id', 'department_id'],
   });
-  const rows = todos.filter((r) => !TERCERIZADOS.has(r.id));
   // Un archivado sin ingreso ni departamento es una ficha de prueba ("jor", "enfermedad"…), y sin fecha de baja no se puede ubicar en un mes.
   const esReal = (r: Row) => r.active || (Boolean(r.departure_date) && Boolean(r.x_studio_fecha_ingreso || r.department_id));
   const emps: EmpleadoRotacion[] = rows.filter(esReal).map((r) => ({

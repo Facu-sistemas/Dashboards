@@ -1,4 +1,5 @@
 import { searchReadAll } from './client';
+import { EMPLEADOS_ACTIVOS_FL } from './rrhh-empleados';
 import type { OdooDomainLeaf } from './types';
 import { addDaysIso } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
@@ -116,7 +117,7 @@ export async function getRrhhHistorial(desde: string, hasta: string, empleadoId?
   const [employees, attendance, leaves, globalLeaves, acreditaciones, descartes, baseFichaje, estadosResumen] = await Promise.all([
     searchReadAll<EmployeeRow>({
       model: 'hr.employee',
-      domain: [['active', '=', true]],
+      domain: EMPLEADOS_ACTIVOS_FL,
       fields: ['name', 'department_id', 'resource_calendar_id', 'barcode', 'x_studio_fecha_ingreso', 'x_studio_saldo_banco_horas'],
       order: 'name asc',
     }),

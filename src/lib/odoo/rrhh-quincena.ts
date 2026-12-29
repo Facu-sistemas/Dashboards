@@ -1,4 +1,5 @@
 import { searchReadAll } from './client';
+import { EMPLEADOS_ACTIVOS_FL } from './rrhh-empleados';
 import { addDaysIso } from '@/lib/date';
 import { getArgentinaTodayIso } from './oee';
 import { ApiValidationError } from '@/lib/api-helpers';
@@ -237,7 +238,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
   const [employees, leaves, bancoAsignaciones, bancoLicencias, attendance] = await Promise.all([
     searchReadAll<EmployeeRow>({
       model: 'hr.employee',
-      domain: [['active', '=', true]],
+      domain: EMPLEADOS_ACTIVOS_FL,
       fields: [
         'name',
         'department_id',

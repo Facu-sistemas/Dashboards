@@ -1,5 +1,6 @@
 /**
  * Índice de rotación de personal, con la definición de RRHH (Juan, 24/12/2026: docs/indice-rotacion-para-facu.md). Funciones puras, sin Odoo.
+ * Los 4 dueños tienen fecha de alta en 01/2025, pero en el histórico cuentan desde 01/2023 por decisión de Gastón (29/12/2026).
  *
  *   dotación final    = dotación inicial + altas − bajas
  *   dotación promedio = (dotación inicial + dotación final) / 2

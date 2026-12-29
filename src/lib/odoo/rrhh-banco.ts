@@ -1,4 +1,5 @@
 import { searchReadAll } from './client';
+import { EMPLEADOS_ACTIVOS_FL } from './rrhh-empleados';
 import { getArgentinaTodayIso } from './oee';
 import { ApiValidationError } from '@/lib/api-helpers';
 import { BANCO_HORAS_TYPE_ID } from './rrhh-quincena';
@@ -64,7 +65,7 @@ export async function getRrhhBanco(desde: string, hasta: string): Promise<RrhhBa
   const [employees, allocations, leaves] = await Promise.all([
     searchReadAll<EmployeeRow>({
       model: 'hr.employee',
-      domain: [['active', '=', true]],
+      domain: EMPLEADOS_ACTIVOS_FL,
       fields: ['name', 'department_id', 'x_studio_saldo_banco_horas'],
       order: 'name asc',
     }),
