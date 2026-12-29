@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import { explicarCeldaSerie, explicarPolitica, explicarTotalFila } from './plan-compras-explicacion';
+import type { FilaInsumo, PlanMes } from './plan-compras-mp-tipos';
+
+const meses = ['2027-01', '2027-02', '2027-03'].map((mes, i) => ({ mes, etiqueta: ['Ene 27', 'Feb 27', 'Mar 27'][i], factor: 1 })) as unknown as PlanMes[];
+const precio = { proveedor: 'Prov', precio: 10, moneda: 'ARS', precioArs: 10, de: 'Costo Odoo' };
+const f = {
+  productId: 1, nombre: 'ALMOHADA X', unidad: 'Unidades', metodo: 'Coeficiente', driver: 'Prod Colchones', coeficiente: 2, consumoHistorico: 80,
+  stock: 100, ocLlegan: [0, 0, 0, 0], ocLista: [], ocEnCamino: 0, costo: 5, seguridadSemanas: 2, leadTimeDias: 30, multiplo: 0, minimoCompra: 0,
+  consumo: [40, 50, 60, 60], compra: [0, 30, 60], respaldo: [0, 0, 0], stockCierre: [60, 40, 40], ocEmitir: [60, 60, 0], pago: [0, 0, 0],
+  compraPesos: [0, 300, 600], ocEmitirPesos: [600, 600, 0], ocLleganPesos: [0, 0, 0], precioPrincipal: precio, precioRespaldo: null,
+  fuentes: { coeficiente: { de: 'Calculado', detalle: '' }, multiplo: { de: 'Planilla', detalle: '' }, minimoCompra: { de: 'Planilla', detalle: '' } },
+  compraTipo: '+', diasPago: 30, pctEmitir: 0, faltaPesos: 0, sobraPesos: 0, motivoInmovilizado: '', puntoPedidoU: 90, maximo: 150, seguridadU: 20, estado: 'En rango', stockPesos: 500,
+} as unknown as FilaInsumo;
+const ctx = { meses, tipoCambioUsd: 1000 };
+
+describe('explicación de celdas', () => {
+  it('consumo: coeficiente × driver', () => {
+    const t = explicarCeldaSerie(f, 'consumoU', 1, ctx);
+    expect(t).toContain('Feb 27');
+    expect(t).toContain('2 × 25 = 50');
+  });
+  it('consumo en $: unidades × costo', () => {
+    expect(explicarCeldaSerie(f, 'consumoP', 1, ctx)).toContain('50 u × $5 = $250');
+  });
+  it('compra: muestra el redondeo y el total', () => {
+    const t = explicarCeldaSerie(f, 'compraU', 1, ctx);
+    expect(t).toContain('Compra = 30');
+  });
+  it('stock al cierre: la suma completa', () => {
+    expect(explicarCeldaSerie(f, 'stockCierreU', 1, ctx)).toContain('60 + 0 − 50 + 30 = 40');
+  });
+  it('OC a emitir: junta las compras corridas un lead time', () => {
+    const t = explicarCeldaSerie(f, 'ocEmitirU', 0, ctx);
+    expect(t).toContain('OC a emitir = 60');
+  });
+  it('total y política', () => {
+    expect(explicarTotalFila(f, [{ etiqueta: 'Ene 27', valor: 1 }, { etiqueta: 'Feb 27', valor: 2 }], (x) => String(x), 'Total')).toContain('Total = 3');
+    expect(explicarPolitica(f, 'stockP', 3)).toContain('$500');
+  });
+});

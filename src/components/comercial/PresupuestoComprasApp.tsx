@@ -10,6 +10,8 @@ import { COLOR_ESTADO, Th } from './PlanComprasMpApp';
 import PlanComprasPolitica, { ConFuente } from './PlanComprasPolitica';
 import type { ExportPresupuesto } from './presupuesto-compras-export';
 import OcIgnoradasPlegable from './OcIgnoradasPlegable';
+import TbodyTip from './TbodyTip';
+import { explicarCeldaSerie, explicarPolitica, explicarTotalFila } from '@/lib/plan-compras-explicacion';
 
 // Presupuesto de compras: la hoja ABC de la planilla Presupuesto_MP_Compras, dinámica. Una fila por insumo con su identificación,
 // la política y una serie mensual a elección (OC a emitir, compra, consumo, stock, pago), con filtros por clase, categoría y origen.
@@ -22,7 +24,7 @@ const SELECT = 'w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 
 const unidadCorta = (u: string) => (u === 'Unidades' ? 'u' : u === 'Unidad de Mil' ? 'mil u' : u === 'Par' ? 'pares' : u);
 const sum = <T,>(xs: T[], fn: (x: T) => number) => xs.reduce((a, x) => a + fn(x), 0);
 
-type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'stockCierreU' | 'pagoP' | 'respaldoU';
+type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'respaldoU';
 const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
   { v: 'ocEmitirU', label: 'OC a emitir (u)', pesos: false, tip: 'Cantidad a pedir en cada mes: la compra corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el mes en curso.' },
   { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × precio de su proveedor: la parte del principal a su precio (el de la pestaña Compra de Odoo si cotiza en dólares, o el editado) y la del respaldo local a su precio. Sin IVA ni arancel.' },
@@ -31,6 +33,7 @@ const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
   { v: 'ocLleganU', label: 'OC por llegar (u)', pesos: false, tip: 'OC ya emitidas en Odoo que todavía no llegaron, por mes de llegada prevista (como la planilla: mes en curso y los 3 siguientes; lo vencido o más lejano cae en el mes siguiente al actual). El detalle de cada OC está en Plan de ventas y compras MP › Detalle por insumo.' },
   { v: 'ocLleganP', label: 'OC por llegar ($)', pesos: true, tip: 'OC por llegar × precio real de esas OC en Odoo (promedio de las líneas pendientes, en pesos al dólar de Odoo). Sin IVA.' },
   { v: 'consumoU', label: 'Consumo proyectado (u)', pesos: false, tip: 'Coeficiente del insumo × driver del mes (producción de colchones, sillones, ventas de colchones, etc. según el plan de abajo). El mes en curso cuenta solo lo que falta.' },
+  { v: 'consumoP', label: 'Consumo proyectado ($)', pesos: true, tip: 'Consumo proyectado (u) × costo vigente del insumo (el de Odoo o el fijado en la política). Sin IVA.' },
   { v: 'stockCierreU', label: 'Stock al cierre (u)', pesos: false, tip: 'Stock de hoy + OC en camino + compras − consumo, al cierre de cada mes.' },
   { v: 'pagoP', label: 'Pago ($)', pesos: true, tip: 'Cuándo sale la plata: anticipo al emitir (ej. 30 % China) y el resto a los días de la condición desde la llegada; compras en «+» con 21 % de IVA. Incluye las OC en camino.' },
   { v: 'respaldoU', label: 'De eso, por respaldo (u)', pesos: false, tip: 'Parte de la compra que se cubre con el respaldo local o de Brasil, porque lo de China todavía no llega a tiempo.' },
@@ -71,6 +74,7 @@ function serieDe(f: FilaInsumo, s: Serie, nm: number): number[] {
     case 'ocLleganU': return Array.from({ length: nm }, (_, i) => f.ocLlegan[i] ?? 0);
     case 'ocLleganP': return Array.from({ length: nm }, (_, i) => f.ocLleganPesos[i] ?? 0);
     case 'consumoU': return f.consumo.slice(0, nm);
+    case 'consumoP': return f.consumo.slice(0, nm).map((c) => c * f.costo);
     case 'stockCierreU': return f.stockCierre.slice(0, nm);
     case 'pagoP': return f.pago.slice(0, nm);
     case 'respaldoU': return f.respaldo.slice(0, nm);
@@ -171,6 +175,8 @@ function Contenido() {
   }, [data, tipo, categoria, clase, origen, buscar]);
   /** Cuadro de OC: los mismos filtros y, si se pide, solo los que tienen valor en la serie elegida. */
   const filasOc = useMemo(() => (soloConValor ? filas.filter((f) => serieDe(f, serie, nm).some((x) => Math.abs(x) > 0.004)) : filas), [filas, soloConValor, serie, nm]);
+
+  const porId = useMemo(() => new Map((data?.filas ?? []).map((f) => [f.productId, f])), [data]);
 
   if (q.isLoading && !base) return <p className="text-sm text-slate-400">Leyendo el plan y los insumos de Odoo… puede tardar un minuto la primera vez.</p>;
   if (q.error && !base) return <p className="text-sm text-red-400">No se pudo leer: {String((q.error as Error).message)}</p>;
@@ -291,18 +297,18 @@ function Contenido() {
       <td className="px-2 py-1 text-slate-400">{respaldoDe(f) || '—'}</td>
       <td className="max-w-48 truncate px-2 py-1 text-slate-400" title={f.proveedor}>{f.proveedor || '—'}</td>
       <td className="px-2 py-1 text-center text-slate-400">{f.compraTipo === 'Importación' ? 'Imp.' : f.compraTipo}</td>
-      <td className={cel}>{f.diasPago > 0 ? N(f.diasPago) : '—'}</td>
-      <td className={cel}>${N(f.costo)}</td>
+      <td data-tip={`p|${f.productId}|plazoPago`} className={`${cel} cursor-help`}>{f.diasPago > 0 ? N(f.diasPago) : '—'}</td>
+      <td data-tip={`p|${f.productId}|costo`} className={`${cel} cursor-help`}>${N(f.costo)}</td>
       <td className={cel}><ConFuente f={f.fuentes.leadTime}>{N(f.leadTimeDias)}</ConFuente></td>
       <td className={cel}><ConFuente f={f.fuentes.seguridad}>{D(f.seguridadSemanas)}</ConFuente></td>
-      <td className={cel}>{D(Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10)}</td>
+      <td data-tip={`p|${f.productId}|ppSem`} className={`${cel} cursor-help`}>{D(Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10)}</td>
       <td className={cel}><ConFuente f={f.fuentes.multiplo}>{f.multiplo > 0 ? D(f.multiplo) : '—'}</ConFuente></td>
       <td className={cel}><ConFuente f={f.fuentes.minimoCompra}>{f.minimoCompra > 0 ? D(f.minimoCompra) : '—'}</ConFuente></td>
-      <td className={cel}>{pctRespaldo(f, nm) > 0 ? `${Math.round(pctRespaldo(f, nm) * 100)}%` : '—'}</td>
-      <td className={cel}>{f.puntoPedidoU > 0 ? D(f.puntoPedidoU) : '—'}</td>
-      <td className={`${cel} ${f.stock < 0 ? 'text-accent-rose' : ''}`}>{D(f.stock)}</td>
-      <td className={cel}>{f.stockPesos !== 0 ? `$${N(f.stockPesos)}` : '—'}</td>
-      <td className="whitespace-nowrap px-2 py-1 text-slate-300"><span className={`mr-1.5 inline-block h-2 w-2 rounded-sm ${COLOR_ESTADO[f.estado]}`} />{f.estado}</td>
+      <td data-tip={`p|${f.productId}|pctResp`} className={`${cel} cursor-help`}>{pctRespaldo(f, nm) > 0 ? `${Math.round(pctRespaldo(f, nm) * 100)}%` : '—'}</td>
+      <td data-tip={`p|${f.productId}|ppU`} className={`${cel} cursor-help`}>{f.puntoPedidoU > 0 ? D(f.puntoPedidoU) : '—'}</td>
+      <td data-tip={`p|${f.productId}|stock`} className={`${cel} cursor-help ${f.stock < 0 ? 'text-accent-rose' : ''}`}>{D(f.stock)}</td>
+      <td data-tip={`p|${f.productId}|stockP`} className={`${cel} cursor-help`}>{f.stockPesos !== 0 ? `$${N(f.stockPesos)}` : '—'}</td>
+      <td data-tip={`p|${f.productId}|estado`} className="cursor-help whitespace-nowrap px-2 py-1 text-slate-300"><span className={`mr-1.5 inline-block h-2 w-2 rounded-sm ${COLOR_ESTADO[f.estado]}`} />{f.estado}</td>
     </>
   );
   const TIP_MOTIVO = 'Por qué ese stock cuenta como capital inmovilizado: sin consumo, sin movimiento en 3 meses o stock físico por encima del máximo (las OC en camino no cuentan).';
@@ -312,8 +318,8 @@ function Contenido() {
     const v = serieDe(f, serie, nm);
     return (
       <>
-        {v.map((x, i) => <td key={i} className={`${cel} ${Math.abs(x) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtSerie(x)}</td>)}
-        <td className={`${cel} font-medium text-slate-100`}>{fmtSerie(sum(v, (x) => x))}</td>
+        {v.map((x, i) => <td key={i} data-tip={`s|${f.productId}|${i}`} className={`${cel} cursor-help ${Math.abs(x) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtSerie(x)}</td>)}
+        <td data-tip={`t|${f.productId}|todo`} className={`${cel} cursor-help font-medium text-slate-100`}>{fmtSerie(sum(v, (x) => x))}</td>
       </>
     );
   };
@@ -329,6 +335,26 @@ function Contenido() {
   // En pesos, desde $100.000 se muestra en millones para que el cuadro entre en pantalla; el valor exacto va en el hover.
   const fmtAnio = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? (Math.abs(x) >= 100_000 ? `$${M(x)}M` : `$${N(x)}`) : D(x));
   const exactoAnio = (x: number) => (def.pesos && Math.abs(x) >= 100_000 ? `$${N(x)}` : undefined);
+  const ctxExp = { meses, tipoCambioUsd: data.tipoCambioUsd };
+  const fmtVal = (x: number) => (def.pesos ? `$${N(x)}` : D(x));
+  /** Cuenta detrás de cada celda de los cuadros de abajo. Clave: «s|id|mes» (serie), «t|id|año» (total), «p|id|columna» (política). */
+  const explicar = (clave: string): string | null => {
+    const [tipoC, id, resto] = clave.split('|');
+    const f = porId.get(Number(id));
+    if (!f) return null;
+    if (tipoC === 'p') return explicarPolitica(f, resto ?? '', nm);
+    if (tipoC === 's') {
+      const k = Number(resto);
+      const exacto = def.pesos ? `Valor exacto: $${N(serieDe(f, serie, nm)[k] ?? 0)}\n\n` : '';
+      return exacto + explicarCeldaSerie(f, serie, k, ctxExp);
+    }
+    if (tipoC === 't') {
+      const v = serieDe(f, serie, nm);
+      const idx = resto === 'anio' ? idxAnio : meses.map((_, i) => i);
+      return explicarTotalFila(f, idx.map((i) => ({ etiqueta: meses[i]!.etiqueta, valor: v[i] ?? 0 })), fmtVal, resto === 'anio' ? `Total ${anioPlan}` : 'Total');
+    }
+    return null;
+  };
   const editado = precioEdit ? (data.filas.find((f) => f.productId === precioEdit.productId) ?? null) : null;
 
   return (
@@ -432,7 +458,7 @@ function Contenido() {
                 <td className={`${celAnio} bg-slate-900`}>{def.pesos ? `$${M(sum(totalesAnio, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesAnio, (x) => x))}</span>}</td>
               </tr>
             </thead>
-            <tbody className="tabular-nums">
+            <TbodyTip explicar={explicar} className="tabular-nums">
               {visiblesOc.map((f) => {
                 const v = serieDe(f, serie, nm);
                 const va = idxAnio.map((i) => v[i] ?? 0);
@@ -448,12 +474,12 @@ function Contenido() {
                         </button>
                       </Tip>
                     </td>
-                    {va.map((y, k) => <td key={k} title={exactoAnio(y)} className={`${celAnio} ${Math.abs(y) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtAnio(y)}</td>)}
-                    <td title={exactoAnio(sum(va, (y) => y))} className={`${celAnio} font-medium text-slate-100`}>{fmtAnio(sum(va, (y) => y))}</td>
+                    {va.map((y, k) => <td key={k} data-tip={`s|${f.productId}|${idxAnio[k]}`} className={`${celAnio} cursor-help ${Math.abs(y) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtAnio(y)}</td>)}
+                    <td data-tip={`t|${f.productId}|anio`} className={`${celAnio} cursor-help font-medium text-slate-100`}>{fmtAnio(sum(va, (y) => y))}</td>
                   </tr>
                 );
               })}
-            </tbody>
+            </TbodyTip>
           </table>
         </div>
         {filasOc.length > limiteOc && (
@@ -480,16 +506,16 @@ function Contenido() {
                 <td className={`${cel} bg-slate-900`}>${M(sum(filas, (f) => f.faltaPesos))}M</td>
               </tr>
             </thead>
-            <tbody className="tabular-nums">
+            <TbodyTip explicar={explicar} className="tabular-nums">
               {visibles.map((f) => (
                 <tr key={f.productId} className="border-b border-slate-800/60">
                   <td className="sticky left-0 z-10 max-w-72 truncate bg-slate-900 px-2 py-1 text-slate-200" title={f.nombre}>{f.nombre}</td>
                   {tdsPolitica(f)}
-                  <td className="max-w-64 truncate px-2 py-1 text-slate-400" title={f.motivoInmovilizado}>{f.motivoInmovilizado || '—'}</td>
-                  <td className={`${cel} ${f.faltaPesos > 0 ? 'text-accent-rose' : 'text-slate-600'}`}>{f.faltaPesos > 0 ? `$${N(f.faltaPesos)}` : '—'}</td>
+                  <td data-tip={`p|${f.productId}|inmovilizado`} className="max-w-64 cursor-help truncate px-2 py-1 text-slate-400">{f.motivoInmovilizado || '—'}</td>
+                  <td data-tip={`p|${f.productId}|falta`} className={`${cel} cursor-help ${f.faltaPesos > 0 ? 'text-accent-rose' : 'text-slate-600'}`}>{f.faltaPesos > 0 ? `$${N(f.faltaPesos)}` : '—'}</td>
                 </tr>
               ))}
-            </tbody>
+            </TbodyTip>
           </table>
         </div>
         {filas.length > limite && (
@@ -527,17 +553,17 @@ function Contenido() {
                   <td className={`${cel} bg-slate-900`}>${M(sum(filasOc, (f) => f.faltaPesos))}M</td>
                 </tr>
               </thead>
-              <tbody className="tabular-nums">
+              <TbodyTip explicar={explicar} className="tabular-nums">
                 {visiblesOc.map((f) => (
                   <tr key={f.productId} className="border-b border-slate-800/60">
                     <td className="sticky left-0 z-10 max-w-72 truncate bg-slate-900 px-2 py-1 text-slate-200" title={f.nombre}>{f.nombre}</td>
                     {tdsPolitica(f)}
                     {tdsMeses(f)}
-                    <td className="max-w-64 truncate px-2 py-1 text-slate-400" title={f.motivoInmovilizado}>{f.motivoInmovilizado || '—'}</td>
-                    <td className={`${cel} ${f.faltaPesos > 0 ? 'text-accent-rose' : 'text-slate-600'}`}>{f.faltaPesos > 0 ? `$${N(f.faltaPesos)}` : '—'}</td>
+                    <td data-tip={`p|${f.productId}|inmovilizado`} className="max-w-64 cursor-help truncate px-2 py-1 text-slate-400">{f.motivoInmovilizado || '—'}</td>
+                    <td data-tip={`p|${f.productId}|falta`} className={`${cel} cursor-help ${f.faltaPesos > 0 ? 'text-accent-rose' : 'text-slate-600'}`}>{f.faltaPesos > 0 ? `$${N(f.faltaPesos)}` : '—'}</td>
                   </tr>
                 ))}
-              </tbody>
+              </TbodyTip>
             </table>
           </div>
         </div>

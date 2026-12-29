@@ -198,7 +198,11 @@ function Contenido() {
                     {' · '}
                     <ConFuente f={f.fuentes.multiplo}><span className={COLOR_FUENTE[f.fuentes.multiplo.de]}>×{D(f.propuesto.multiplo)}</span></ConFuente>
                   </td>
-                  <td className={`px-1.5 py-1.5 text-right ${c === null ? 'text-slate-600' : c > 0 ? 'text-accent-orange' : c < 0 ? 'text-accent-cyan' : 'text-slate-500'}`}>{c === null ? '—' : !Number.isFinite(c) ? 'nuevo' : `${c > 0 ? '+' : ''}${Math.round(c * 100)}%`}</td>
+                  <td className={`px-1.5 py-1.5 text-right ${c === null ? 'text-slate-600' : c > 0 ? 'text-accent-orange' : c < 0 ? 'text-accent-cyan' : 'text-slate-500'}`}>
+                    <Tip className="cursor-help" text={!f.odoo ? 'Este insumo no tiene regla de reabastecimiento en Odoo: no hay mínimo actual con qué comparar.' : `Cambio del mínimo = (propuesto − Odoo hoy) ÷ Odoo hoy\n(${D(f.propuesto.min)} − ${D(f.odoo.min)}) ÷ ${D(f.odoo.min)} = ${c === null || !Number.isFinite(c) ? (f.odoo.min > 0 ? '—' : 'no se puede dividir: hoy el mínimo es 0') : `${c > 0 ? '+' : ''}${Math.round(c * 100)} %`}\nMáximo: Odoo ${D(f.odoo.max)} → propuesto ${D(f.propuesto.max)}. Múltiplo: Odoo ${D(f.odoo.multiplo)} → propuesto ${D(f.propuesto.multiplo)}.`}>
+                      {c === null ? '—' : !Number.isFinite(c) ? 'nuevo' : `${c > 0 ? '+' : ''}${Math.round(c * 100)}%`}
+                    </Tip>
+                  </td>
                   <td className="px-1.5 py-1.5 leading-tight text-slate-500">
                     {!f.exportable ? f.motivoNoExportable : igual(f) ? 'Ya está igual en Odoo' : <ConFuente f={f.fuentes.leadTime}><span className={COLOR_FUENTE[f.fuentes.leadTime.de]}>lead time {f.fuentes.leadTime.de.toLowerCase()}</span></ConFuente>}
                     {f.lote > 0 && <span className="block"><ConFuente f={f.fuentes.minimoCompra}><span className={COLOR_FUENTE[f.fuentes.minimoCompra.de]}>lote {D(f.lote)} {unidadCorta(f.unidad)}</span></ConFuente></span>}

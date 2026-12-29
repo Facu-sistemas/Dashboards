@@ -1,0 +1,245 @@
+// Explica, con los números reales de cada insumo, la cuenta detrás de cada celda de «Presupuesto de compras» (hover).
+// Reconstruye la cuenta del motor (plan-compras-motor.ts) a partir de lo que ya trae la fila: no recalcula nada, solo muestra
+// cada paso con sus valores. Funciones puras, sin Odoo ni React.
+
+import type { FilaInsumo, PlanMes } from '@/lib/plan-compras-mp-tipos';
+
+export type SerieExplicable = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'respaldoU';
+
+export interface ContextoExplicacion {
+  meses: PlanMes[];
+  /** Pesos por dólar de Odoo. */
+  tipoCambioUsd: number;
+}
+
+const SEMANAS_POR_MES = 52 / 12;
+const IVA = 0.21;
+
+const fn = (x: number, dec = 2) => (Number.isFinite(x) ? (Math.round(x * 10 ** dec) / 10 ** dec).toLocaleString('es-AR', { maximumFractionDigits: dec }) : '—');
+const u = (x: number) => fn(x, Math.abs(x) >= 100 ? 0 : 2);
+const p = (x: number) => `$${Math.round(x).toLocaleString('es-AR')}`;
+const p2 = (x: number) => `$${fn(x, Math.abs(x) >= 100 ? 0 : 4)}`;
+const redondear = (x: number) => Math.sign(x) * Math.round(Math.abs(x));
+const unidad = (f: FilaInsumo) => (f.unidad === 'Unidades' ? 'u' : f.unidad === 'Unidad de Mil' ? 'mil u' : f.unidad === 'Par' ? 'pares' : f.unidad);
+
+function stockPrevio(f: FilaInsumo, k: number): number {
+  return k === 0 ? f.stock : (f.stockCierre[k - 1] ?? 0);
+}
+
+function consumo(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+  const c = f.consumo[k] ?? 0;
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  if (f.metodo === 'Continuidad') return `Consumo ${mes}: ${u(c)} ${unidad(f)}.\nEl método de este insumo es «Continuidad»: no se proyecta consumo (coeficiente 0).`;
+  const coef = f.coeficiente;
+  const driver = coef > 0 ? c / coef : 0;
+  const lineas = [`Consumo de ${mes} = coeficiente × driver del mes`];
+  lineas.push(`Coeficiente: ${fn(coef, 6)} ${unidad(f)} por unidad del driver «${f.driver || 'sin driver'}» (${f.fuentes.coeficiente.de}).`);
+  if (coef > 0) lineas.push(`Driver del mes (${f.driver}): ${fn(driver, 2)}${k === 0 ? ' — solo lo que falta del mes en curso' : ''}.`);
+  lineas.push(`${fn(coef, 6)} × ${fn(driver, 2)} = ${u(c)} ${unidad(f)}.`);
+  if (f.metodo === 'Agotar stock') lineas.push('Método «Agotar stock»: nunca más de lo que alcanza con el stock más las OC que llegan.');
+  if (f.coeficiente > 0 && f.consumoHistorico > 0) lineas.push(`El coeficiente sale de ${u(f.consumoHistorico)} ${unidad(f)} consumidos en los últimos meses cerrados ÷ lo producido en esos meses.`);
+  return lineas.join('\n');
+}
+
+function consumoPesos(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+  const c = f.consumo[k] ?? 0;
+  return `${consumo(f, k, ctx)}\n\nEn $ = consumo × costo vigente:\n${u(c)} ${unidad(f)} × ${p2(f.costo)} = ${p(c * f.costo)}.\nEl costo es el de Odoo (o el fijado en la política); sin IVA.`;
+}
+
+function compraUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  const prev = stockPrevio(f, k);
+  const oc = f.ocLlegan[k] ?? 0;
+  const cons = f.consumo[k] ?? 0;
+  const consSig = f.consumo[k + 1] ?? f.consumo[k] ?? 0;
+  const seg = f.seguridadSemanas;
+  const necesidad = (seg * consSig) / SEMANAS_POR_MES;
+  const posicion = prev + oc - cons;
+  const compra = f.compra[k] ?? 0;
+  const l = [`Compra que tiene que llegar en ${mes}`];
+  l.push(`Stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'}: ${u(prev)} + OC que llegan: ${u(oc)} − consumo del mes: ${u(cons)} = ${u(posicion)}.`);
+  l.push(`Seguridad que se quiere tener al cierre: ${fn(seg, 1)} sem × consumo del mes siguiente ${u(consSig)} ÷ ${fn(SEMANAS_POR_MES, 2)} sem por mes = ${u(necesidad)}.`);
+  if (seg === 0) {
+    l.push('Este insumo no tiene seguridad (sin consumo o «no se compra»): no se programa compra.');
+  } else if (compra <= 0) {
+    if (posicion >= necesidad) l.push(`${u(posicion)} ≥ ${u(necesidad)}: alcanza, no hace falta comprar.`);
+    else l.push(`${u(posicion)} < ${u(necesidad)}, pero una compra nueva todavía no llega a tiempo en este mes (lead time ${fn(f.leadTimeDias, 0)} días): se cubre con lo ya pedido o con el respaldo.`);
+  } else {
+    const falta = Math.max(0, cons + necesidad - (prev + oc));
+    l.push(`${u(posicion)} < ${u(necesidad)}: hay que comprar. Falta = consumo ${u(cons)} + seguridad ${u(necesidad)} − (stock ${u(prev)} + OC ${u(oc)}) = ${u(falta)}.`);
+    if (f.multiplo > 0) l.push(`Redondeado para arriba al múltiplo de ${u(f.multiplo)} (${f.fuentes.multiplo.de}).`);
+    if (f.minimoCompra > 0) l.push(`Mínimo por compra: ${u(f.minimoCompra)} (${f.fuentes.minimoCompra.de}).`);
+    l.push(`Compra = ${u(compra)} ${unidad(f)}.`);
+  }
+  return l.join('\n');
+}
+
+function precios(f: FilaInsumo, ctx: ContextoExplicacion): string[] {
+  const l: string[] = [];
+  const x = f.precioPrincipal;
+  l.push(`Precio principal (${x.proveedor || '—'}): ${x.moneda === 'USD' ? `US$${fn(x.precio, 4)} × dólar Odoo ${fn(ctx.tipoCambioUsd, 0)} = ` : ''}${p2(x.precioArs)} (${x.de}).`);
+  if (f.precioRespaldo) l.push(`Precio del respaldo local (${f.precioRespaldo.proveedor || '—'}): ${p2(f.precioRespaldo.precioArs)} (${f.precioRespaldo.de}).`);
+  return l;
+}
+
+function valorizada(f: FilaInsumo, k: number, ctx: ContextoExplicacion, que: 'compra' | 'ocEmitir'): string {
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  const unid = que === 'compra' ? (f.compra[k] ?? 0) : (f.ocEmitir[k] ?? 0);
+  const pesos = que === 'compra' ? (f.compraPesos[k] ?? 0) : (f.ocEmitirPesos[k] ?? 0);
+  const resp = que === 'compra' ? (f.respaldo[k] ?? 0) : 0;
+  const l = [`${que === 'compra' ? 'Compra al llegar' : 'OC a emitir'} de ${mes} en $ = unidades × precio de su proveedor`];
+  l.push(...precios(f, ctx));
+  if (que === 'compra' && f.precioRespaldo && resp > 0) {
+    const principal = unid - resp;
+    l.push(`Principal: ${u(principal)} ${unidad(f)} × ${p2(f.precioPrincipal.precioArs)} = ${p(principal * f.precioPrincipal.precioArs)}.`);
+    l.push(`Respaldo: ${u(resp)} ${unidad(f)} × ${p2(f.precioRespaldo.precioArs)} = ${p(resp * f.precioRespaldo.precioArs)}.`);
+  } else if (f.precioRespaldo && que === 'ocEmitir') {
+    l.push(`Parte del principal a su precio y parte del respaldo al suyo: ${u(unid)} ${unidad(f)} en total.`);
+  } else {
+    l.push(`${u(unid)} ${unidad(f)} × ${p2(f.precioPrincipal.precioArs)} = ${p(unid * f.precioPrincipal.precioArs)}.`);
+  }
+  l.push(`Total del mes: ${p(pesos)}. Sin IVA ni arancel.`);
+  return l.join('\n');
+}
+
+function ocEmitirUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  const leadMeses = redondear(f.leadTimeDias / 30);
+  const total = f.ocEmitir[k] ?? 0;
+  const feeds: string[] = [];
+  let origen = 0;
+  for (let j = 0; j < f.compra.length; j++) {
+    const entra = k === 0 ? j - leadMeses <= 0 : j - leadMeses === k;
+    if (!entra) continue;
+    const c = (f.compra[j] ?? 0) - (f.respaldo[j] ?? 0);
+    origen += c;
+    if (Math.abs(c) > 0.004) feeds.push(`${ctx.meses[j]?.etiqueta ?? `mes ${j + 1}`}: ${u(c)}`);
+  }
+  const l = [`OC a emitir en ${mes} = las compras que llegan ${fn(leadMeses, 0)} mes(es) después (lead time ${fn(f.leadTimeDias, 0)} días ÷ 30, redondeado)`];
+  l.push(k === 0 ? 'En el primer mes se juntan también las compras que ya no llegan a tiempo: se piden hoy.' : `Lo que llega en ${ctx.meses[k + leadMeses]?.etiqueta ?? 'el mes que corresponde'} se pide en ${mes}.`);
+  l.push(feeds.length ? `Compras que entran: ${feeds.join(' + ')} = ${u(origen)} ${unidad(f)}.` : 'Ninguna compra entra en este mes.');
+  const dif = total - origen;
+  if (Math.abs(dif) > 0.01) l.push(`+ parte pedida al respaldo local (su lead time es más corto): ${u(dif)}.`);
+  l.push(`OC a emitir = ${u(total)} ${unidad(f)}.`);
+  return l.join('\n');
+}
+
+function ocLlegan(f: FilaInsumo, k: number, ctx: ContextoExplicacion, pesos: boolean): string {
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  const x = f.ocLlegan[k] ?? 0;
+  const l = [`OC ya emitidas en Odoo que se espera lleguen en ${mes}`];
+  l.push('Se toma lo pendiente de recibir de cada línea de OC confirmada según su fecha prevista (mes en curso y los 3 siguientes; lo vencido o más lejano cae en el mes siguiente al actual).');
+  const lista = f.ocLista.slice(0, 6).map((o) => `• ${o.orden} (${o.proveedor || '—'}): ${u(o.pendiente)} ${unidad(f)} prevista ${o.llegada}`);
+  if (lista.length) l.push(`OC pendientes de este insumo (${f.ocLista.length}):\n${lista.join('\n')}${f.ocLista.length > 6 ? `\n… y ${f.ocLista.length - 6} más` : ''}`);
+  l.push(`Este mes: ${u(x)} ${unidad(f)}.`);
+  if (pesos) {
+    const v = f.ocLleganPesos[k] ?? 0;
+    l.push(`En $ = ${u(x)} × precio real de esas OC en Odoo (promedio de las líneas pendientes, al dólar de Odoo) = ${p(v)}${x > 0 ? ` (${p2(v / x)} por ${unidad(f)})` : ''}. Sin IVA.`);
+  }
+  return l.join('\n');
+}
+
+function stockCierre(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  const prev = stockPrevio(f, k);
+  const oc = f.ocLlegan[k] ?? 0;
+  const cons = f.consumo[k] ?? 0;
+  const compra = f.compra[k] ?? 0;
+  return [
+    `Stock al cierre de ${mes} = stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} + OC que llegan − consumo + compra al llegar`,
+    `${u(prev)} + ${u(oc)} − ${u(cons)} + ${u(compra)} = ${u(f.stockCierre[k] ?? 0)} ${unidad(f)}.`,
+    `Seguridad que se quiere mantener: ${fn(f.seguridadSemanas, 1)} sem de consumo.`,
+  ].join('\n');
+}
+
+function respaldo(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  const c = f.compra[k] ?? 0;
+  const r = f.respaldo[k] ?? 0;
+  const l = [`Parte de la compra de ${mes} que se cubre con el respaldo`];
+  l.push(`Compra al llegar: ${u(c)} ${unidad(f)}. Por respaldo: ${u(r)} (${c > 0 ? fn((r / c) * 100, 0) : '0'} %).`);
+  l.push('Es la compra «de urgencia»: la compra de China (lead time más largo) todavía no llega a tiempo, así que esa parte se compra al respaldo local o de Brasil. Pasado el lead time de China, se compra al principal (con el % de respaldo de la política).');
+  return l.join('\n');
+}
+
+function pago(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  const total = f.pago[k] ?? 0;
+  const leadMeses = redondear(f.leadTimeDias / 30);
+  const mesesPago = redondear(f.diasPago / 30);
+  const pPrin = f.precioPrincipal.precioArs;
+  const factorIva = f.compraTipo === '+' ? 1 + IVA : 1;
+  let anticipo = 0;
+  let saldo = 0;
+  const cae = (x: number, j: number) => (j === 0 ? x <= 0 : x === j);
+  const aportes: string[] = [];
+  for (let j = 0; j < f.compra.length; j++) {
+    const base = pPrin * ((f.compra[j] ?? 0) - (f.respaldo[j] ?? 0));
+    if (Math.abs(base) < 0.5) continue;
+    const et = ctx.meses[j]?.etiqueta ?? `mes ${j + 1}`;
+    if (cae(j + mesesPago, k)) { saldo += (1 - f.pctEmitir) * base; aportes.push(`saldo de la compra de ${et} (${p(base)} × ${fn((1 - f.pctEmitir) * 100, 0)} %)`); }
+    if (cae(j - leadMeses, k)) { anticipo += f.pctEmitir * base; aportes.push(`anticipo al emitir la OC de ${et} (${p(base)} × ${fn(f.pctEmitir * 100, 0)} %)`); }
+  }
+  const compras = factorIva * (anticipo + saldo);
+  const resto = total - compras;
+  const l = [`Pago de ${mes}: cuándo sale la plata`];
+  const esUltima = k >= 13;
+  if (esUltima) l.push('Última columna: lo que se paga después de los 13 meses del horizonte.');
+  l.push(`Condición del proveedor: compra «${f.compraTipo}»${f.compraTipo === '+' ? ` (suma ${fn(IVA * 100, 0)} % de IVA)` : ''}, plazo ${fn(f.diasPago, 0)} días (${mesesPago} mes), ${fn(f.pctEmitir * 100, 0)} % al emitir la OC, lead time ${fn(f.leadTimeDias, 0)} días (${leadMeses} mes).`);
+  if (aportes.length) l.push(`Compras nuevas que pagan este mes: ${aportes.join(' + ')}.`);
+  else l.push('Ninguna compra nueva paga este mes.');
+  if (compras > 0.5) l.push(`Compras${f.compraTipo === '+' ? ` × ${fn(factorIva, 2)} (IVA)` : ''} = ${p(compras)}.`);
+  if (Math.abs(resto) >= 1) l.push(`+ OC que ya están en camino y/o compras al respaldo local, según su condición real en Odoo = ${p(resto)}.`);
+  l.push(`Pago del mes = ${p(total)}.`);
+  return l.join('\n');
+}
+
+/** Texto con la cuenta de una celda del cuadro «Compras y OC por mes». k = índice del mes; k = -1 → total del año. */
+export function explicarCeldaSerie(f: FilaInsumo, serie: SerieExplicable, k: number, ctx: ContextoExplicacion): string {
+  switch (serie) {
+    case 'consumoU': return consumo(f, k, ctx);
+    case 'consumoP': return consumoPesos(f, k, ctx);
+    case 'compraU': return compraUnidades(f, k, ctx);
+    case 'compraP': return valorizada(f, k, ctx, 'compra');
+    case 'ocEmitirU': return ocEmitirUnidades(f, k, ctx);
+    case 'ocEmitirP': return valorizada(f, k, ctx, 'ocEmitir');
+    case 'ocLleganU': return ocLlegan(f, k, ctx, false);
+    case 'ocLleganP': return ocLlegan(f, k, ctx, true);
+    case 'stockCierreU': return stockCierre(f, k, ctx);
+    case 'pagoP': return pago(f, k, ctx);
+    case 'respaldoU': return respaldo(f, k, ctx);
+  }
+}
+
+/** Texto del total de un insumo: la suma de los meses mostrados, mes por mes. */
+export function explicarTotalFila(f: FilaInsumo, valores: { etiqueta: string; valor: number }[], formato: (x: number) => string, etiquetaTotal: string): string {
+  const con = valores.filter((v) => Math.abs(v.valor) >= 0.005);
+  const lista = con.length ? con.map((v) => `${v.etiqueta}: ${formato(v.valor)}`).join('\n') : 'Ningún mes tiene valor.';
+  return `${etiquetaTotal} de ${f.nombre} = suma de los meses mostrados:\n${lista}\nTotal = ${formato(valores.reduce((a, v) => a + v.valor, 0))}.`;
+}
+
+/** Texto de una celda de la política y stock (columnas fijas de la fila). */
+export function explicarPolitica(f: FilaInsumo, col: string, nm: number): string | null {
+  switch (col) {
+    case 'plazoPago': return `Plazo de pago de ${f.proveedor || 'el proveedor'}: ${fn(f.diasPago, 0)} días desde la llegada (hoja Proveedores de la planilla; si no hay, el del origen).`;
+    case 'costo': return `Costo vigente de ${f.nombre}: ${p2(f.costo)} por ${unidad(f)} (el estándar de Odoo o el fijado en la política). Sin IVA.`;
+    case 'ppSem': return `Punto de pedido en semanas = lead time + seguridad\n${fn(f.leadTimeDias, 0)} días ÷ 7 = ${fn(f.leadTimeDias / 7, 1)} sem + ${fn(f.seguridadSemanas, 1)} sem de seguridad = ${fn(f.leadTimeDias / 7 + f.seguridadSemanas, 1)} sem.`;
+    case 'pctResp': {
+      const c = f.compra.slice(0, nm).reduce((a, x) => a + x, 0);
+      const r = f.respaldo.slice(0, nm).reduce((a, x) => a + x, 0);
+      return `% por respaldo = compra por respaldo ÷ compra total del horizonte\n${u(r)} ÷ ${u(c)} ${unidad(f)}${c > 0 ? ` = ${fn((r / c) * 100, 0)} %` : ': no hay compras'}.`;
+    }
+    case 'ppU': {
+      const sem = (f.consumo[1] ?? 0) / SEMANAS_POR_MES;
+      return `Punto de pedido (u) = (lead time ÷ 7 + seguridad) × consumo semanal\n(${fn(f.leadTimeDias, 0)} ÷ 7 + ${fn(f.seguridadSemanas, 1)}) sem × ${u(sem)} ${unidad(f)}/sem (consumo del mes siguiente ${u(f.consumo[1] ?? 0)} ÷ ${fn(SEMANAS_POR_MES, 2)}) = ${u(f.puntoPedidoU)} ${unidad(f)}.\nCuando stock + OC en camino lo toca, se emite la OC.`;
+    }
+    case 'stock': return `Stock disponible hoy en Odoo (free_qty: lo que hay menos lo reservado): ${u(f.stock)} ${unidad(f)}.${f.ocEnCamino > 0 ? `\nAdemás hay ${u(f.ocEnCamino)} en OC en camino, que no están sumadas acá.` : ''}`;
+    case 'stockP': return `Stock en $ = stock × costo\n${u(f.stock)} ${unidad(f)} × ${p2(f.costo)} = ${p(f.stockPesos)}.`;
+    case 'estado': return `Estado: ${f.estado}\nStock ${u(f.stock)} · OC en camino ${u(f.ocEnCamino)} · seguridad ${u(f.seguridadU)} · punto de pedido ${u(f.puntoPedidoU)} · máximo ${u(f.maximo)} ${unidad(f)}.\nSe compara el stock con la seguridad y la posición (stock + OC en camino) con el punto de pedido y el máximo (punto de pedido + 1 mes de consumo).`;
+    case 'falta': return f.faltaPesos > 0
+      ? `Falta para la seguridad = (seguridad − stock de hoy) × costo\n(${u(f.seguridadU)} − ${u(f.stock)}) × ${p2(f.costo)} = ${p(f.faltaPesos)}.\nNo descuenta las OC en camino.`
+      : 'No está bajo la seguridad: no falta nada.';
+    case 'inmovilizado': return f.motivoInmovilizado ? `Capital inmovilizado: ${f.motivoInmovilizado}\nSobra ${p(f.sobraPesos)} (stock que sobre el máximo o sin consumo × costo ${p2(f.costo)}).` : null;
+    default: return null;
+  }
+}
