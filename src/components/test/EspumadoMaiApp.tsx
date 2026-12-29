@@ -57,6 +57,8 @@ function EspumadoMaiInner() {
   const modoLocal = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const cola = useRef<Promise<void>>(Promise.resolve());
+  /** Cambios hechos desde el último guardado confirmado: si otra persona guardó antes, se vuelven a aplicar sobre lo nuevo. */
+  const pendientes = useRef<Array<(s: MaiEstado) => void>>([]);
 
   const [ui, setUiRaw] = useState<MaiUi>(() => {
     const h = hoyLocal();
@@ -102,37 +104,84 @@ function EspumadoMaiInner() {
     return () => { vivo = false; };
   }, [armar]);
 
+  const aplicar = useCallback((fn: (s: MaiEstado) => void, e: MaiEstado): MaiEstado => {
+    const n = structuredClone(e);
+    fn(n);
+    n.ped2 = normalizarPedidos(n.ped2 ?? [], sk);
+    return n;
+  }, [sk]);
+
+  /** Trae lo último del servidor y le vuelve a aplicar los cambios que todavía no se habían guardado. */
+  const traerYReaplicar = useCallback(async (): Promise<boolean> => {
+    const r = await fetch('/api/espumado-mai-estado', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    const j = await r.json();
+    if (!r.ok || !j.ok || !j.data.disponible) return false;
+    baseRef.current = j.data.actualizadoEn;
+    let e = armar(j.data.datos);
+    for (const fn of pendientes.current) e = aplicar(fn, e);
+    stRef.current = e;
+    setSt(e);
+    return true;
+  }, [armar, aplicar]);
+
   const persistir = useCallback(async () => {
-    const actual = stRef.current;
-    if (!actual) return;
+    if (!stRef.current) return;
     if (modoLocal.current) {
-      try { localStorage.setItem(KEY_LOCAL, JSON.stringify(actual)); } catch { /* sin espacio */ }
+      try { localStorage.setItem(KEY_LOCAL, JSON.stringify(stRef.current)); } catch { /* sin espacio */ }
       return setGuardado('local');
     }
     setGuardado('guardando');
     try {
-      const r = await fetch('/api/espumado-mai-estado', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datos: actual, base: baseRef.current }) });
-      const j = await r.json();
-      if (!r.ok || !j.ok) return setGuardado(String(j.error ?? '').startsWith('CONFLICTO') ? 'conflicto' : 'error');
-      baseRef.current = j.data.actualizadoEn;
-      setGuardado(stRef.current === actual ? 'ok' : 'pendiente');
+      for (let intento = 0; intento < 4; intento++) {
+        const actual = stRef.current;
+        if (!actual) return;
+        const cuantos = pendientes.current.length;
+        const r = await fetch('/api/espumado-mai-estado', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ datos: actual, base: baseRef.current }) });
+        const j = await r.json();
+        if (r.ok && j.ok) {
+          baseRef.current = j.data.actualizadoEn;
+          pendientes.current.splice(0, cuantos);
+          return setGuardado(stRef.current === actual ? 'ok' : 'pendiente');
+        }
+        if (!String(j.error ?? '').startsWith('CONFLICTO')) return setGuardado('error');
+        if (!(await traerYReaplicar())) return setGuardado('conflicto');
+      }
+      setGuardado('conflicto');
     } catch {
       setGuardado('error');
     }
-  }, []);
+  }, [traerYReaplicar]);
+
+  /* Pantalla abierta mucho rato: si no hay nada sin guardar, se actualiza sola con lo que cargaron los demás. */
+  useEffect(() => {
+    const t = window.setInterval(async () => {
+      if (modoLocal.current || pendientes.current.length > 0 || document.hidden) return;
+      try {
+        const r = await fetch('/api/espumado-mai-estado', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        const j = await r.json();
+        if (!r.ok || !j.ok || !j.data.disponible || pendientes.current.length > 0) return;
+        if (j.data.actualizadoEn === baseRef.current) return;
+        baseRef.current = j.data.actualizadoEn;
+        const e = armar(j.data.datos);
+        stRef.current = e;
+        setSt(e);
+        setGuardado((g) => (g === 'conflicto' || g === 'error' ? 'ok' : g));
+      } catch { /* se reintenta en el próximo ciclo */ }
+    }, 30000);
+    return () => window.clearInterval(t);
+  }, [armar]);
 
   const mutar = useCallback((fn: (s: MaiEstado) => void) => {
     const base = stRef.current;
     if (!base) return;
-    const n = structuredClone(base);
-    fn(n);
-    n.ped2 = normalizarPedidos(n.ped2 ?? [], sk);
+    const n = aplicar(fn, base);
+    pendientes.current.push(fn);
     stRef.current = n;
     setSt(n);
     setGuardado((g) => (g === 'conflicto' ? g : 'pendiente'));
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { cola.current = cola.current.then(persistir); }, 500);
-  }, [persistir, sk]);
+  }, [persistir, aplicar]);
 
   const dias = useMemo(() => (st ? armarDias(MAI_DATOS, st) : []), [st]);
   const stock = useMemo(() => calcularStock(MAI_DATOS, dias), [dias]);
@@ -169,7 +218,7 @@ function EspumadoMaiInner() {
         )}
         {guardado === 'conflicto' && (
           <Aviso tono="bad">
-            Otra persona guardó cambios mientras tenías la pantalla abierta, y lo último que hiciste no se guardó para no pisarlos.{' '}
+            Otra persona guardó cambios mientras tenías la pantalla abierta, y lo último que hiciste no se pudo guardar.{' '}
             <button type="button" className="underline" onClick={() => window.location.reload()}>Recargar</button>
           </Aviso>
         )}
