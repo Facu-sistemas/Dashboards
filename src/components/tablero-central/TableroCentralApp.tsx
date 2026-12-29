@@ -332,11 +332,13 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
       )}
     </div>
   );
+  // Un indicador que ya es acumulado desde enero (diferencia de inventario) abre su detalle en «Acumulado» aunque el Tablero esté en «Mes».
+  const periodoDetalle: Periodo = periodo === 'mes' && ind.acumulado && ind.serieAcumulada ? 'acumulado' : periodo;
   return (
     <Tip text={hoverDe(ind, valor, f.objetivo, !!ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? ''), f.detalle)} className="block h-full">
       {ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? '') ? (
         <a
-          href={`${ind.destino}?mes=${f.mesDato ?? mes}${periodo === 'mes' ? '' : `&periodo=${periodo}`}${ind.filtro ? `&${new URLSearchParams(ind.filtro)}` : ''}`}
+          href={`${ind.destino}?mes=${f.mesDato ?? mes}${periodoDetalle === 'mes' ? '' : `&periodo=${periodoDetalle}`}${ind.filtro ? `&${new URLSearchParams(ind.filtro)}` : ''}`}
           className="block h-full"
           aria-label={`Ver detalle de ${ind.nombre}`}
           onClick={() => {
