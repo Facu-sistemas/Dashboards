@@ -355,8 +355,6 @@ export interface PuntoArea {
   pesoS: Record<NumS, number>;
   /** Auditorías que alimentan el valor (el Exterior junta varios sectores). */
   auditorias: Auditoria[];
-  /** Mes de la auditoría más nueva que se usó. Si es anterior al mes mostrado, el valor viene arrastrado. */
-  desde: string;
 }
 export interface Seguimiento {
   meses: string[];
@@ -381,9 +379,9 @@ const promedioDe = (filas: Seguimiento['filas'], mes: string) => ponderado(filas
 
 /**
  * Arma el seguimiento (la hoja "SEGUIMIENTO POR ÁREAS") a partir de las auditorías cargadas:
- * en cada mes, cada área vale su última auditoría HASTA ese mes (si no se la auditó, conserva el último resultado,
- * así una sola carga nueva no hace desaparecer al resto ni mueve todo el promedio). El Exterior es el promedio de la
- * última de cada sector. Solo se arman los meses que tienen al menos una auditoría.
+ * en cada mes entran SOLO las auditorías de ese mes (criterio de Calidad): un área sin auditar queda vacía y no pesa en el
+ * promedio. Si un área se auditó más de una vez en el mes vale la última; el Exterior es el promedio de la última de cada
+ * sector auditado ese mes. Solo se arman los meses que tienen al menos una auditoría.
  */
 export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
   const meses = [...new Set(auditorias.map((a) => mesDe(a.fecha)))].sort();
@@ -393,19 +391,19 @@ export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
   for (const area of nombresInt) {
     const mm: Record<string, PuntoArea> = {};
     for (const mes of meses) {
-      const hasta = auditorias.filter((a) => a.tipo === 'interior' && a.area === area && mesDe(a.fecha) <= mes);
-      if (!hasta.length) continue;
-      const u = ultima(hasta);
+      const delMes = auditorias.filter((a) => a.tipo === 'interior' && a.area === area && mesDe(a.fecha) === mes);
+      if (!delMes.length) continue;
+      const u = ultima(delMes);
       const r = calcAuditoria(u);
-      mm[mes] = { pct: r.pct, porS: r.porS, peso: pesoDe(r), pesoS: r.nS, auditorias: [u], desde: mesDe(u.fecha) };
+      mm[mes] = { pct: r.pct, porS: r.porS, peso: pesoDe(r), pesoS: r.nS, auditorias: [u] };
     }
     filas.push({ area, tipo: 'interior', linea: lineaDe('interior', area), meses: mm });
   }
   const mmExt: Record<string, PuntoArea> = {};
   for (const mes of meses) {
-    const hasta = auditorias.filter((a) => a.tipo === 'exterior' && mesDe(a.fecha) <= mes);
-    if (!hasta.length) continue;
-    const porSector = [...new Set(hasta.map((a) => a.area))].map((s) => ultima(hasta.filter((a) => a.area === s)));
+    const delMes = auditorias.filter((a) => a.tipo === 'exterior' && mesDe(a.fecha) === mes);
+    if (!delMes.length) continue;
+    const porSector = [...new Set(delMes.map((a) => a.area))].map((s) => ultima(delMes.filter((a) => a.area === s)));
     const rs = porSector.map(calcAuditoria);
     const deS = (s: NumS) => ponderado(rs.map((r) => [r.porS[s], r.nS[s]]));
     const nDeS = (s: NumS) => rs.reduce((t, r) => t + r.nS[s], 0);
@@ -415,7 +413,6 @@ export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
       peso: rs.reduce((t, r) => t + pesoDe(r), 0),
       pesoS: { 1: nDeS(1), 2: nDeS(2), 3: nDeS(3), 4: 0 },
       auditorias: porSector,
-      desde: mesDe(ultima(porSector).fecha),
     };
   }
   filas.push({ area: AREA_EXTERIOR, tipo: 'exterior', linea: '3s', meses: mmExt });
@@ -427,10 +424,10 @@ export function armarSeguimiento(auditorias: Auditoria[]): Seguimiento {
 /** Una línea del seguimiento: solo sus áreas, con su propio promedio mensual. */
 export function porLinea(seg: Seguimiento, linea: Linea): Seguimiento {
   const filas = seg.filas.filter((f) => f.linea === linea);
-  const meses = seg.meses.filter((m) => filas.some((f) => f.meses[m]));
+  // Los meses son los de todo el seguimiento: un mes sin auditorías de esta línea se ve como columna vacía, no desaparece.
   const promedios: Record<string, number | null> = {};
-  for (const m of meses) promedios[m] = promedioDe(filas, m);
-  return { meses, filas, promedios };
+  for (const m of seg.meses) promedios[m] = promedioDe(filas, m);
+  return { meses: seg.meses, filas, promedios };
 }
 
 /**

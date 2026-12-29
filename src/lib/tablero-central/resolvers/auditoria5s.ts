@@ -6,8 +6,8 @@ import { fmtNum } from './calculos-comercial';
 import type { Resolver } from './tipos';
 
 /**
- * Auditoría 5S de una línea (%), el mismo promedio que muestra Gestión de Calidad > 5S para esa línea: por área vale su última
- * auditoría hasta ese mes (el exterior promedia sus sectores) y la línea pondera sus áreas por puntos. Línea 3S = el resto de la planta;
+ * Auditoría 5S de una línea (%), el mismo promedio que muestra Gestión de Calidad > 5S para esa línea: entran solo las
+ * auditorías de ese mes (el exterior promedia sus sectores) y la línea pondera sus áreas por puntos. Línea 3S = el resto de la planta;
  * Línea 4S = las áreas que además se evalúan en la 4ª S. Solo lectura. Si el mes en curso todavía no tiene auditorías
  * (es mensual), muestra la última disponible y lo aclara en el detalle.
  */
@@ -25,13 +25,11 @@ const auditoria5sDeLinea = (linea: Linea): Resolver => async ({ mes }) => {
   const valor = usado ? (seg.promedios[usado] ?? null) : null;
   if (!usado || valor == null) return { valor: null, objetivo, detalle: `Ese mes no tiene auditorías 5S de la Línea ${linea.toUpperCase()} cargadas` };
   const conDato = seg.filas.filter((f) => f.meses[usado]?.pct != null);
-  const arrastradas = conDato.filter((f) => f.meses[usado]!.desde !== usado).length;
-  const base =
-    `Ponderado por puntos de ${fmtNum(conDato.length)} áreas de la Línea ${linea.toUpperCase()} en el tablero 5S de Gestión de Calidad` +
-    (arrastradas ? ` (${fmtNum(arrastradas)} con el último resultado de un mes anterior)` : '');
+  const base = `Ponderado por puntos de ${fmtNum(conDato.length)} ${conDato.length === 1 ? 'área auditada' : 'áreas auditadas'} de la Línea ${linea.toUpperCase()} en el tablero 5S de Gestión de Calidad`;
   return {
     valor: Math.round(valor * 10) / 10,
     objetivo,
+    mesDato: usado === mes ? undefined : usado,
     detalle: usado === mes ? base : `${base}. Último dato: ${nombreMes(usado, true)} (este mes todavía no tiene auditorías)`,
   };
 };
@@ -39,7 +37,7 @@ const auditoria5sDeLinea = (linea: Linea): Resolver => async ({ mes }) => {
 export const auditoria5s3s = auditoria5sDeLinea('3s');
 export const auditoria5s4s = auditoria5sDeLinea('4s');
 
-/** Auditoría 5S de un área sola: su última auditoría hasta el mes, el mismo número que su card en Gestión de Calidad > 5S. */
+/** Auditoría 5S de un área sola: la de ese mes (en el mes en curso sin auditar, la última anterior, aclarada), el mismo número que su card en Gestión de Calidad > 5S. */
 const auditoria5sDeArea = (area: string): Resolver => async ({ mes }) => {
   const [objetivos, { disponible, auditorias }] = await Promise.all([getObjetivos5sSeguro(), leer5s()]);
   const objetivo = objetivo5s(mes, CLAVES_AREA[area] ?? [], objetivos);
@@ -56,7 +54,8 @@ const auditoria5sDeArea = (area: string): Resolver => async ({ mes }) => {
   return {
     valor: Math.round(punto.pct * 10) / 10,
     objetivo,
-    detalle: `Auditoría 5S de ${area} en el tablero de Gestión de Calidad` + (punto.desde !== mes ? `. Último dato: ${nombreMes(punto.desde, true)}` : ''),
+    mesDato: usado === mes ? undefined : usado,
+    detalle: `Auditoría 5S de ${area} en el tablero de Gestión de Calidad` + (usado !== mes ? `. Último dato: ${nombreMes(usado!, true)} (este mes todavía no se auditó)` : ''),
   };
 };
 

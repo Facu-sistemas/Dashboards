@@ -26,6 +26,8 @@ function Delta({ actual, previo }: { actual: number | null | undefined; previo: 
   );
 }
 
+const auditadas = (n: number) => (n === 0 ? 'sin auditorías este mes' : `${n} ${n === 1 ? 'área auditada' : 'áreas auditadas'}`);
+
 /** Todo lo que el resumen necesita de una línea en un mes. */
 function datosLinea(seg: Seguimiento, mes: string) {
   const delMes = seg.filas
@@ -36,8 +38,6 @@ function datosLinea(seg: Seguimiento, mes: string) {
   const promS = (s: NumS) => ponderado(delMes.map((x) => [x.p!.porS[s], x.p!.pesoS[s]]));
   return {
     delMes,
-    /** Cuántas de esas áreas tienen auditoría de este mes (el resto arrastra un resultado anterior). */
-    nuevas: delMes.filter((x) => x.p!.desde === mes).length,
     prom,
     promS,
     rojas: delMes.filter((x) => semaforo(x.p!.pct) === 'rojo'),
@@ -71,22 +71,22 @@ function GraficosLinea({
   const barras = (
     <Section
       title={`Cumplimiento por área · ${nombreMes(mes, true)}`}
-      subtitle={`Verde desde ${UMBRAL_VERDE}%, amarillo desde ${UMBRAL_AMARILLO}%. Las barras claras son de un mes anterior (todavía sin auditoría nueva). Tocá una barra para ver de dónde sale.`}
+      subtitle={`Verde desde ${UMBRAL_VERDE}%, amarillo desde ${UMBRAL_AMARILLO}%. Solo las áreas auditadas en el mes. Tocá una barra para ver de dónde sale.`}
     >
       {delMes.length === 0 ? (
         <p className="py-6 text-center text-sm text-slate-500">Sin auditorías de la {titulo} en {nombreMes(mes, true)}.</p>
       ) : (
         <ResponsiveContainer width="100%" height={delMes.length * 30 + 40}>
-          <BarChart data={delMes.map((x) => ({ area: x.f.area, pct: Math.round(x.p!.pct! * 100) / 100, desde: x.p!.desde }))} layout="vertical" margin={{ left: 8, right: 24 }}>
+          <BarChart data={delMes.map((x) => ({ area: x.f.area, pct: Math.round(x.p!.pct! * 100) / 100 }))} layout="vertical" margin={{ left: 8, right: 24 }}>
             <CartesianGrid stroke={theme.grid} horizontal={false} />
             <XAxis type="number" domain={[0, 100]} stroke={theme.axis} fontSize={11} tickFormatter={(v) => `${v}%`} />
             <YAxis type="category" dataKey="area" width={190} stroke={theme.axisSecondary} fontSize={11} interval={0} />
-            <Tooltip contentStyle={tt} formatter={(v: number, _n: string, item: { payload?: { desde: string } }) => [fmtPct(v), item.payload && item.payload.desde !== mes ? `Dato de ${nombreMes(item.payload.desde, true)}` : 'Cumplimiento']} cursor={{ fill: theme.grid }} />
+            <Tooltip contentStyle={tt} formatter={(v: number) => [fmtPct(v), 'Cumplimiento']} cursor={{ fill: theme.grid }} />
             <ReferenceLine x={UMBRAL_AMARILLO} stroke={theme.warn} strokeDasharray="4 4" />
             <ReferenceLine x={UMBRAL_VERDE} stroke={theme.secondary} strokeDasharray="4 4" />
             <Bar dataKey="pct" radius={[0, 4, 4, 0]} onClick={(d) => setAreaSel((d as { area: string }).area)} cursor="pointer">
               {delMes.map((x) => (
-                <Cell key={x.f.area} fill={colorSem(x.p!.pct)} opacity={areaSel && areaSel !== x.f.area ? 0.25 : x.p!.desde !== mes ? 0.45 : 1} />
+                <Cell key={x.f.area} fill={colorSem(x.p!.pct)} opacity={areaSel && areaSel !== x.f.area ? 0.25 : 1} />
               ))}
             </Bar>
           </BarChart>
@@ -214,7 +214,7 @@ function TablaLinea({
             <tr className="border-b border-slate-800 text-left text-xs uppercase tracking-wide text-slate-500">
               <th className="py-2 pr-3 font-medium" title="Área de planta auditada (el Exterior es el promedio de sus sectores)">Área</th>
               {meses.map((m) => (
-                <th key={m} className="px-2 text-right font-medium" title={`% de cumplimiento en ${nombreMes(m, true)}: última auditoría hasta ese mes. En gris claro, si viene de un mes anterior.`}>{nombreMes(m)}</th>
+                <th key={m} className="px-2 text-right font-medium" title={`% de cumplimiento en ${nombreMes(m, true)}: solo auditorías de ese mes; «—» = sin auditar.`}>{nombreMes(m)}</th>
               ))}
               <th className="px-2 text-right font-medium" title="Cambio contra el mes anterior">Variación</th>
               {sList.map((s) => (
@@ -238,19 +238,15 @@ function TablaLinea({
                   {meses.map((m) => (
                     <td key={m} className="px-2 text-right">
                       {!f.meses[m] ? (
-                        <span className="text-slate-700">—</span>
-                      ) : f.meses[m]!.desde === m ? (
-                        <PctSem pct={f.meses[m]!.pct} />
+                        <span className="text-slate-700" title={`Sin auditoría en ${nombreMes(m, true)}`}>—</span>
                       ) : (
-                        <span className="tabular-nums text-slate-500" title={`Sin auditoría en ${nombreMes(m, true)}: es el resultado de ${nombreMes(f.meses[m]!.desde, true)}`}>
-                          {fmtPct(f.meses[m]!.pct)}
-                        </span>
+                        <PctSem pct={f.meses[m]!.pct} />
                       )}
                     </td>
                   ))}
-                  <td className="px-2 text-right text-xs">{p && p.desde !== mes ? (
-                      <span className="text-slate-500" title="Todavía no se auditó este mes">dato de {nombreMes(p.desde)}</span>
-                    ) : previo && p ? (
+                  <td className="px-2 text-right text-xs">{!p ? (
+                      <span className="text-slate-500" title="Todavía no se auditó este mes">sin auditar</span>
+                    ) : previo ? (
                       <Delta actual={p.pct} previo={f.meses[previo]?.pct} />
                     ) : (
                       <span className="text-slate-600">—</span>
@@ -323,7 +319,7 @@ export default function S5Resumen({ seguimiento, onCargar, objetivos }: { seguim
             {nombreMes(m, true)}
           </button>
         ))}
-        <span className="ml-auto text-xs text-slate-500">Por área vale su última auditoría hasta el mes elegido</span>
+        <span className="ml-auto text-xs text-slate-500">Cada mes cuenta solo lo auditado en ese mes</span>
       </div>
 
       {/* Todos los títulos arrancan a la misma altura y reservan dos renglones: el largo crece hacia abajo y los números quedan alineados. */}
@@ -332,15 +328,15 @@ export default function S5Resumen({ seguimiento, onCargar, objetivos }: { seguim
           label="Línea 3S"
           value={fmtPct(d3.prom)}
           sem={semaforo(d3.prom)}
-          hint={`Ponderado por puntos: puntos obtenidos sobre puntos posibles del último resultado de cada área hasta el mes, sin las de la Línea 4S (${AREAS_4S.join(', ')}). Un área con más preguntas puntuadas pesa más. Se evalúa en 1S, 2S y 3S.`}
-          sub={previo ? <>vs {nombreMes(previo)}: <Delta actual={d3.prom} previo={prev3} /></> : `${d3.nuevas} de ${d3.delMes.length} áreas auditadas este mes`}
+          hint={`Ponderado por puntos: puntos obtenidos sobre puntos posibles de las áreas auditadas en el mes, sin las de la Línea 4S (${AREAS_4S.join(', ')}). Un área con más preguntas puntuadas pesa más. Se evalúa en 1S, 2S y 3S.`}
+          sub={<>{auditadas(d3.delMes.length)}{previo && d3.prom !== null && prev3 !== null && <> · vs {nombreMes(previo)}: <Delta actual={d3.prom} previo={prev3} /></>}</>}
         />
         <Kpi
           label="Línea 4S"
           value={fmtPct(d4.prom)}
           sem={semaforo(d4.prom)}
           hint={`Ponderado por puntos (obtenidos sobre posibles) de ${AREAS_4S.join(', ')}. Estas áreas se evalúan en 1S, 2S, 3S y además 4S (Estandarización), y no cuentan en la Línea 3S.`}
-          sub={previo && prev4 !== null ? <>vs {nombreMes(previo)}: <Delta actual={d4.prom} previo={prev4} /></> : `${d4.nuevas} de ${d4.delMes.length} áreas auditadas este mes`}
+          sub={<>{auditadas(d4.delMes.length)}{previo && d4.prom !== null && prev4 !== null && <> · vs {nombreMes(previo)}: <Delta actual={d4.prom} previo={prev4} /></>}</>}
         />
         {AREAS_4S_EN_CARDS.map(({ area, titulo }) => {
           const p = d4.delMes.find((x) => x.f.area === area);
@@ -351,8 +347,8 @@ export default function S5Resumen({ seguimiento, onCargar, objetivos }: { seguim
               label={titulo}
               value={fmtPct(p?.p!.pct ?? null)}
               sem={semaforo(p?.p!.pct ?? null)}
-              hint={`% de la última auditoría de ${area} hasta el mes elegido (1S a 4S). Es una de las áreas que arman la Línea 4S.`}
-              sub={!p ? 'sin auditorías' : p.p!.desde !== mes ? `dato de ${nombreMes(p.p!.desde)}` : antes != null ? <>vs {nombreMes(previo!)}: <Delta actual={p.p!.pct} previo={antes} /></> : 'auditada este mes'}
+              hint={`% de la auditoría de ${area} en el mes elegido (1S a 4S). Es una de las áreas que arman la Línea 4S.`}
+              sub={!p ? 'sin auditar este mes' : antes != null ? <>vs {nombreMes(previo!)}: <Delta actual={p.p!.pct} previo={antes} /></> : 'auditada este mes'}
             />
           );
         })}
