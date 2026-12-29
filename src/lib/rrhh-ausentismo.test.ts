@@ -276,7 +276,7 @@ describe('semáforo y reparto de la cabecera', () => {
     const base = [{ fecha: '2026-12-01', sector: 'A', horas: 100 }];
     const eventos = [
       { fecha: '2026-12-01', sector: 'A', horas: 3, motivo: 'Enfermedad' },
-      { fecha: '2026-12-01', sector: 'A', horas: 2, motivo: 'Accidente' },
+      { fecha: '2026-12-01', sector: 'A', horas: 2, motivo: 'Accidente de trabajo' },
     ];
     const dic = repartirAusentismo(base, eventos, '2026-12-01', '2026-12-31');
     expect(dic).toEqual({ baseHs: 100, controlableHs: 3, inevitableHs: 2 });

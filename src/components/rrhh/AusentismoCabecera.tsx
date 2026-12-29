@@ -164,7 +164,7 @@ export default function AusentismoCabecera({ mes, ayer, sector, onMesChange }: P
       <div className="flex min-w-0 flex-col items-center gap-1">
         <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">Ausentismo mensual · total · {anio}</span>
         <div className="max-w-full overflow-x-auto">
-          <div className="relative flex w-max items-end gap-1 pt-1">
+          <div className="relative flex w-max items-end gap-0.5 pt-1">
             {meses.map((r, i) => {
               const texto = `${MESES[i]} ${anio}: ${r ? textoReparto(r) : 'sin dato'}`;
               return (
@@ -175,7 +175,7 @@ export default function AusentismoCabecera({ mes, ayer, sector, onMesChange }: P
                   onClick={() => onMesChange(claveDe(anio, i))}
                   title={texto}
                   aria-label={texto}
-                  className={`flex w-10 shrink-0 flex-col items-center rounded-md px-1 pt-0.5 ${i === mesSel ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
+                  className={`flex w-7 shrink-0 flex-col items-center rounded-md pt-0.5 ${i === mesSel ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
                 >
                   <span className="flex w-full flex-col items-center justify-end" style={{ height: ALTO + 16 }}>
                     {r && r.baseHs > 0 && (
