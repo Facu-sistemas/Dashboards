@@ -581,7 +581,7 @@ export const INDICADORES: Indicador[] = [
     nombre: "Preventivo vs correctivo",
     descripcion: "% de horas en mantenimiento preventivo",
     unidad: "%",
-    decimales: 0,
+    decimales: 1,
     objetivo: 70,
     direccion: '+',
     tolerancia: 0.05,

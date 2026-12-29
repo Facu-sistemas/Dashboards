@@ -51,6 +51,7 @@ describe('alertasDe', () => {
     expect(alertasDe(base({ finalizado: '2026-12-17 13:00:00' }))).toContain('El finalizado es anterior a la reparación');
     expect(alertasDe(base({ reparacion: '2026-12-17 11:00:00', finalizado: null, intervencion: null }))).toContain('La reparación es anterior a la detección');
     expect(alertasDe(base({ horasParada: 336 })).some((a) => a.startsWith('Más de 72'))).toBe(true);
+    expect(alertasDe(base({ reparacion: '2027-01-06 10:00:00' }), Date.parse('2026-12-29T12:00:00Z')).some((a) => a.startsWith('La fecha de reparación es futura'))).toBe(true);
   });
 });
 

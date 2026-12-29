@@ -58,10 +58,11 @@ export function fechaArgentina(utc: string): string {
 }
 
 /** Avisos de fechas incoherentes o faltantes, para que mantenimiento las corrija en Odoo. */
-export function alertasDe(p: Pick<ParadaMant, 'deteccion' | 'intervencion' | 'reparacion' | 'finalizado' | 'horasParada'>): string[] {
+export function alertasDe(p: Pick<ParadaMant, 'deteccion' | 'intervencion' | 'reparacion' | 'finalizado' | 'horasParada'>, ahora = Date.now()): string[] {
   const a: string[] = [];
   if (!p.reparacion) a.push('Sin fecha de reparación: todavía no suma horas de parada');
   else {
+    if (ms(p.reparacion) > ahora) a.push('La fecha de reparación es futura: está sumando horas que todavía no pasaron');
     if (p.deteccion && ms(p.reparacion) < ms(p.deteccion)) a.push('La reparación es anterior a la detección');
     if (p.intervencion && ms(p.intervencion) > ms(p.reparacion)) a.push('La intervención es posterior a la reparación');
     if (p.finalizado && ms(p.finalizado) < ms(p.reparacion)) a.push('El finalizado es anterior a la reparación');

@@ -60,7 +60,7 @@ function usarColores(): Record<TipoMant, string> {
 
 const nf1 = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const hs = (v: number) => `${nf1.format(v)} hs`;
-const pct = (v: number, t: number) => (t > 0 ? `${Math.round((v / t) * 100)}%` : '—');
+const pct = (v: number, t: number) => (t > 0 ? `${nf1.format((v / t) * 100)}%` : '—');
 
 /** "2026-12-17 13:30:00" (UTC) → "17/12 10:30" en hora argentina. */
 function fechaHora(utc: string | null): string {
