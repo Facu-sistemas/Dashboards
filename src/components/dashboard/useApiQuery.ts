@@ -34,7 +34,7 @@ export function borrarCacheLocal(): void {
  * `persistir` (por defecto, las rutas de Logística salvo el avance de carga en vivo): la última respuesta se guarda en el navegador (24 hs) y, al abrir la pestaña, se
  * muestra al instante mientras se vuelve a pedir por detrás. Se carga después de montar y no en el render para no desfasar el HTML del servidor.
  */
-export function useApiQuery<T>(queryKey: QueryKey, path: string, options?: { enabled?: boolean; persistir?: boolean }) {
+export function useApiQuery<T>(queryKey: QueryKey, path: string, options?: { enabled?: boolean; persistir?: boolean; guardado?: boolean }) {
   const client = useQueryClient();
   const persistir = options?.persistir ?? (path.startsWith('/api/logistica-') && !/^\/api\/logistica-(carga(\?|$)|sync)/.test(path));
   const q = useQuery<T>({
@@ -75,6 +75,21 @@ export function useApiQuery<T>(queryKey: QueryKey, path: string, options?: { ena
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.dataUpdatedAt, path, persistir]);
+
+  // `guardado`: mientras se calcula en vivo, se pinta lo último que quedó guardado en el servidor (ver conGuardado).
+  const conGuardado = !!options?.guardado && (options.enabled ?? true);
+  useEffect(() => {
+    if (!conGuardado || client.getQueryData(queryKey) !== undefined) return;
+    fetchJson<{ guardado: { datos: T; t: number } | null }>(`${path}${path.includes('?') ? '&' : '?'}guardado=1`)
+      .then(({ guardado }) => {
+        // Si el dato en vivo llegó antes, no se pisa.
+        if (guardado && client.getQueryData(queryKey) === undefined) client.setQueryData(queryKey, guardado.datos, { updatedAt: guardado.t });
+      })
+      .catch(() => {
+        /* sin dato guardado: se espera el cálculo en vivo */
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, conGuardado]);
 
   return q;
 }

@@ -263,7 +263,7 @@ function AjustesInner() {
   const qs = new URLSearchParams({ year: String(year) });
   for (const c of categorias) qs.append('categoria', c);
   if (productId !== null) qs.set('productId', String(productId));
-  const query = useApiQuery<AjustesInventarioResult>(['ajustes-inventario', year, categorias, productId], `/api/ajustes-inventario?${qs.toString()}`);
+  const query = useApiQuery<AjustesInventarioResult>(['ajustes-inventario', year, categorias, productId], `/api/ajustes-inventario?${qs.toString()}`, { guardado: true });
   const data = query.data;
   const productosOpc = (data?.opciones.productos ?? []).filter((p) => categorias.length === 0 || categorias.includes(p.categoria));
   const hayFiltroProducto = categorias.length > 0 || productoTxt !== '' || productId !== null;
@@ -409,7 +409,7 @@ function AjustesInner() {
         )}
         <div className="ml-auto flex flex-wrap items-center gap-3">
           <AjustesInventarioSyncButton />
-          <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+          <LastUpdated dataUpdatedAt={query.dataUpdatedAt} actualizando={query.isFetching} />
         </div>
       </div>
       )}
@@ -428,7 +428,7 @@ function AjustesInner() {
           acciones={
             <>
               <AjustesInventarioSyncButton />
-              <LastUpdated dataUpdatedAt={query.dataUpdatedAt} />
+              <LastUpdated dataUpdatedAt={query.dataUpdatedAt} actualizando={query.isFetching} />
             </>
           }
           vista={vista} ms={idxs} periodo={periodo} year={year} />

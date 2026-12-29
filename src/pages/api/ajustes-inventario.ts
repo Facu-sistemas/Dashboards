@@ -2,6 +2,8 @@ import type { APIRoute } from 'astro';
 import { currentYear, getAjustesInventario } from '@/lib/odoo/ajustes-inventario';
 import { ApiValidationError, handleApiRoute } from '@/lib/api-helpers';
 import { invalidateByPrefix } from '@/lib/cache';
+import { conGuardado } from '@/lib/gerencia-cache';
+import { CATEGORIAS_PRODUCTO_FINAL_AJUSTES } from '@/lib/odoo/ajustes-inventario-defaults';
 
 export const prerender = false;
 
@@ -23,6 +25,9 @@ export const GET: APIRoute = async ({ url }) => {
       invalidateByPrefix('search_read::');
       invalidateByPrefix('ref:calendar:');
     }
-    return getAjustesInventario(year, { categorias, productId });
+    // Solo se guardan las dos vistas con las que abre la pantalla: todo, o las categorías de producto final.
+    const vista = categorias.length === 0 ? 'todas' : categorias.join('|') === CATEGORIAS_PRODUCTO_FINAL_AJUSTES.join('|') ? 'pf' : null;
+    const nombre = productId === undefined && vista ? `ajustes-v7:${year}:${vista}` : null;
+    return conGuardado(url, nombre, () => getAjustesInventario(year, { categorias, productId }));
   });
 };

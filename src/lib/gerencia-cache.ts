@@ -22,6 +22,21 @@ export async function guardarUltimo<T>(nombre: string, datos: T): Promise<T> {
   return datos;
 }
 
+/**
+ * Para las pantallas cuyo dato es muy grande para viajar dentro de la página: la misma ruta de la API, con `?guardado=1`, devuelve al
+ * instante lo último calculado (`useApiQuery(..., { guardado: true })`); sin ese parámetro calcula en vivo y lo guarda.
+ * Va después del control de permisos de la ruta. `nombre` null = esta combinación de filtros no se guarda.
+ */
+export async function conGuardado<T>(url: URL, nombre: string | null, calcular: () => Promise<T>) {
+  if (url.searchParams.get('guardado') !== '1') {
+    const datos = await calcular();
+    return nombre ? guardarUltimo(nombre, datos) : datos;
+  }
+  if (!nombre) return { guardado: null };
+  const { data } = await getSupabaseAdminClient().from('tablero_central_cache').select('datos, calculado_en').eq('clave', clave(nombre)).maybeSingle();
+  return { guardado: data ? { datos: data.datos as T, t: Date.parse(data.calculado_en as string) } : null };
+}
+
 /** Estado de react-query sembrado con lo último guardado, con su fecha real: al estar vencido, el cliente lo refresca solo. */
 export async function estadoGuardado(consultas: { queryKey: QueryKey; nombre: string }[]): Promise<DehydratedState> {
   const queryClient = new QueryClient();
