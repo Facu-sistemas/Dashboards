@@ -1,4 +1,4 @@
-import { COMPANIA_FL } from './rrhh-rotacion';
+import { COMPANIA_FL, TERCERIZADOS } from './rrhh-rotacion';
 import { readGroup, searchRead, searchReadAll } from './client';
 import { addDaysIso } from '@/lib/date';
 import { getFeriadosConNombre } from './business-calendar';
@@ -60,7 +60,7 @@ export interface EmpleadoVacacionesRow {
   id: number;
   nombre: string;
   activo: boolean;
-  /** De la empresa Frontera Living S.A. en Odoo (false = externos de la empresa "Presupuesto"). */
+  /** Empleado de Frontera Living S.A. (false = externos de la empresa "Presupuesto" y tercerizados). */
   esFronteraLiving: boolean;
   departamento: string | null;
   puesto: string | null;
@@ -347,7 +347,7 @@ export async function getRrhhVacaciones(): Promise<RrhhVacacionesResult> {
       id: e.id,
       nombre: e.name,
       activo: e.active,
-      esFronteraLiving: e.company_id ? e.company_id[0] === COMPANIA_FL : false,
+      esFronteraLiving: e.company_id ? e.company_id[0] === COMPANIA_FL && !TERCERIZADOS.has(e.id) : false,
       departamento: e.department_id ? e.department_id[1] : null,
       puesto: e.job_id ? e.job_id[1] : null,
       fechaIngreso: e.x_studio_fecha_ingreso || null,

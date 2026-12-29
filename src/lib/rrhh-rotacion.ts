@@ -1,21 +1,22 @@
 /**
- * Índice de rotación de personal, con la definición de RRHH (Juan, 12/2026). Funciones puras, sin Odoo.
+ * Índice de rotación de personal, con la definición de RRHH (Juan, 24/12/2026: docs/indice-rotacion-para-facu.md). Funciones puras, sin Odoo.
  *
  *   dotación final    = dotación inicial + altas − bajas
  *   dotación promedio = (dotación inicial + dotación final) / 2
- *   índice del mes    = bajas del mes / dotación promedio × 100
- *   índice acumulado  = bajas de enero al mes / promedio de las dotaciones promedio de esos meses × 100
+ *   bajas para índice = bajas − jubilaciones − pases de pasante a efectivo
+ *   índice del mes    = bajas para índice / dotación promedio × 100
+ *   índice acumulado  = bajas para índice de enero al mes / promedio de las dotaciones promedio de esos meses × 100
  *
  * La dotación inicial es la del cierre del mes anterior: quien entra el día 1 cuenta como alta, no como inicio.
  */
 
 /** Hasta este mes manda el histórico fijo que pasa RRHH; desde el siguiente se calcula siempre desde Odoo. */
 export const ULTIMO_MES_HISTORICO = '2026-12';
-/** Antes de este mes Odoo no sirve ni como provisorio (los legajos se cargaron a mediados de 2025). */
-export const PRIMER_MES_ODOO = '2026-01';
 
-export const MOTIVOS_BAJA = ['Renuncia', 'Fin de prueba', 'Acuerdo de partes', 'Despido', 'Jubilación', 'Otras'] as const;
+export const MOTIVOS_BAJA = ['Voluntaria', 'Período de prueba', 'Despido', 'Acuerdo de partes', 'Fin de pasantía', 'Otras', 'Jubilación', 'Pase a efectivo'] as const;
 export type MotivoBaja = (typeof MOTIVOS_BAJA)[number];
+/** Se muestran pero no cuentan en el índice. */
+export const MOTIVOS_FUERA_DEL_INDICE: readonly MotivoBaja[] = ['Jubilación', 'Pase a efectivo'];
 
 export interface EmpleadoRotacion {
   id: number;
@@ -38,25 +39,30 @@ export interface MesHistorico {
 
 export interface MesRotacion extends MesHistorico {
   motivos: Partial<Record<MotivoBaja, number>>;
+  /** Bajas sin jubilaciones ni pases a efectivo. */
+  bajasIndice: number;
   promedio: number;
-  indice: number | null;
-  /** rrhh = dato fijo de RRHH; odoo = calculado; provisorio = calculado de Odoo hasta que llegue el dato fijo. */
-  fuente: 'rrhh' | 'odoo' | 'provisorio';
+  indice: number;
+  /** rrhh = dato fijo de RRHH; odoo = calculado. */
+  fuente: 'rrhh' | 'odoo';
   enCurso: boolean;
 }
 
 export function motivoBaja(odoo: string): MotivoBaja {
   const s = odoo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  if (s.includes('renuncia')) return 'Renuncia';
-  if (s.includes('prueba')) return 'Fin de prueba';
+  // Va primero: "Renuncia por jubilación" es una jubilación.
+  if (s.includes('jubilac')) return 'Jubilación';
+  if (s.includes('efectivo')) return 'Pase a efectivo';
+  if (s.includes('pasant')) return 'Fin de pasantía';
+  if (s.includes('renuncia') || s.includes('abandono')) return 'Voluntaria';
+  if (s.includes('prueba')) return 'Período de prueba';
   if (s.includes('acuerdo')) return 'Acuerdo de partes';
   if (s.includes('despido')) return 'Despido';
-  if (s.includes('jubilacion')) return 'Jubilación';
   return 'Otras';
 }
 
 const finDeMes = (mes: string) => new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)), 0)).toISOString().slice(0, 10);
-const indice = (bajas: number, promedio: number) => (promedio > 0 ? (bajas / promedio) * 100 : null);
+const indice = (bajas: number, promedio: number) => (promedio > 0 ? (bajas / promedio) * 100 : 0);
 
 /** Un mes calculado con los legajos. En el mes en curso cuenta hasta `hoy`. */
 export function mesDesdeLegajos(emps: EmpleadoRotacion[], mes: string, hoy: string): MesHistorico {
@@ -79,15 +85,18 @@ export function serieRotacion(anio: number, hoy: string, emps: EmpleadoRotacion[
     const mes = `${anio}-${String(i + 1).padStart(2, '0')}`;
     if (mes > hoy.slice(0, 7)) return null;
     const fijo = mes <= ULTIMO_MES_HISTORICO ? historico.find((h) => h.mes === mes) : undefined;
-    if (!fijo && mes < PRIMER_MES_ODOO) return null;
+    if (!fijo && mes <= ULTIMO_MES_HISTORICO) return null;
     const m = fijo ?? mesDesdeLegajos(emps, mes, hoy);
     const promedio = (m.dotInicio + m.dotFin) / 2;
+    const motivos = m.motivos ?? {};
+    const bajasIndice = m.bajas - MOTIVOS_FUERA_DEL_INDICE.reduce((a, k) => a + (motivos[k] ?? 0), 0);
     return {
       ...m,
-      motivos: m.motivos ?? {},
+      motivos,
+      bajasIndice,
       promedio,
-      indice: indice(m.bajas, promedio),
-      fuente: fijo ? 'rrhh' : mes <= ULTIMO_MES_HISTORICO ? 'provisorio' : 'odoo',
+      indice: indice(bajasIndice, promedio),
+      fuente: fijo ? 'rrhh' : 'odoo',
       enCurso: mes === hoy.slice(0, 7),
     };
   });
@@ -95,9 +104,10 @@ export function serieRotacion(anio: number, hoy: string, emps: EmpleadoRotacion[
 
 export interface AcumuladoRotacion {
   bajas: number;
+  bajasIndice: number;
   altas: number;
   promedio: number;
-  indice: number | null;
+  indice: number;
 }
 
 /** Bajas de varios meses sobre la dotación promedio de esos meses. */
@@ -105,6 +115,7 @@ export function acumularRotacion(meses: (MesRotacion | null)[]): AcumuladoRotaci
   const con = meses.filter((m): m is MesRotacion => m !== null);
   if (con.length === 0) return null;
   const bajas = con.reduce((a, m) => a + m.bajas, 0);
+  const bajasIndice = con.reduce((a, m) => a + m.bajasIndice, 0);
   const promedio = con.reduce((a, m) => a + m.promedio, 0) / con.length;
-  return { bajas, altas: con.reduce((a, m) => a + m.altas, 0), promedio, indice: indice(bajas, promedio) };
+  return { bajas, bajasIndice, altas: con.reduce((a, m) => a + m.altas, 0), promedio, indice: indice(bajasIndice, promedio) };
 }

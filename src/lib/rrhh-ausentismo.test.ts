@@ -206,17 +206,22 @@ describe('enfermedad larga (30 días corridos o más)', () => {
   const E = 'Baja por enfermedad';
   const F = new Set<string>();
   it('30 días es larga, 29 no', () => {
-    expect(tramosEnfermedadLarga([completa(E, '2026-11-01', '2026-11-30')], F)).toHaveLength(1);
-    expect(tramosEnfermedadLarga([completa(E, '2026-11-01', '2026-11-29')], F)).toHaveLength(0);
+    expect(tramosEnfermedadLarga([completa(E, '2026-11-01', '2026-11-30')], F, '2027-02-01')).toHaveLength(1);
+    expect(tramosEnfermedadLarga([completa(E, '2026-11-01', '2026-11-29')], F, '2027-02-01')).toHaveLength(0);
+  });
+  it('del día 1 al 29 es corta aunque esté aprobada por más tiempo; desde el día 30 cambia todo el tramo', () => {
+    const l = [completa(E, '2026-12-01', '2027-01-31')];
+    expect(tramosEnfermedadLarga(l, F, '2026-12-29')).toEqual([]);
+    expect(tramosEnfermedadLarga(l, F, '2026-12-30')).toEqual([{ desde: '2026-12-01', hasta: '2027-01-31' }]);
   });
   it('une licencias renovadas si en el medio solo hay fin de semana o feriado', () => {
     // Viernes 13/11 y martes 17/11: en el medio, sábado, domingo y lunes 16.
     const l = [completa(E, '2026-11-17', '2026-12-05'), completa(E, '2026-11-02', '2026-11-13')];
-    expect(tramosEnfermedadLarga(l, new Set(['2026-11-16']))).toEqual([{ desde: '2026-11-02', hasta: '2026-12-05' }]);
-    expect(tramosEnfermedadLarga(l, F)).toEqual([]);
+    expect(tramosEnfermedadLarga(l, new Set(['2026-11-16']), '2027-02-01')).toEqual([{ desde: '2026-11-02', hasta: '2026-12-05' }]);
+    expect(tramosEnfermedadLarga(l, F, '2027-02-01')).toEqual([]);
   });
   it('cambia el motivo de los días, no las horas', () => {
-    const larga = evaluarEmpleadoAusentismo(base({ licencias: [completa(E, '2026-11-24', '2027-01-10')] }), '2026-11-24', '2026-11-24').eventos;
+    const larga = evaluarEmpleadoAusentismo(base({ licencias: [completa(E, '2026-11-24', '2027-01-10')] }), '2026-11-24', '2026-11-24', '2026-12-23').eventos;
     expect(larga.map((e) => [e.motivo, e.horas])).toEqual([[MOTIVO_ENFERMEDAD_LARGA, 8.8]]);
     const corta = evaluarEmpleadoAusentismo(base({ licencias: [completa(E, '2026-11-24')] }), '2026-11-24', '2026-11-24').eventos;
     expect(corta.map((e) => [e.motivo, e.horas])).toEqual([['Enfermedad', 8.8]]);

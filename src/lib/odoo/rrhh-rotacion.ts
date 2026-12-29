@@ -6,6 +6,14 @@ import { motivoBaja, serieRotacion, type EmpleadoRotacion, type MesHistorico, ty
 /** Frontera Living S.A. Los de la empresa "Presupuesto" son externos y no cuentan. */
 export const COMPANIA_FL = 1;
 
+/**
+ * Activos en Odoo que ya no son empleados: siguen trabajando tercerizados y no se archivan porque los usan las rutinas de cobranzas y
+ * comisiones. No cuentan en la dotación. Por id de `hr.employee`.
+ */
+export const TERCERIZADOS: ReadonlyMap<number, string> = new Map([
+  [1336, 'Miranda Mario'], // viajante, jubilado el 19/04/2024 (RRHH, 29/12/2026)
+]);
+
 type Row = {
   id: number;
   name: string;
@@ -36,6 +44,7 @@ export interface RrhhRotacionResult {
   activosHoy: number;
   /** Archivados que no se cuentan porque no son legajos reales (sin ingreso ni departamento). */
   excluidos: string[];
+  tercerizados: string[];
   /** Legajos activos sin fecha de ingreso: se asumen presentes desde siempre. */
   sinIngreso: string[];
 }
@@ -43,7 +52,7 @@ export interface RrhhRotacionResult {
 /** Rotación de personal del año. Empleados activos y archivados de Frontera Living. SOLO LECTURA de Odoo. */
 export async function getRrhhRotacion(anio: number): Promise<RrhhRotacionResult> {
   const hoy = getArgentinaTodayIso();
-  const rows = await searchReadAll<Row>({
+  const todos = await searchReadAll<Row>({
     model: 'hr.employee',
     domain: [
       ['active', 'in', [true, false]],
@@ -51,6 +60,7 @@ export async function getRrhhRotacion(anio: number): Promise<RrhhRotacionResult>
     ],
     fields: ['name', 'active', 'x_studio_fecha_ingreso', 'departure_date', 'departure_reason_id', 'department_id'],
   });
+  const rows = todos.filter((r) => !TERCERIZADOS.has(r.id));
   // Un archivado sin ingreso ni departamento es una ficha de prueba ("jor", "enfermedad"…), y sin fecha de baja no se puede ubicar en un mes.
   const esReal = (r: Row) => r.active || (Boolean(r.departure_date) && Boolean(r.x_studio_fecha_ingreso || r.department_id));
   const emps: EmpleadoRotacion[] = rows.filter(esReal).map((r) => ({
@@ -76,10 +86,11 @@ export async function getRrhhRotacion(anio: number): Promise<RrhhRotacionResult>
     anio,
     hoy,
     serie: serieRotacion(anio, hoy, emps, fijos),
-    anios: [...new Set([...fijos.map((h) => Number(h.mes.slice(0, 4))), ...Array.from({ length: anioHoy - 2025 }, (_, i) => 2026 + i)])].sort((a, b) => a - b),
+    anios: [...new Set([...fijos.map((h) => Number(h.mes.slice(0, 4))), anioHoy])].sort((a, b) => a - b),
     movimientos: movimientos.sort((a, b) => b.fecha.localeCompare(a.fecha)),
     activosHoy: rows.filter((r) => r.active).length,
     excluidos: rows.filter((r) => !esReal(r)).map((r) => r.name),
+    tercerizados: [...TERCERIZADOS.values()],
     sinIngreso: rows.filter((r) => r.active && !r.x_studio_fecha_ingreso).map((r) => r.name),
   };
 }

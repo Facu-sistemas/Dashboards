@@ -189,7 +189,7 @@ function ResumenInner({ hoy }: { hoy: string }) {
             label="Empleados activos"
             value={formatDias(activos.length)}
             hint={`${kpis.deLicencia} de licencia hoy`}
-            tip={`Empleados activos en Odoo de la empresa Frontera Living S.A. No incluye a los externos de la empresa Presupuesto.${sinTarjeta.length ? `\n\nCuentan acá pero no tienen tarjeta abajo, porque están en «Ignorar» en RRHH > Administración (${sinTarjeta.length}): ${sinTarjeta.join(', ')}.` : ''}${externosConTarjeta.length ? `\n\nTienen tarjeta abajo pero no cuentan, por ser externos (${externosConTarjeta.length}): ${externosConTarjeta.join(', ')}.` : ''}`}
+            tip={`Empleados activos en Odoo de la empresa Frontera Living S.A. No incluye a los externos de la empresa Presupuesto ni a los tercerizados (Miranda Mario).${sinTarjeta.length ? `\n\nCuentan acá pero no tienen tarjeta abajo, porque están en «Ignorar» en RRHH > Administración (${sinTarjeta.length}): ${sinTarjeta.join(', ')}.` : ''}${externosConTarjeta.length ? `\n\nTienen tarjeta abajo pero no cuentan, por ser externos (${externosConTarjeta.length}): ${externosConTarjeta.join(', ')}.` : ''}`}
           />
           <KpiAusentismo hoy={hoy} />
           <Kpi

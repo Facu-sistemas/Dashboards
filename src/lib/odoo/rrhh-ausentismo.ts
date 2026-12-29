@@ -222,7 +222,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
       licencias: licenciasPorEmpleado.get(e.id) ?? [],
       fichadas: fichadasPorEmpleado.get(e.id) ?? new Map<string, DiaFichado>(),
     };
-    const r = evaluarEmpleadoAusentismo(emp, desde, cierre);
+    const r = evaluarEmpleadoAusentismo(emp, desde, cierre, ayer);
     if (r.base.length === 0) continue;
     evaluados += 1;
     diasPorEmpleado[e.id] = r.base.map((b) => b.fecha);

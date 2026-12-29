@@ -316,7 +316,7 @@ function AusentismoInner({ hoy }: Props) {
                     type="button"
                     aria-pressed={grupo === g.grupo}
                     onClick={() => setGrupo(grupo === g.grupo ? '' : g.grupo)}
-                    title={`${inev ? `Accidente, maternidad y enfermedad de ${DIAS_ENFERMEDAD_LARGA} días corridos o más (sumando las licencias renovadas una atrás de otra).` : `Enfermedad de menos de ${DIAS_ENFERMEDAD_LARGA} días corridos, permisos sin goce, faltas sin justificar, llegadas tarde y salidas anticipadas.`} Porcentaje sobre las mismas horas disponibles que el total: controlable + inevitable = ausentismo.\n\nClic para ver abajo solo a esas personas.`}
+                    title={`${inev ? `Accidente, maternidad y enfermedad de ${DIAS_ENFERMEDAD_LARGA} días corridos o más (sumando las licencias renovadas una atrás de otra). Del día 1 al 29 cuenta como controlable; al llegar al día 30 pasan a inevitables también los días anteriores.` : `Enfermedad de menos de ${DIAS_ENFERMEDAD_LARGA} días corridos, permisos sin goce, faltas sin justificar, llegadas tarde y salidas anticipadas.`} Porcentaje sobre las mismas horas disponibles que el total: controlable + inevitable = ausentismo.\n\nClic para ver abajo solo a esas personas.`}
                     className={`rounded-lg border bg-slate-900 p-4 text-left transition hover:border-brand-500 ${grupo === g.grupo ? 'border-brand-500 ring-1 ring-brand-500' : 'border-slate-800'}`}
                     style={{ textTransform: 'none', letterSpacing: 'normal' }}
                   >
