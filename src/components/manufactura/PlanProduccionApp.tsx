@@ -6,6 +6,7 @@ import { addDaysIso } from '@/lib/date';
 import LastUpdated from '@/components/shared/LastUpdated';
 import SelectorMesAnio from '@/components/shared/SelectorMesAnio';
 import PlanProduccionCard from './PlanProduccionCard';
+import PlanProduccionTotalCard from './PlanProduccionTotalCard';
 import PlanProduccionTrendChart from './PlanProduccionTrendChart';
 import PlanProduccionAcumuladoTable from './PlanProduccionAcumuladoTable';
 import { dateToWeekValue, weekValueToDate } from './isoWeek';
@@ -166,6 +167,7 @@ function PlanProduccionInner({ initialPeriodKind, initialDate }: { initialPeriod
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {query.data && <PlanProduccionTotalCard living={query.data.living} colchones={query.data.colchones} />}
           <PlanProduccionCard title="Living" gauge={query.data?.living ?? EMPTY_GAUGE} unit="UE" periodKind={periodKind} />
           <PlanProduccionCard title="Colchones" gauge={query.data?.colchones ?? EMPTY_GAUGE} unit="u" periodKind={periodKind} />
         </div>

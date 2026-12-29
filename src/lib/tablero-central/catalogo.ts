@@ -484,7 +484,7 @@ export const INDICADORES: Indicador[] = [
     direccion: '+',
     tolerancia: 0.05,
     acumulado: false,
-    formula: "Órdenes terminadas en fecha / órdenes planificadas × 100, por semana. General = total del mes",
+    formula: "Unidades cerradas el mismo día para el que estaban planificadas / unidades planificadas hasta hoy × 100. Suma Living (en unidades equivalentes) y Colchones (en unidades)",
     frecuencia: "Semanal",
     responsable: "Jefe de Producción",
     fuenteDato: "ERP: producción",

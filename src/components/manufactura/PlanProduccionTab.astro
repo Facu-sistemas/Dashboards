@@ -10,8 +10,15 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const params = Astro.url.searchParams;
 const periodParam = params.get('period');
 const dateParam = params.get('date');
-const initialPeriodKind: PeriodKind = PERIOD_VALUES.includes(periodParam as PeriodKind) ? (periodParam as PeriodKind) : 'month';
-const initialDate = dateParam && DATE_RE.test(dateParam) ? dateParam : getArgentinaTodayIso();
+// El Tablero central enlaza con ?mes=YYYY-MM[&periodo=trimestre|acumulado]: se abre en ese mismo mes.
+const mesParam = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('mes') ?? '') ? params.get('mes')! : null;
+const periodoTablero: Record<string, PeriodKind> = { trimestre: 'quarter', acumulado: 'ytd' };
+const initialPeriodKind: PeriodKind = PERIOD_VALUES.includes(periodParam as PeriodKind)
+  ? (periodParam as PeriodKind)
+  : (periodoTablero[params.get('periodo') ?? ''] ?? 'month');
+const hoy = getArgentinaTodayIso();
+const initialDate =
+  dateParam && DATE_RE.test(dateParam) ? dateParam : mesParam && mesParam !== hoy.slice(0, 7) ? `${mesParam}-01` : hoy;
 
 let dehydratedState;
 let ssrError: string | null = null;
