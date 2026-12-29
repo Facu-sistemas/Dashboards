@@ -1,24 +1,24 @@
+import { totalEqMensual } from '@/lib/equivalente-por-monto';
 import { getVentasGerencia } from '@/lib/odoo/ventas-gerencia';
-import { EQ_COL } from '@/components/gerencia/equivalencias';
-import { fmtNum, objetivoProrrateado, razon, totalEquivalente } from './calculos-comercial';
+import { fmtNum, objetivoProrrateado, razon } from './calculos-comercial';
 import type { Resolver } from './tipos';
 
 /**
- * Cumplimiento del plan de venta (%): unidades equivalentes vendidas (sillones UE + colchones ÷ 3) sobre el objetivo
- * consensuado de Gerencia (mismo equivalente), prorrateado a los días hábiles transcurridos si el mes está en curso.
- * Sin block (el catálogo habla de colchones y sillones).
+ * Cumplimiento del plan de venta (%): el «Total equivalente» de Gerencia General > Ventas, la pestaña a la que lleva la tarjeta.
+ * Por monto: ingreso $ de cada categoría (sillones, colchones, block y reventa) ÷ ticket objetivo de un sillón, contra el
+ * consensuado en $ pasado igual, prorrateado a los días hábiles transcurridos si el mes está en curso.
  */
 export const planVenta: Resolver = async ({ mes }) => {
   const data = await getVentasGerencia(Number(mes.slice(0, 4)));
   const i = Number(mes.slice(5, 7)) - 1;
   if (i + 1 > data.mesesConDatos) return { valor: null, detalle: 'El mes todavía no ocurrió' };
-  const real = totalEquivalente(data.real.sillonesUE[i] ?? 0, data.real.colchonesCant[i] ?? 0, EQ_COL);
-  const objMes = totalEquivalente(data.objetivo.sillones[i] ?? 0, data.objetivo.colchones[i] ?? 0, EQ_COL);
-  const obj = objetivoProrrateado(objMes, data.diasTranscurridos[i] ?? 0, data.diasTotal[i] ?? 0);
+  const ticket = data.objetivo.ticket.sillones;
+  const real = totalEqMensual(data.real.ingresoPesos, ticket)[i] ?? 0;
+  const obj = objetivoProrrateado(totalEqMensual(data.objetivo.pesos, ticket)[i] ?? 0, data.diasTranscurridos[i] ?? 0, data.diasTotal[i] ?? 0);
   const r = razon(real, obj);
   if (r === null) return { valor: null, detalle: 'No hay plan de venta cargado para el mes en el tablero de gestión de Odoo' };
   return {
     valor: r * 100,
-    detalle: `${fmtNum(real, 1)} u. equivalentes vendidas ÷ plan ${fmtNum(obj, 1)} (${fmtNum(data.objetivo.sillones[i] ?? 0)} sillones + ${fmtNum(data.objetivo.colchones[i] ?? 0)} colchones ÷ ${EQ_COL}, a la fecha)`,
+    detalle: `${fmtNum(real, 1)} sillones equivalentes vendidos ÷ objetivo ${fmtNum(obj, 1)} a la fecha. Total equivalente por monto (ingreso $ de cada categoría ÷ ticket objetivo de sillón), el mismo de Gerencia General > Ventas.`,
   };
 };

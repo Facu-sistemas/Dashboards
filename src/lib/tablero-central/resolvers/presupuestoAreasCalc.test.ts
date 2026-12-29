@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { utilizacionDeAreas, type Apunte } from './presupuestoAreasCalc';
+import { mesAMostrar, utilizacionDeAreas, type Apunte } from './presupuestoAreasCalc';
 
 describe('utilizacionDeAreas', () => {
   it('suma plan y real del área, prorratea el mes elegido y acumula desde enero', () => {
@@ -20,5 +20,13 @@ describe('utilizacionDeAreas', () => {
     ];
     const u = utilizacionDeAreas(['COMERCIAL'], '2026-02', 0.5, lineas, apuntes, new Map([[10, 'FLETE']]), areaDe);
     expect(u).toEqual({ plan: 100, real: 150, planAcum: 200, realAcum: 230, desvios: [{ posicion: 'FLETE', plan: 100, real: 150 }], posiciones: [{ posicion: 'FLETE', plan: 100, real: 150 }] });
+  });
+});
+
+describe('mesAMostrar', () => {
+  it('cambia solo el mes en curso por el anterior, también en enero', () => {
+    expect(mesAMostrar('2026-12', '2026-12')).toBe('2026-11');
+    expect(mesAMostrar('2027-01', '2027-01')).toBe('2026-12');
+    expect(mesAMostrar('2026-10', '2026-12')).toBe('2026-10');
   });
 });

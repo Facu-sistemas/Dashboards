@@ -1,4 +1,12 @@
 /** Cálculo puro de la utilización del presupuesto por área (presupuesto vs real de un mes y acumulado del año). */
+import { mesAnterior } from '@/lib/calidad-sgc-mes';
+
+/** El mes en curso todavía no tiene los gastos cargados: se muestra el anterior. */
+export const mesAMostrar = (pedido: string, actual: string) => (pedido === actual ? mesAnterior(pedido) : pedido);
+
+export const notaMesCerrado = (pedido: string, mes: string) =>
+  pedido === mes ? '' : `Último mes cerrado: ${mes.slice(5, 7)}/${mes.slice(0, 4)} (los gastos de este mes todavía no están cargados). `;
+
 export interface LineaPresupuesto {
   area: string;
   posicion: string;

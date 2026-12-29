@@ -1,6 +1,8 @@
 /** Resultado de un indicador para un mes. `valor: null` = no hay dato ese mes. */
 export interface ResultadoIndicador {
   valor: number | null;
+  /** Mes del que sale el dato cuando no es el pedido (ej. presupuestos del mes en curso): la tarjeta lo muestra y abre el detalle en ese mes. */
+  mesDato?: string;
   /** Texto corto con el cruce usado (se muestra en el hover): qué números se dividieron, de qué fuente. */
   detalle?: string;
   /** Objetivo del mes cuando sale de Odoo o de la web (pisa el fijo del catálogo). */

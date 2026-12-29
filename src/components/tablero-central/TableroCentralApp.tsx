@@ -60,6 +60,7 @@ interface ValorIndicador {
   detalle?: string;
   objetivo?: number;
   secundario?: { etiqueta: string; texto: string; ayuda?: string; semaforos?: { rojo: number; amarillo: number; verde: number } };
+  mesDato?: string;
   calculadoEn?: string;
 }
 /** La línea de 12 meses son casi todos meses cerrados: si se calculó hace menos de esto, se reutiliza la guardada (el último punto se pisa con el número recién calculado). */
@@ -208,6 +209,7 @@ interface Fila {
   cargando: boolean;
   /** Se muestra lo guardado mientras se recalcula por detrás. */
   refrescando: boolean;
+  mesDato?: string;
   calculadoEn?: string;
   estado: Estado;
 }
@@ -316,6 +318,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
               className="mt-1 flex h-3.5 items-center gap-1 whitespace-nowrap text-[10px] text-slate-600"
               title={f.calculadoEn ? `Calculado el ${new Date(f.calculadoEn).toLocaleString('es-AR')}${f.refrescando ? ' (actualizando…)' : ''}` : undefined}
             >
+              {f.mesDato && <span className="mr-1 font-bold text-amber-500">Dato de {nombreMes(f.mesDato)} ·</span>}
               {f.refrescando && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />}
               {f.refrescando ? 'actualizando…' : f.calculadoEn ? `actualizado ${haceCuanto(f.calculadoEn)}` : ''}
               {abiertas > 0 && (
@@ -333,7 +336,7 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
     <Tip text={hoverDe(ind, valor, f.objetivo, !!ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? ''), f.detalle)} className="block h-full">
       {ind.destino && areasPermitidas.includes(ind.destino.split('/')[1] ?? '') ? (
         <a
-          href={`${ind.destino}?mes=${mes}${periodo === 'mes' ? '' : `&periodo=${periodo}`}${ind.filtro ? `&${new URLSearchParams(ind.filtro)}` : ''}`}
+          href={`${ind.destino}?mes=${f.mesDato ?? mes}${periodo === 'mes' ? '' : `&periodo=${periodo}`}${ind.filtro ? `&${new URLSearchParams(ind.filtro)}` : ''}`}
           className="block h-full"
           aria-label={`Ver detalle de ${ind.nombre}`}
           onClick={() => {
@@ -443,6 +446,8 @@ function Contenido() {
   const accionesDe = (id: string) => (accionesData?.acciones ?? []).filter((a) => a.indicadorId === id);
   const { data, isLoading, error } = useApiQuery<Meta>(['tablero-central', mesPedido], `/api/tablero-central${mesPedido ? `?mes=${mesPedido}` : ''}`);
   const mes = data?.mes;
+  // Para las barras de "% que cumplen" al mirar un mes pasado: la respuesta del mes en curso, que ya trae las líneas guardadas.
+  const { data: dataActual } = useApiQuery<Meta>(['tablero-central', null], '/api/tablero-central', { enabled: !!data && data.mes !== data.mesActual });
   const [anioActual, mesActualNum] = (data?.mesActual ?? '2026-12').split('-').map(Number) as [number, number];
   const anioSel = Number((mes ?? data?.mesActual ?? '2026-12').slice(0, 4));
   const mesSel = Number((mes ?? data?.mesActual ?? '2026-12').slice(5, 7));
@@ -565,6 +570,7 @@ function Contenido() {
         cargando,
         refrescando: !!ind.resolver && !q?.data && !!guardado && !!q?.isFetching,
         calculadoEn: r?.calculadoEn,
+        mesDato: periodo === 'mes' ? r?.mesDato : undefined,
         estado: estadoDe(ind, valor, objetivo),
       };
     }).filter((f) => !OCULTOS.has(f.ind.id));
@@ -594,23 +600,42 @@ function Contenido() {
   // —por ejemplo los de Logística, que cubren 6 meses— cambia la barra sin que cambie nada en la empresa).
   // El mes en curso no exige dato (puede no tenerlo todavía) y se marca como parcial.
   const lineasListas = conResolver.every((i) => series[i.id] !== undefined);
-  const cerrados = mesesSerie.map((m, k) => ({ m, k })).filter((x) => x.m !== data?.mesActual);
+  // Mirando un mes pasado que entra en los últimos 12, las barras siguen siendo las del mes en curso (solo se mueve el resaltado):
+  // así salen al instante en vez de recalcular 12 meses por indicador. Si no hay líneas guardadas, o el mes es más viejo, se usan las propias.
+  const barras = (() => {
+    const propias = { meses: mesesSerie, series, objetivos: objetivosSerie, listas: lineasListas };
+    if (!data || data.mes === data.mesActual || !dataActual) return propias;
+    const guardadas = conResolver.flatMap((i) => {
+      const t = dataActual.cache[`serie:${i.id}:${data.mesActual}`]?.datos as Tendencia | undefined;
+      return t ? [{ id: i.id, t }] : [];
+    });
+    const meses = guardadas.find((g) => g.t.meses.at(-1) === data.mesActual)?.t.meses;
+    if (!meses?.includes(data.mes)) return propias;
+    const vigentes = guardadas.filter((g) => g.t.meses.at(-1) === data.mesActual);
+    return {
+      meses,
+      series: Object.fromEntries(vigentes.map((g) => [g.id, g.t.serie])),
+      objetivos: Object.fromEntries(vigentes.map((g) => [g.id, g.t.objetivos])),
+      listas: true,
+    };
+  })();
+  const cerrados = barras.meses.map((m, k) => ({ m, k })).filter((x) => x.m !== data?.mesActual);
   const base = INDICADORES.filter((ind) => {
     if (OCULTOS.has(ind.id)) return false;
-    const sr = series[ind.id];
+    const sr = barras.series[ind.id];
     return !!sr && cerrados.length > 0 && cerrados.every(({ k }) => sr[k] != null);
   });
   const BASE_MINIMA = 3;
-  const tendenciaGlobal = mesesSerie.map((m, k) => {
+  const tendenciaGlobal = barras.meses.map((m, k) => {
     let ok = 0;
     let n = 0;
     for (const ind of base) {
-      const v = series[ind.id]?.[k];
+      const v = barras.series[ind.id]?.[k];
       if (v == null) continue;
       n++;
-      if (estadoDe(ind, v, objetivosSerie[ind.id]?.[k] ?? ind.objetivo) === 'verde') ok++;
+      if (estadoDe(ind, v, barras.objetivos[ind.id]?.[k] ?? ind.objetivo) === 'verde') ok++;
     }
-    const comparable = lineasListas && base.length >= BASE_MINIMA && n > 0;
+    const comparable = barras.listas && base.length >= BASE_MINIMA && n > 0;
     return { mes: m, pct: comparable ? Math.round((ok / n) * 100) : null, n, ok, parcial: m === data?.mesActual };
   });
 
@@ -705,7 +730,7 @@ function Contenido() {
               const col = pct == null ? 'rgb(var(--slate-500) / 0.35)' : pct >= 50 ? COL.verde : pct >= 30 ? COL.amarillo : COL.rojo;
               const titulo =
                 pct == null
-                  ? `${nombreMes(t.mes)}: ${lineasListas ? 'no hay suficientes indicadores con historia para comparar' : 'cargando la historia de los indicadores…'}`
+                  ? `${nombreMes(t.mes)}: ${barras.listas ? 'no hay suficientes indicadores con historia para comparar' : 'cargando la historia de los indicadores…'}`
                   : `${nombreMes(t.mes)}: ${t.ok} de ${t.n} indicadores cumplen (${pct}%).${t.parcial ? ' Mes en curso: todavía parcial.' : ''}`;
               return (
                 <button
@@ -731,7 +756,7 @@ function Contenido() {
             })}
           </div>
           <span className="text-[10px] text-slate-500" title="Para que las barras comparen lo mismo mes a mes, solo cuentan los indicadores que tienen dato en todos los meses. Los que recién empiezan a tener historia (por ejemplo los de Logística o el costo de la no calidad) no entran acá, pero sí en el anillo del mes.">
-            {!lineasListas
+            {!barras.listas
               ? 'Cargando la historia…'
               : base.length >= BASE_MINIMA
                 ? `Base: ${base.length} indicadores con dato en todos los meses · rayado = mes en curso`
