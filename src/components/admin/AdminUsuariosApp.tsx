@@ -364,42 +364,6 @@ export default function AdminUsuariosApp({ usuarios }: Props) {
 
   return (
     <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm font-medium text-slate-300">
-            Cuentas existentes
-            {usuarios.length > 0 && (
-              <span className="ml-2 text-xs font-normal text-slate-500">
-                {visibles.length === usuarios.length ? usuarios.length : `${visibles.length} de ${usuarios.length}`}
-              </span>
-            )}
-          </h2>
-          {usuarios.length > 0 && (
-            <div className="relative w-full sm:w-72">
-              <input
-                type="search"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Buscar por usuario, nombre, rol o área…"
-                aria-label="Buscar cuentas"
-                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-brand-500 focus:outline-none"
-              />
-            </div>
-          )}
-        </div>
-        {usuarios.length === 0 ? (
-          <p className="text-sm text-slate-500">No hay cuentas todavía.</p>
-        ) : visibles.length === 0 ? (
-          <p className="text-sm text-slate-500">Ninguna cuenta coincide con «{busqueda.trim()}».</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {visibles.map((u) => (
-              <UsuarioRow key={u.id} usuario={u} onError={setError} />
-            ))}
-          </div>
-        )}
-      </section>
-
       <section className="flex flex-col gap-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
         <h2 className="text-sm font-medium text-slate-300">Agregar cuenta de área</h2>
 
@@ -483,6 +447,42 @@ export default function AdminUsuariosApp({ usuarios }: Props) {
         >
           {creando ? 'Creando…' : 'Crear cuenta'}
         </button>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-medium text-slate-300">
+            Cuentas existentes
+            {usuarios.length > 0 && (
+              <span className="ml-2 text-xs font-normal text-slate-500">
+                {visibles.length === usuarios.length ? usuarios.length : `${visibles.length} de ${usuarios.length}`}
+              </span>
+            )}
+          </h2>
+          {usuarios.length > 0 && (
+            <div className="relative w-full sm:w-72">
+              <input
+                type="search"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar por usuario, nombre, rol o área…"
+                aria-label="Buscar cuentas"
+                className="w-full rounded border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 placeholder:text-slate-600 focus:border-brand-500 focus:outline-none"
+              />
+            </div>
+          )}
+        </div>
+        {usuarios.length === 0 ? (
+          <p className="text-sm text-slate-500">No hay cuentas todavía.</p>
+        ) : visibles.length === 0 ? (
+          <p className="text-sm text-slate-500">Ninguna cuenta coincide con «{busqueda.trim()}».</p>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {visibles.map((u) => (
+              <UsuarioRow key={u.id} usuario={u} onError={setError} />
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
