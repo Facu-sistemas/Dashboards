@@ -12,6 +12,12 @@ export interface EspumadoMaiGuardado {
   actualizadoEn: string;
 }
 
+/** Supabase devuelve la marca como «…+00:00» y acá se guarda como «…Z»: se comparan como instantes, no como texto. */
+function mismoInstante(a: string | null, b: string | null): boolean {
+  if (!a || !b) return a === b;
+  return new Date(a).getTime() === new Date(b).getTime();
+}
+
 export async function leerEspumadoMai(): Promise<{ disponible: boolean; guardado: EspumadoMaiGuardado | null }> {
   const { data, error } = await getSupabaseAdminClient().from('espumado_mai_estado').select('datos, actualizado_por, updated_at').eq('id', 1).maybeSingle();
   if (error) {
@@ -26,7 +32,7 @@ export async function guardarEspumadoMai(datos: unknown, usuario: string, base: 
   const db = getSupabaseAdminClient();
   const { data: actual, error: eSel } = await db.from('espumado_mai_estado').select('updated_at').eq('id', 1).maybeSingle();
   if (eSel) throw new Error(eSel.message);
-  if (actual && actual.updated_at !== base) return { conflicto: true };
+  if (actual && !mismoInstante(actual.updated_at, base)) return { conflicto: true };
   const ahora = new Date().toISOString();
   const { error } = await db.from('espumado_mai_estado').upsert({ id: 1, datos, actualizado_por: usuario, updated_at: ahora });
   if (error) throw new Error(error.message);

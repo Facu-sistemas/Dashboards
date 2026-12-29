@@ -261,8 +261,18 @@ function DotacionInner() {
   const guardarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoy = hoyAr();
 
+  /** Última versión guardada que vio esta pantalla, el estado vigente y los cambios que todavía no se confirmaron en el servidor. */
+  const baseRef = useRef<string | null>(null);
+  const estRef = useRef<EstadoDotacion | null>(null);
+  const pendRef = useRef<Array<{ fn: (e: EstadoDotacion) => void; msg?: string }>>([]);
+  const guardandoRef = useRef(false);
+
   useEffect(() => {
-    if (data && est === null) setEst(data.estado);
+    if (data && est === null) {
+      baseRef.current = data.actualizado;
+      estRef.current = data.estado;
+      setEst(data.estado);
+    }
   }, [data, est]);
 
   const personas = data?.personas ?? [];
@@ -338,34 +348,97 @@ function DotacionInner() {
     }
   }
 
-  function guardarSoon(nuevo: EstadoDotacion) {
+  function aplicarCambio(base: EstadoDotacion, c: { fn: (e: EstadoDotacion) => void; msg?: string }): EstadoDotacion {
+    const n: EstadoDotacion = JSON.parse(JSON.stringify(base));
+    c.fn(n);
+    if (c.msg) n.historial = [{ f: new Date().toISOString(), msg: c.msg, por: '' }, ...(n.historial ?? [])].slice(0, MAX_HISTORIAL_DOTACION);
+    return n;
+  }
+
+  /** Lee lo último del servidor y le vuelve a aplicar lo que esta pantalla hizo y todavía no se había guardado. */
+  async function traerYReaplicar(): Promise<boolean> {
+    const res = await fetch('/api/dotacion', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    const json = (await res.json()) as { ok: boolean; data?: DotacionResult };
+    if (!res.ok || !json.ok || !json.data?.disponible) return false;
+    baseRef.current = json.data.actualizado;
+    let e = json.data.estado;
+    for (const c of pendRef.current) e = aplicarCambio(e, c);
+    estRef.current = e;
+    setEst(e);
+    return true;
+  }
+
+  async function guardarAhora() {
+    if (guardandoRef.current) return;
+    guardandoRef.current = true;
+    setEstadoGuardado('Guardando…');
+    let otraVez = false;
+    try {
+      for (let intento = 0; intento < 4; intento++) {
+        const actual = estRef.current;
+        if (!actual) return;
+        const cuantos = pendRef.current.length;
+        const res = await fetch('/api/dotacion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...actual, base: baseRef.current }) });
+        const json = (await res.json()) as { ok: boolean; error?: string; data?: { actualizado?: string } };
+        if (res.ok && json.ok) {
+          if (json.data?.actualizado) baseRef.current = json.data.actualizado;
+          pendRef.current.splice(0, cuantos);
+          if (estRef.current === actual) setEstadoGuardado('Guardado');
+          else otraVez = true;
+          return;
+        }
+        if (!String(json.error ?? '').startsWith('CONFLICTO')) throw new Error(json.error ?? 'No se pudo guardar');
+        if (!(await traerYReaplicar())) throw new Error('no se pudo leer lo último guardado');
+      }
+      throw new Error('otra persona está guardando al mismo tiempo; recargá la página');
+    } catch (e) {
+      setEstadoGuardado(`No se pudo guardar: ${(e as Error).message}`);
+    } finally {
+      guardandoRef.current = false;
+      if (otraVez) guardarSoon();
+    }
+  }
+
+  function guardarSoon() {
     if (!data?.disponible) {
       setEstadoGuardado('No se puede guardar: falta crear la tabla dotacion_estado en Supabase');
       return;
     }
     setEstadoGuardado('Guardando…');
     if (guardarTimer.current) clearTimeout(guardarTimer.current);
-    guardarTimer.current = setTimeout(async () => {
-      try {
-        const res = await fetch('/api/dotacion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nuevo) });
-        const json = (await res.json()) as { ok: boolean; error?: string };
-        if (!res.ok || !json.ok) throw new Error(json.error ?? 'No se pudo guardar');
-        setEstadoGuardado('Guardado');
-      } catch (e) {
-        setEstadoGuardado(`No se pudo guardar: ${(e as Error).message}`);
-      }
-    }, 600);
+    guardarTimer.current = setTimeout(() => void guardarAhora(), 600);
   }
 
   function mut(fn: (e: EstadoDotacion) => void, msg?: string) {
-    if (!est) return;
-    const nuevo: EstadoDotacion = JSON.parse(JSON.stringify(est));
-    fn(nuevo);
-    if (msg) nuevo.historial = [{ f: new Date().toISOString(), msg, por: '' }, ...(nuevo.historial ?? [])].slice(0, MAX_HISTORIAL_DOTACION);
+    const base = estRef.current;
+    if (!base) return;
+    const c = { fn, msg };
+    const nuevo = aplicarCambio(base, c);
+    pendRef.current.push(c);
+    estRef.current = nuevo;
     setEst(nuevo);
     setAviso(msg ?? '');
-    guardarSoon(nuevo);
+    guardarSoon();
   }
+
+  /* Pantalla abierta mucho rato: si no hay nada sin guardar, se actualiza sola con lo que cambiaron los demás. */
+  useEffect(() => {
+    const t = setInterval(async () => {
+      if (pendRef.current.length > 0 || guardandoRef.current || document.hidden) return;
+      try {
+        const res = await fetch('/api/dotacion', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+        const json = (await res.json()) as { ok: boolean; data?: DotacionResult };
+        if (!res.ok || !json.ok || !json.data?.disponible || pendRef.current.length > 0 || guardandoRef.current) return;
+        if (json.data.actualizado && baseRef.current && new Date(json.data.actualizado).getTime() === new Date(baseRef.current).getTime()) return;
+        baseRef.current = json.data.actualizado;
+        estRef.current = json.data.estado;
+        setEst(json.data.estado);
+      } catch {
+        /* se reintenta en el próximo ciclo */
+      }
+    }, 30000);
+    return () => clearInterval(t);
+  }, []);
 
   /** Mueve un puesto a la posición de otro (en la misma línea o en otra); el titular lo acompaña porque se asigna por id de puesto. */
   function moverPuesto(origenId: string, destinoId: string) {

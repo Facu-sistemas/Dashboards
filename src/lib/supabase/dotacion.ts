@@ -41,9 +41,22 @@ export async function leerEstadoDotacion(): Promise<{ disponible: boolean; estad
   };
 }
 
-export async function guardarEstadoDotacion(estado: EstadoDotacion, usuario: string): Promise<void> {
-  const { error } = await getSupabaseAdminClient()
-    .from('dotacion_estado')
-    .upsert({ clave: CLAVE, valor: estado, actualizado_por: usuario, updated_at: new Date().toISOString() });
+function mismoInstante(a: string | null, b: string | null): boolean {
+  if (!a || !b) return a === b;
+  return new Date(a).getTime() === new Date(b).getTime();
+}
+
+/**
+ * Guarda el estado completo. `base` es la marca de la última versión que vio quien guarda: si otra persona guardó en el medio devuelve
+ * `conflicto` y no escribe (la pantalla vuelve a leer y reaplica lo que hizo esa persona).
+ */
+export async function guardarEstadoDotacion(estado: EstadoDotacion, usuario: string, base: string | null): Promise<{ conflicto: true } | { conflicto: false; actualizado: string }> {
+  const db = getSupabaseAdminClient();
+  const { data: actual, error: eSel } = await db.from('dotacion_estado').select('updated_at').eq('clave', CLAVE).maybeSingle();
+  if (eSel) throw new Error(eSel.message);
+  if (actual && !mismoInstante(String(actual.updated_at), base)) return { conflicto: true };
+  const ahora = new Date().toISOString();
+  const { error } = await db.from('dotacion_estado').upsert({ clave: CLAVE, valor: estado, actualizado_por: usuario, updated_at: ahora });
   if (error) throw new Error(error.message);
+  return { conflicto: false, actualizado: ahora };
 }

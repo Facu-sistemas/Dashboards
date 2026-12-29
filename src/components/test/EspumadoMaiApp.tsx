@@ -160,7 +160,7 @@ function EspumadoMaiInner() {
         const r = await fetch('/api/espumado-mai-estado', { headers: { Accept: 'application/json' }, cache: 'no-store' });
         const j = await r.json();
         if (!r.ok || !j.ok || !j.data.disponible || pendientes.current.length > 0) return;
-        if (j.data.actualizadoEn === baseRef.current) return;
+        if (baseRef.current && new Date(j.data.actualizadoEn).getTime() === new Date(baseRef.current).getTime()) return;
         baseRef.current = j.data.actualizadoEn;
         const e = armar(j.data.datos);
         stRef.current = e;

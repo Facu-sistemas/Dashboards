@@ -39,6 +39,7 @@ const bodySchema = z.object({
   asig: z.record(z.string(), z.number().int()),
   roles: z.record(z.string(), rol),
   cubre: z.record(z.string(), z.number().int()),
+  base: z.string().max(60).nullable().optional(),
   historial: z.array(z.object({ f: z.string().max(40), msg: z.string().max(240), por: z.string().max(80) })).max(MAX_HISTORIAL_DOTACION).optional(),
 });
 
@@ -57,11 +58,13 @@ export const POST: APIRoute = async (context) => {
     const parsed = bodySchema.safeParse(body);
     if (!parsed.success) throw new ApiValidationError(parsed.error.issues.map((i) => i.message).join('; '));
     const usuario = context.locals.usuario!.username;
-    const datos = { ...parsed.data, historial: (parsed.data.historial ?? []).map((h) => ({ ...h, por: h.por || usuario })) };
-    await guardarEstadoDotacion(datos, usuario);
+    const { base, ...resto } = parsed.data;
+    const datos = { ...resto, historial: (resto.historial ?? []).map((h) => ({ ...h, por: h.por || usuario })) };
+    const r = await guardarEstadoDotacion(datos, usuario, base ?? null);
+    if (r.conflicto) throw new ApiValidationError('CONFLICTO: otra persona guardó cambios mientras tenías la pantalla abierta');
     // Foto del préstamo del día con lo recién guardado (para la Productividad). No falla el guardado si no se puede.
     invalidateByPrefix('dotacion-odoo');
     await registrarFotoPrestamos(context.locals.usuario!.username, true);
-    return { guardado: true };
+    return { guardado: true, actualizado: r.actualizado };
   });
 };
