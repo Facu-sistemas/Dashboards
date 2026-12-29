@@ -805,7 +805,7 @@ export const INDICADORES: Indicador[] = [
     nombre: "Avance del SGC ISO 9001",
     descripcion: "Implementación del sistema de gestión, promedio de las áreas",
     unidad: '%',
-    decimales: 0,
+    decimales: 2,
     objetivo: 80,
     direccion: '+',
     tolerancia: 0.375,
