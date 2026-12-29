@@ -3,6 +3,7 @@ import { getNumerosFinanzas } from '@/lib/odoo/finanzas-numeros';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 import { handleApiRoute, jsonResponse } from '@/lib/api-helpers';
 import { forzarSincronizacion } from '@/lib/odoo/forzar-sync';
+import { conGuardado } from '@/lib/gerencia-cache';
 
 export const prerender = false;
 
@@ -20,5 +21,5 @@ export const GET: APIRoute = async ({ url, locals }) => {
   if (url.searchParams.get('refresh') === '1') forzarSincronizacion(['finanzas-numeros:', 'search_read::', 'read_group::', 'bcra:']);
   const e = url.searchParams.get('empresa');
   const empresa = e === 'frontera' || e === 'presupuesto' ? e : 'ambas';
-  return handleApiRoute(() => getNumerosFinanzas(year, empresa));
+  return handleApiRoute(() => conGuardado(url, `finanzas-numeros:${year}:${empresa}`, () => getNumerosFinanzas(year, empresa)));
 };
