@@ -1,0 +1,15 @@
+---
+import PlanificadorCargasApp from './PlanificadorCargasApp';
+---
+
+<div>
+  <header class="mb-6">
+    <h2 class="text-lg font-semibold text-slate-100">Planificador de cargas</h2>
+    <p class="mt-1 text-sm text-slate-400">
+      Qué camiones se pueden armar hoy y en los próximos tres días hábiles, por zona, con el stock del depósito y las órdenes de producción planificadas.
+      Es una simulación de solo lectura: no reserva, no asigna ni confirma cargas en Odoo. La decisión de despacho es de Logística.
+    </p>
+  </header>
+
+  <PlanificadorCargasApp client:load />
+</div>

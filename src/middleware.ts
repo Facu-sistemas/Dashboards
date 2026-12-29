@@ -23,6 +23,7 @@ const PUBLIC_PATHS = new Set([
   '/api/cron/calidad-sgc-cierre',
   '/api/cron/tablero-central-cierre',
   '/api/cron/rrhh-postulaciones-limpieza',
+  '/api/cron/planificador-cargas-foto',
   '/api/postulaciones',
 ]);
 // Portal de empleados: entra con la cara y tiene su propia sesión (cookie firmada, ver lib/empleado-sesion.ts);

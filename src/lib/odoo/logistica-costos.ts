@@ -32,7 +32,7 @@ const TTL_ABIERTO_MS = 2 * 60_000;
 const TTL_CERRADO_MS = 6 * 60 * 60_000;
 
 /** Km tope de cada banda de flete (% del flete cobrado según la región del cliente) — tabla "Porcentajes de Cobro" del Power BI. */
-const KM_TOPE_BANDA: Record<string, number> = { '0': 0, '5': 400, '8.75': 650, '12.5': 1100, '16.2': 1450, '20': 1700, '25': 2200 };
+export const KM_TOPE_BANDA: Record<string, number> = { '0': 0, '5': 400, '8.75': 650, '12.5': 1100, '16.2': 1450, '20': 1700, '25': 2200 };
 
 const mesActual = () => getArgentinaTodayIso().slice(0, 7);
 const ttl = (mes: string) => (mes < mesActual() ? TTL_CERRADO_MS : TTL_ABIERTO_MS);
@@ -261,13 +261,13 @@ export interface CostoM3Mes {
   m3SinRegion: number;
 }
 
-interface Tarifa {
+export interface Tarifa {
   proveedor: string;
   desde: string;
   hasta: string | null;
   costo: number;
 }
-const tarifaVigente = (tarifas: Tarifa[], proveedor: string | null, fecha: string): number => {
+export const tarifaVigente = (tarifas: Tarifa[], proveedor: string | null, fecha: string): number => {
   if (!proveedor) return 0;
   const m = tarifas.filter((t) => t.proveedor === proveedor && t.desde <= fecha && (!t.hasta || t.hasta >= fecha));
   return m.length ? Math.max(...m.map((t) => t.costo)) : 0;

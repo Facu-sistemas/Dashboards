@@ -231,6 +231,7 @@ export const AREAS: AreaConfig[] = [
     icon: ICONS.truck,
     tabs: [
       { slug: 'avance-carga', name: 'Avance de carga' },
+      { slug: 'planificador-cargas', name: 'Planificador de cargas' },
       { slug: 'despachos', name: 'Pendientes de despacho' },
       { slug: 'cumplimiento', name: 'Cumplimiento de entrega' },
       { slug: 'kanban', name: 'Kanban' },

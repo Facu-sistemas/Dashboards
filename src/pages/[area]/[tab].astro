@@ -68,6 +68,7 @@ import CumplimientoTab from '@/components/logistica/CumplimientoTab.astro';
 import MapaDestinosTab from '@/components/logistica/MapaDestinosTab.astro';
 import KanbanTab from '@/components/logistica/KanbanTab.astro';
 import AvanceCargaTab from '@/components/logistica/AvanceCargaTab.astro';
+import PlanificadorCargasTab from '@/components/logistica/PlanificadorCargasTab.astro';
 import EmbalajeTab from '@/components/logistica/EmbalajeTab.astro';
 import EntregasTab from '@/components/logistica/EntregasTab.astro';
 import CostosLogisticosTab from '@/components/logistica/CostosLogisticosTab.astro';
@@ -223,6 +224,7 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {area.slug === 'test' && tabSlug === 'mapa-destinos' && <MapaDestinosTab />}
   {area.slug === 'logistica' && tabSlug === 'kanban' && <KanbanTab />}
   {area.slug === 'logistica' && tabSlug === 'avance-carga' && <AvanceCargaTab />}
+  {area.slug === 'logistica' && tabSlug === 'planificador-cargas' && <PlanificadorCargasTab />}
   {area.slug === 'planta' && tabSlug === 'embalaje' && <EmbalajeTab />}
   {area.slug === 'logistica' && tabSlug === 'entregas' && <EntregasTab />}
   {area.slug === 'logistica' && tabSlug === 'costos-logisticos' && <CostosLogisticosTab />}
