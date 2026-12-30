@@ -21,6 +21,9 @@ export interface InsumoVivo {
   productId: number;
   nombre: string;
   como: 'nombre' | 'equivalencia';
+  /** Stock a mano, con lo reservado incluido: es el que cierra con el pronosticado de Odoo. */
+  aMano: number;
+  /** Stock libre (a mano − reservado): con este se calculan la cobertura y la fecha de quiebre. */
   disp: number;
   entrante: number;
   saliente: number;
@@ -246,7 +249,7 @@ export async function getAvisoQuiebreVivo(
   for (const [sku, { i, como }] of cruce) {
     porSku[sku] = {
       productId: i.productId, nombre: i.nombre, como,
-      disp: r2(i.disponible), entrante: r2(i.entrante), saliente: r2(i.saliente), pronosticada: r2(i.pronosticada), costo: i.costo,
+      aMano: r2(i.aMano), disp: r2(i.disponible), entrante: r2(i.entrante), saliente: r2(i.saliente), pronosticada: r2(i.pronosticada), costo: i.costo,
       ocs: ocs.get(i.productId) ?? [],
       consSem: cons ? r2(((cons.hist.get(i.productId) ?? 0) / DIAS_CONSUMO) * 7) : 0,
       sinPlanificar: cons ? r2(cons.sinPlan.get(i.productId) ?? 0) : 0,

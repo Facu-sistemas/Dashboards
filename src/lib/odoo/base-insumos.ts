@@ -10,6 +10,9 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 export interface InsumoBase {
   productId: number;
   nombre: string;
+  /** Stock a mano (`qty_available`), con lo reservado incluido. Pronosticada = a mano + entrante − saliente. */
+  aMano: number;
+  /** Stock libre (`free_qty`): a mano menos lo reservado. */
   disponible: number;
   entrante: number;
   saliente: number;
@@ -98,6 +101,7 @@ export async function getBaseInsumos(ambito: 'mp' | 'reventa' | 'todo' = 'mp'): 
       .map((p) => ({
         productId: p.id,
         nombre: p.display_name,
+        aMano: p.qty_available,
         disponible: p.free_qty,
         entrante: p.incoming_qty,
         saliente: p.outgoing_qty,

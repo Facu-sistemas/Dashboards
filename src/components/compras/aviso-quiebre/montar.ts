@@ -12,6 +12,8 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
   const fd = s => { if (!s) return '–'; const d = pd(s); return d.getDate() + ' ' + MES[d.getMonth()]; };
   const days = s => Math.round((pd(s) - pd(V)) / 864e5);
   const nf = (x, dec) => (x == null ? '–' : Number(x).toLocaleString('es-AR', {maximumFractionDigits: dec == null ? (Math.abs(x) < 10 ? 1 : 0) : dec}));
+  /* Dos decimales, para que la cuenta del hover cierre a la vista. */
+  const n2 = x => Number(x).toLocaleString('es-AR', {maximumFractionDigits: 2});
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const hoyD = new Date(); const HOY = hoyD.getFullYear() + '-' + String(hoyD.getMonth()+1).padStart(2,'0') + '-' + String(hoyD.getDate()).padStart(2,'0');
   const HORA = opts.vivo && opts.vivo.leidoEn ? new Date(opts.vivo.leidoEn).toLocaleTimeString('es-AR', {timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit'}) : '';
@@ -63,25 +65,26 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
         '<div class="col"><span class="tag">Qué entra</span><b>Todo lo que Odoo dice hoy</b>' +
           '<p>La lista son los insumos de <b>Materia Prima activos con consumo en los últimos 180 días</b>. El <b>origen</b> sale del país del proveedor, la <b>clase ABC</b> del consumo en $ y el <b>lead time</b> es el real: percentil 80 de los días entre confirmar la orden y recibirla en el último año. Con menos de 3 recepciones se usa un valor por origen (Local 14 días, Brasil 40, China 90). El <b>período de aviso</b> por origen es un parámetro fijo.</p></div>' +
         '<div class="col"><span class="tag">En vivo</span><b>' + (VIVO ? 'Odoo, leído hoy a las ' + HORA : 'Odoo no respondió') + '</b>' +
-          '<p>Lo que se lee de Odoo <b>hoy</b>: stock disponible, entrante, costo y órdenes de compra pendientes. Con eso se <b>recalculan el nivel y la fecha de quiebre</b>. Se refresca solo cada 5 minutos, o al momento con el botón <b>Forzar sincronización</b>.</p>' +
+          '<p>Lo que se lee de Odoo <b>hoy</b>: stock a mano y reservado, entrante, saliente, pronóstico, costo y órdenes de compra pendientes. Con eso se <b>recalculan el nivel y la fecha de quiebre</b>. Se refresca solo cada 5 minutos, o al momento con el botón <b>Forzar sincronización</b>.</p>' +
           '</div>' +
       '</div>' +
       '<p class="live" id="avq-live"></p>' +
       '<p class="live" id="avq-sig"></p>' +
       '<details class="uso"><summary>Cómo se usa</summary><ol>' +
         '<li><b>Empezá por los rojos</b> ("Va a faltar"): se quedan sin stock antes de que pueda llegar una compra nueva. Después los naranjas y por último los amarillos.</li>' +
-        '<li><b>Mirá la cobertura.</b> En cada insumo se ve el stock de hoy de Odoo y cuántos días cubre con el consumo semanal. Si cubre menos que el lead time, la etiqueta "calculado en vivo" lo marca.</li>' +
+        '<li><b>Mirá la cobertura.</b> En cada insumo se ve el stock de hoy de Odoo y cuántos días cubre el stock libre (lo que no está reservado) con el consumo semanal. Si cubre menos que el lead time, la etiqueta "calculado en vivo" lo marca.</li>' +
         '<li><b>Mirá las órdenes de compra.</b> Las marcadas "vencida" son las que conviene reclamar al proveedor; las "ya no figuran pendientes" se recibieron o se cerraron.</li>' +
         '<li><b>Marcá el estado de gestión</b> de cada insumo: <i>En gestión</i> cuando ya hay una compra o un cambio en marcha, <i>Resuelto</i> cuando ya no falta. Dejá una nota corta de qué se hizo. Lo ve todo el equipo, y las tarjetas cuentan cuántos siguen sin gestionar.</li>' +
       '</ol></details>' +
     '</section>' +
     '<section class="how"><h2>Cómo se arma este aviso</h2><ul>' +
-      '<li>Fecha de quiebre = día en que el stock disponible llega a cero, descontando el consumo diario (consumo semanal / 7) y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Se recalcula en vivo</b> con el stock y las órdenes de hoy; el consumo semanal es el promedio de los últimos 180 días de consumo real en órdenes de fabricación de Odoo.</li>' +
+      '<li>Fecha de quiebre = día en que el stock libre (a mano menos reservado) llega a cero, descontando el consumo diario (consumo semanal / 7) y sumando las entregas de las órdenes de compra en la fecha prevista. <b>Se recalcula en vivo</b> con el stock y las órdenes de hoy; el consumo semanal es el promedio de los últimos 180 días de consumo real en órdenes de fabricación de Odoo.</li>' +
       '<li>Rojo: aun si llegaran hoy las entregas atrasadas, el stock se termina antes de que pueda llegar una compra nueva (lead time del origen). Se recalcula en vivo.</li>' +
       '<li>Naranja: hay órdenes atrasadas y, sin ellas, faltaría dentro del período de aviso; se evita solo si el proveedor entrega. La fecha mostrada es la del quiebre si no entrega.</li>' +
       '<li>Amarillo: faltaría dentro del período de aviso, pero una compra emitida antes de la fecha indicada llega a tiempo.</li>' +
       '<li>Período de aviso: ' + Object.keys(ESTADO.ventanas || {}).map(k => k + ' ' + Math.round(ESTADO.ventanas[k] / 7) + ' semanas').join(', ') + '. No incluye insumos archivados ni sin consumo en los últimos 180 días.</li>' +
-      '<li><b>Odoo</b>: stock disponible de hoy y órdenes de compra confirmadas con unidades pendientes de recibir. La lista se arma sola: un insumo que se archiva o deja de consumirse sale del aviso.</li>' +
+      '<li>Pronóstico = stock hoy + entrante − saliente, el mismo «Pronosticado» de Odoo. Lo reservado no se resta aparte: ya está dentro del saliente.</li>' +
+      '<li><b>Odoo</b>: stock de hoy y órdenes de compra confirmadas con unidades pendientes de recibir. La lista se arma sola: un insumo que se archiva o deja de consumirse sale del aviso.</li>' +
       '<li>El estado de gestión es compartido: queda registrado con tu usuario y la fecha, y vale para ese insumo mientras siga en el aviso.</li>' +
     '</ul></section></div>';
 
@@ -175,7 +178,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     let sen = '';
     if (a.dyn && a.foto.nivel !== a.nivel) sen += '<div class="sig"><span class="tag">calculado en vivo</span> <b>El nivel cambió desde la foto</b>: era <b>' + LBL[a.foto.nivel] + '</b> y con el stock y las órdenes de hoy es <b>' + LBL[a.nivel] + '</b>.</div>';
     if (repuesto(a)) sen += '<div class="sig ok"><span class="tag">calculado en vivo</span> <b>Stock repuesto desde la foto</b>: de ' + nf(a.disp) + ' a ' + nf(v.disp) + ' u. El nivel de arriba sigue siendo el del plan de la foto.</div>';
-    if (senal(a)) sen += '<div class="sig mal"><span class="tag">calculado en vivo</span> <b>Cobertura de ' + nf(cobDias(a, v)) + ' días, menor al lead time de ' + a.lead_dias + ' días</b> (stock de hoy / consumo semanal). Señal adicional: no cambia el nivel.</div>';
+    if (senal(a)) sen += '<div class="sig mal"><span class="tag">calculado en vivo</span> <b>Cobertura de ' + nf(cobDias(a, v)) + ' días, menor al lead time de ' + a.lead_dias + ' días</b> (stock libre de hoy / consumo semanal). Señal adicional: no cambia el nivel.</div>';
     return '<div class="vv"><span class="tag">en vivo</span> ' + partes.join(' ') + '</div>' + sen;
   }
   function nums(a, v){
@@ -183,7 +186,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     if (!v) return '<div class="nums">stock ' + nf(a.disp) + ' <span class="foto">(foto)</span>' + cons + '</div>';
     const cambio = Math.abs(v.disp - a.disp) > 0.05;
     const c = cobDias(a, v);
-    return '<div class="nums">stock hoy <b>' + nf(v.disp) + '</b> <span class="tag">en vivo</span>' + (cambio ? ' (foto: ' + nf(a.disp) + ')' : '') + cons + (c !== null ? ' · cubre ' + nf(c) + ' días' : '') +
+    return '<div class="nums">stock hoy <b>' + nf(v.aMano) + '</b> <span class="tag">en vivo</span> · reservado ' + nf(v.aMano - v.disp) + ' · libre <b>' + nf(v.disp) + '</b>' + (cambio ? ' (foto: ' + nf(a.disp) + ')' : '') + cons + (c !== null ? ' · el libre cubre ' + nf(c) + ' días' : '') +
       '<br>entrante ' + nf(v.entrante) + ' · saliente ' + nf(v.saliente) + ' · pronosticado ' + nf(v.pronosticada) + ' · costo $ ' + fU(v.costo) +
       (a.costo && Math.abs(v.costo - a.costo) / a.costo > 0.05 ? ' <span class="foto">(foto: $ ' + fU(a.costo) + ')</span>' : '') + '</div>';
   }
@@ -191,7 +194,7 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     let rel;
     if (a.dyn){
       const d = Math.round((pd(a.quiebre) - pd(HOY)) / 864e5);
-      rel = (v => v && v.disp <= 0)(vivoDe(a)) ? 'sin stock hoy' : (d <= 0 ? 'hoy' : 'en ' + d + (d === 1 ? ' día' : ' días'));
+      rel = (v => v && v.disp <= 0)(vivoDe(a)) ? 'sin stock libre hoy' : (d <= 0 ? 'hoy' : 'en ' + d + (d === 1 ? ' día' : ' días'));
     } else {
       const d = days(a.quiebre);
       rel = a.disp <= 0 ? 'sin stock en la foto' : (d <= 0 ? 'ese día' : 'a ' + d + (d === 1 ? ' día' : ' días') + ' de la foto');
@@ -222,14 +225,15 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
     const s = document.createElement('section'); s.className = 'grp';
     s.innerHTML = '<h2>' + LBL[SEL] + ' <small>' + L.length + ' insumos</small></h2>' +
       '<div class="tw"><table class="tb ' + SEL + '"><thead><tr>' +
-      '<th class="l" title="Insumo del aviso, con categoría, línea y origen">Insumo</th>' +
-      '<th class="l" title="Fecha en que el stock llega a cero con el consumo y las órdenes de hoy">Quiebre</th>' +
-      '<th title="Stock disponible hoy en Odoo">Stock hoy</th>' +
-      '<th title="Lo que está por entrar según Odoo">Entrante</th>' +
-      '<th title="Lo que Odoo descuenta como salida">Saliente</th>' +
-      '<th title="Pronosticado de Odoo: stock + entrante − saliente">Pronóstico</th>' +
-      '<th title="Días que cubre el stock de hoy con el consumo semanal de Odoo">Cubre (días)</th>' +
-      '<th class="l" title="Qué se está haciendo con este insumo. Lo ve todo el equipo.">Gestión</th></tr></thead><tbody></tbody></table></div>';
+      '<th class="l" title="Producto de Odoo, categoría Materia Prima, activo y con consumo en los últimos 180 días.&#10;De Odoo: Inventario > Productos.">Insumo</th>' +
+      '<th class="l" title="Fecha en que el stock libre llega a cero.&#10;Fórmula: se parte de stock hoy − reservado, se resta cada día el consumo diario (consumo semanal ÷ 7) y se suma cada orden de compra pendiente en su fecha prevista.&#10;En «Va a faltar» se supone que las órdenes vencidas llegan hoy; en los otros niveles, que no llegan.&#10;De Odoo: stock del producto, órdenes de compra confirmadas sin recibir y consumo de órdenes de fabricación de los últimos 180 días.">Quiebre</th>' +
+      '<th title="Todo lo que hay físicamente en el depósito, incluido lo reservado.&#10;De Odoo: campo «A mano» del producto (qty_available).">Stock hoy</th>' +
+      '<th title="Parte del stock de hoy ya apartada para órdenes de fabricación o entregas.&#10;Fórmula: a mano (qty_available) − libre (free_qty) del producto en Odoo.&#10;No se resta en el pronóstico porque ya está dentro del saliente.">Reservado</th>' +
+      '<th title="Lo que está por entrar: movimientos de stock pendientes hacia el depósito, como las recepciones de compras.&#10;De Odoo: campo «Entrante» del producto (incoming_qty).">Entrante</th>' +
+      '<th title="Lo que está por salir: movimientos de stock pendientes desde el depósito, como el consumo de órdenes de fabricación. Incluye lo reservado.&#10;De Odoo: campo «Saliente» del producto (outgoing_qty).">Saliente</th>' +
+      '<th title="Lo que va a quedar cuando entre y salga todo lo pendiente.&#10;Fórmula: stock hoy + entrante − saliente.&#10;De Odoo: campo «Pronosticado» del producto (virtual_available).&#10;Puede ser positivo y faltar igual, si lo que entra llega después de la fecha de quiebre.">Pronóstico</th>' +
+      '<th title="Días que alcanza el stock libre, sin contar compras en camino.&#10;Fórmula: (stock hoy − reservado) ÷ (consumo semanal ÷ 7).&#10;Consumo semanal: lo consumido en órdenes de fabricación de Odoo en los últimos 180 días ÷ 180 × 7.">Cubre (días)</th>' +
+      '<th class="l" title="Qué se está haciendo con este insumo. Lo ve todo el equipo.&#10;Se carga a mano en esta pantalla, abriendo el insumo. No viene de Odoo.">Gestión</th></tr></thead><tbody></tbody></table></div>';
     const tb = s.querySelector('tbody');
     for (const a of L){
       const g = gDe(a.sku), v = vivoDe(a), c = cobDias(a, v), abierto = ABIERTOS.has(a.sku);
@@ -238,17 +242,18 @@ export function montarAvisoQuiebre(root, ESTADO, opts = {}){
         '<th class="l" scope="row"><button type="button" class="exp" aria-expanded="' + abierto + '"><span aria-hidden="true">' + (abierto ? '▾' : '▸') + '</span> ' + esc(a.sku) + '</button>' +
           '<div class="meta">' + esc(a.cat) + '</div></th>' +
         '<td class="l"><b class="dt">' + fd(a.quiebre) + '</b></td>' +
-        '<td>' + nf(v ? v.disp : a.disp) + (v ? '' : ' <span class="foto">(foto)</span>') + '</td>' +
+        '<td>' + nf(v ? v.aMano : a.disp) + (v ? '' : ' <span class="foto">(foto)</span>') + '</td>' +
+        '<td' + (v ? ' title="A mano ' + n2(v.aMano) + ' − libre ' + n2(v.disp) + ' = ' + n2(v.aMano - v.disp) + ' reservado"' : '') + '>' + (v ? nf(v.aMano - v.disp) : '–') + '</td>' +
         '<td>' + (v ? nf(v.entrante) : '–') + '</td>' +
         '<td>' + (v ? nf(v.saliente) : '–') + '</td>' +
-        '<td class="' + (v && v.pronosticada < 0 ? 'neg' : '') + '">' + (v ? nf(v.pronosticada) : '–') + '</td>' +
-        '<td>' + (c !== null ? nf(c) : '–') + '</td>' +
+        '<td class="' + (v && v.pronosticada < 0 ? 'neg' : '') + '"' + (v ? ' title="Stock hoy ' + n2(v.aMano) + ' + entrante ' + n2(v.entrante) + ' − saliente ' + n2(v.saliente) + ' = ' + n2(v.pronosticada) + '"' : '') + '>' + (v ? nf(v.pronosticada) : '–') + '</td>' +
+        '<td' + (c !== null ? ' title="Libre ' + n2(v.disp) + ' (stock hoy ' + n2(v.aMano) + ' − reservado ' + n2(v.aMano - v.disp) + ') ÷ consumo diario ' + n2(a.cons_sem / 7) + ' (' + n2(a.cons_sem) + ' por semana ÷ 7) = ' + n2(c) + ' días"' : '') + '>' + (c !== null ? nf(c) : '–') + '</td>' +
         '<td class="l"><span class="gst ' + (g ? g.estado : 'sin') + '"' + (g ? ' title="' + esc((g.usuario === yo ? 'Vos' : g.usuario) + (g.nota ? ': ' + g.nota : '')) + '"' : '') + '>' + (g ? EST[g.estado] : 'Sin gestionar') + '</span>' + (g && g.nota ? '<div class="meta">' + esc(g.nota) + '</div>' : '') + '</td>';
       tb.appendChild(tr);
       tr.querySelector('.exp').addEventListener('click', () => { if (abierto) ABIERTOS.delete(a.sku); else ABIERTOS.add(a.sku); render(); });
       if (!abierto) continue;
       const dt = document.createElement('tr'); dt.className = 'det';
-      dt.innerHTML = '<td colspan="8"><div class="it ' + SEL + '">' +
+      dt.innerHTML = '<td colspan="9"><div class="it ' + SEL + '">' +
         '<div>' + when(a) + nums(a, v) + '<div class="meta">' + esc(a.ori) + (a.abc ? ' · clase ' + esc(a.abc) : '') + '</div></div>' +
         '<div class="fix">' + why(a) + vivoTxt(a, v) + '</div>' +
         '<div class="ack"><label class="hint">Estado de gestión <select class="gsel"' + (habilitado ? '' : ' disabled title="Falta crear la tabla aviso_quiebre_gestion en Supabase"') + '>' +
