@@ -36,13 +36,15 @@ export async function leerPrestamos(desde: string, hasta: string): Promise<{ dis
   };
 }
 
-/** Guarda la foto de hoy. Nunca tira error: si falla (tabla inexistente, Odoo caído) solo avisa en el log. `forzar` salta el límite de 10 minutos. */
-export async function registrarFotoPrestamos(usuario = 'sistema', forzar = false): Promise<void> {
+/** Guarda la foto de `dia` (hoy, o un día pasado que se corrigió en Dotación). Nunca tira error: si falla (tabla inexistente, Odoo caído) solo avisa en el log. `forzar` salta el límite de 10 minutos. */
+export async function registrarFotoPrestamos(usuario = 'sistema', forzar = false, dia = getArgentinaTodayIso()): Promise<void> {
   if (!forzar && Date.now() - ultimaFoto < CADA_MS) return;
   ultimaFoto = Date.now();
   try {
-    const dia = getArgentinaTodayIso();
-    const [odoo, guardado] = await Promise.all([getDotacionOdoo(), leerEstadoDotacion()]);
+    // Un día futuro todavía no pasó, y más atrás de la ventana no se conocen las ausencias: ahí no hay foto que sacar.
+    if (dia > getArgentinaTodayIso()) return;
+    const [odoo, guardado] = await Promise.all([getDotacionOdoo(), leerEstadoDotacion(dia)]);
+    if (dia < odoo.desde) return;
     // Sin la tabla de dotación no hay estado real: una foto vacía diría «nadie prestado» y sería falso.
     if (!guardado.disponible) return;
     const prestamos = prestamosDelDia(guardado.estado, odoo.personas, odoo.ausencias, dia);

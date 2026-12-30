@@ -25,6 +25,15 @@ interface DotacionResult {
   disponible: boolean;
   estado: EstadoDotacion;
   actualizado: string | null;
+  /** false = todavía hay un solo estado para todos los días. */
+  porDia?: boolean;
+}
+
+/** Un cambio hecho en la pantalla; se vuelve a aplicar si otra persona guardó en el medio. */
+interface Cambio {
+  fn: (e: EstadoDotacion) => void;
+  msg?: string;
+  f: string;
 }
 
 type Vista = 'tablero' | 'ausencias' | 'personal';
@@ -264,13 +273,21 @@ function DotacionInner() {
   /** Última versión guardada que vio esta pantalla, el estado vigente y los cambios que todavía no se confirmaron en el servidor. */
   const baseRef = useRef<string | null>(null);
   const estRef = useRef<EstadoDotacion | null>(null);
-  const pendRef = useRef<Array<{ fn: (e: EstadoDotacion) => void; msg?: string }>>([]);
+  const pendRef = useRef<Cambio[]>([]);
   const guardandoRef = useRef(false);
+  /** Día que se está viendo y guardando. Cambia recién cuando lo pendiente del anterior quedó guardado. */
+  const diaRef = useRef(F);
+  /** Se pudo leer lo guardado: sin eso no se guarda, para no pisarlo con la estructura inicial. */
+  const disponibleRef = useRef(false);
+  const cambiandoRef = useRef(false);
+  const [cambiando, setCambiando] = useState(false);
+  const [errorGuardado, setErrorGuardado] = useState('');
 
   useEffect(() => {
     if (data && est === null) {
       baseRef.current = data.actualizado;
       estRef.current = data.estado;
+      disponibleRef.current = data.disponible;
       setEst(data.estado);
     }
   }, [data, est]);
@@ -348,60 +365,83 @@ function DotacionInner() {
     }
   }
 
-  function aplicarCambio(base: EstadoDotacion, c: { fn: (e: EstadoDotacion) => void; msg?: string }): EstadoDotacion {
+  function aplicarCambio(base: EstadoDotacion, c: Cambio): EstadoDotacion {
     const n: EstadoDotacion = JSON.parse(JSON.stringify(base));
     c.fn(n);
-    if (c.msg) n.historial = [{ f: new Date().toISOString(), msg: c.msg, por: '' }, ...(n.historial ?? [])].slice(0, MAX_HISTORIAL_DOTACION);
+    // El servidor rechaza textos de más de 240: uno largo no puede trabar el guardado de todo lo demás.
+    if (c.msg) n.historial = [{ f: c.f, msg: c.msg.slice(0, 240), por: '' }, ...(n.historial ?? [])].slice(0, MAX_HISTORIAL_DOTACION);
     return n;
   }
 
+  async function leerDia(dia: string): Promise<DotacionResult> {
+    const res = await fetch(`/api/dotacion?dia=${dia}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    exigirJson(res);
+    const json = (await res.json()) as { ok: boolean; data?: DotacionResult; error?: string };
+    if (!res.ok || !json.ok || !json.data?.disponible) throw new Error(json.error ?? 'no se pudo leer lo último guardado');
+    disponibleRef.current = true;
+    return json.data;
+  }
+
   /** Lee lo último del servidor y le vuelve a aplicar lo que esta pantalla hizo y todavía no se había guardado. */
-  async function traerYReaplicar(): Promise<boolean> {
-    const res = await fetch('/api/dotacion', { headers: { Accept: 'application/json' }, cache: 'no-store' });
-    const json = (await res.json()) as { ok: boolean; data?: DotacionResult };
-    if (!res.ok || !json.ok || !json.data?.disponible) return false;
-    baseRef.current = json.data.actualizado;
-    let e = json.data.estado;
+  async function traerYReaplicar(): Promise<void> {
+    const d = await leerDia(diaRef.current);
+    baseRef.current = d.actualizado;
+    let e = d.estado;
     for (const c of pendRef.current) e = aplicarCambio(e, c);
     estRef.current = e;
     setEst(e);
-    return true;
   }
 
   async function guardarAhora() {
     if (guardandoRef.current) return;
+    if (guardarTimer.current) clearTimeout(guardarTimer.current);
+    guardarTimer.current = null;
     guardandoRef.current = true;
     setEstadoGuardado('Guardando…');
+    setErrorGuardado('');
     let otraVez = false;
+    let reintentar = false;
     try {
       for (let intento = 0; intento < 4; intento++) {
         const actual = estRef.current;
         if (!actual) return;
         const cuantos = pendRef.current.length;
-        const res = await fetch('/api/dotacion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...actual, base: baseRef.current }) });
+        reintentar = true; // sin respuesta (red caída): se vuelve a probar solo
+        const res = await fetch('/api/dotacion', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ ...actual, dia: diaRef.current, base: baseRef.current }),
+          keepalive: true, // termina de enviarse aunque se cierre la pestaña
+        });
+        reintentar = res.status >= 500;
+        exigirJson(res);
         const json = (await res.json()) as { ok: boolean; error?: string; data?: { actualizado?: string } };
         if (res.ok && json.ok) {
           if (json.data?.actualizado) baseRef.current = json.data.actualizado;
           pendRef.current.splice(0, cuantos);
-          if (estRef.current === actual) setEstadoGuardado('Guardado');
+          if (pendRef.current.length === 0) setEstadoGuardado(`Guardado ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}`);
           else otraVez = true;
           return;
         }
-        if (!String(json.error ?? '').startsWith('CONFLICTO')) throw new Error(json.error ?? 'No se pudo guardar');
-        if (!(await traerYReaplicar())) throw new Error('no se pudo leer lo último guardado');
+        if (!String(json.error ?? '').startsWith('CONFLICTO')) throw new Error(json.error ?? 'error del servidor');
+        reintentar = true;
+        await traerYReaplicar();
       }
-      throw new Error('otra persona está guardando al mismo tiempo; recargá la página');
+      throw new Error('otra persona está guardando al mismo tiempo');
     } catch (e) {
-      setEstadoGuardado(`No se pudo guardar: ${(e as Error).message}`);
+      setEstadoGuardado('');
+      setErrorGuardado((e as Error).message);
+      if (reintentar) guardarTimer.current = setTimeout(() => void guardarAhora(), 10_000);
     } finally {
       guardandoRef.current = false;
-      if (otraVez) guardarSoon();
+      if (otraVez) guardarTimer.current = setTimeout(() => void guardarAhora(), 600);
     }
   }
 
   function guardarSoon() {
-    if (!data?.disponible) {
-      setEstadoGuardado('No se puede guardar: falta crear la tabla dotacion_estado en Supabase');
+    if (!disponibleRef.current) {
+      setEstadoGuardado('');
+      setErrorGuardado('no se pudo leer la tabla de dotación en Supabase; recargá la página');
       return;
     }
     setEstadoGuardado('Guardando…');
@@ -411,8 +451,8 @@ function DotacionInner() {
 
   function mut(fn: (e: EstadoDotacion) => void, msg?: string) {
     const base = estRef.current;
-    if (!base) return;
-    const c = { fn, msg };
+    if (!base || cambiandoRef.current) return;
+    const c: Cambio = { fn, msg: msg && diaRef.current !== hoyAr() ? `${msg} (para el ${dm(diaRef.current)})` : msg, f: new Date().toISOString() };
     const nuevo = aplicarCambio(base, c);
     pendRef.current.push(c);
     estRef.current = nuevo;
@@ -421,23 +461,90 @@ function DotacionInner() {
     guardarSoon();
   }
 
-  /* Pantalla abierta mucho rato: si no hay nada sin guardar, se actualiza sola con lo que cambiaron los demás. */
+  /** Espera a que no quede nada sin guardar. false = algo no se pudo guardar. */
+  async function terminarDeGuardar(): Promise<boolean> {
+    for (let i = 0; i < 150 && (guardandoRef.current || pendRef.current.length > 0); i++) {
+      if (guardandoRef.current) await new Promise((r) => setTimeout(r, 100));
+      else {
+        const antes = pendRef.current.length;
+        await guardarAhora();
+        if (pendRef.current.length >= antes) return false;
+      }
+    }
+    return pendRef.current.length === 0;
+  }
+
+  /** Cambia de día: primero termina de guardar el que se estaba viendo y después trae cómo quedó guardado el otro. */
+  async function irA(dia: string) {
+    if (cambiandoRef.current || dia === diaRef.current) return;
+    cambiandoRef.current = true;
+    setCambiando(true);
+    try {
+      if (!(await terminarDeGuardar())) {
+        setAviso('Hay cambios sin guardar en este día: no se cambió de fecha para no perderlos.');
+        return;
+      }
+      const d = await leerDia(dia);
+      diaRef.current = dia;
+      baseRef.current = d.actualizado;
+      estRef.current = d.estado;
+      setEst(d.estado);
+      setF(dia);
+      setAviso('');
+      setEstadoGuardado('');
+    } catch (e) {
+      setAviso(`No se pudo abrir el ${dm(dia)}: ${(e as Error).message}`);
+    } finally {
+      cambiandoRef.current = false;
+      setCambiando(false);
+    }
+  }
+
+  /* Pantalla abierta mucho rato: si no hay nada sin guardar, se actualiza sola con lo que cambiaron los demás. Si pasó la medianoche
+     mirando «hoy», pasa al día nuevo: lo que se cargue a la mañana no puede caer en el día anterior. */
   useEffect(() => {
+    let ultimoHoy = hoyAr();
     const t = setInterval(async () => {
-      if (pendRef.current.length > 0 || guardandoRef.current || document.hidden) return;
+      const ocupado = () => pendRef.current.length > 0 || guardandoRef.current || cambiandoRef.current;
+      if (ocupado() || document.hidden || !estRef.current) return;
+      const ahora = hoyAr();
+      if (ahora !== ultimoHoy) {
+        const mirabaHoy = diaRef.current === ultimoHoy;
+        ultimoHoy = ahora;
+        if (mirabaHoy) return void irA(ahora);
+      }
+      const dia = diaRef.current;
       try {
-        const res = await fetch('/api/dotacion', { headers: { Accept: 'application/json' }, cache: 'no-store' });
-        const json = (await res.json()) as { ok: boolean; data?: DotacionResult };
-        if (!res.ok || !json.ok || !json.data?.disponible || pendRef.current.length > 0 || guardandoRef.current) return;
-        if (json.data.actualizado && baseRef.current && new Date(json.data.actualizado).getTime() === new Date(baseRef.current).getTime()) return;
-        baseRef.current = json.data.actualizado;
-        estRef.current = json.data.estado;
-        setEst(json.data.estado);
+        const d = await leerDia(dia);
+        if (ocupado() || diaRef.current !== dia || d.actualizado === baseRef.current) return;
+        baseRef.current = d.actualizado;
+        estRef.current = d.estado;
+        setEst(d.estado);
       } catch {
         /* se reintenta en el próximo ciclo */
       }
     }, 30000);
     return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* Al salir de la página, lo pendiente se manda en ese momento en vez de esperar; si todavía no se confirmó, el navegador pregunta. */
+  useEffect(() => {
+    const mandar = () => {
+      if (document.hidden && pendRef.current.length > 0) void guardarAhora();
+    };
+    const avisar = (e: BeforeUnloadEvent) => {
+      if (pendRef.current.length === 0) return;
+      void guardarAhora();
+      e.preventDefault();
+    };
+    document.addEventListener('visibilitychange', mandar);
+    window.addEventListener('beforeunload', avisar);
+    return () => {
+      document.removeEventListener('visibilitychange', mandar);
+      window.removeEventListener('beforeunload', avisar);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /** Mueve un puesto a la posición de otro (en la misma línea o en otra); el titular lo acompaña porque se asigna por id de puesto. */
@@ -457,13 +564,19 @@ function DotacionInner() {
       : `${quienTxt} pasó de ${lo?.nombre} (lugar ${io + 1}) a ${ld?.nombre} (lugar ${lugarFinal})`;
     mut((x) => {
       let mov: PuestoDotacion | undefined;
+      let desde: { linea: (typeof x.lineas)[number]; i: number } | undefined;
       for (const l of x.lineas) {
         const i = l.puestos.findIndex((p) => p.id === origenId);
-        if (i >= 0) mov = l.puestos.splice(i, 1)[0];
+        if (i >= 0) {
+          mov = l.puestos.splice(i, 1)[0];
+          desde = { linea: l, i };
+        }
       }
       if (!mov) return;
       if (destinoId.startsWith('fin:')) {
-        x.lineas.find((l) => l.id === destinoId.slice(4))?.puestos.push(mov);
+        const fin = x.lineas.find((l) => l.id === destinoId.slice(4));
+        if (fin) fin.puestos.push(mov);
+        else desde?.linea.puestos.splice(desde.i, 0, mov); // el destino ya no existe (lo borró otra persona): el puesto vuelve a su lugar
         return;
       }
       for (const l of x.lineas) {
@@ -473,6 +586,8 @@ function DotacionInner() {
           return;
         }
       }
+      desde?.linea.puestos.splice(desde.i, 0, mov); // el puesto destino ya no existe: vuelve a su lugar
+
     }, msg);
   }
 
@@ -715,7 +830,8 @@ function DotacionInner() {
                                   }
                                   mut(
                                     (x) => {
-                                      x.lineas.find((y) => y.id === l.id)!.nombre = v;
+                                      const lin = x.lineas.find((y) => y.id === l.id);
+                                      if (lin) lin.nombre = v;
                                     },
                                     `${l.nombre} ahora se llama ${v}`
                                   );
@@ -780,7 +896,7 @@ function DotacionInner() {
                                 onClick={() =>
                                   mut(
                                     (x) => {
-                                      x.lineas.find((y) => y.id === l.id)!.puestos.push({ id: `${l.id}-${Math.random().toString(36).slice(2, 8)}`, rol: nuevoRol[l.id] ?? 'Operario' });
+                                      x.lineas.find((y) => y.id === l.id)?.puestos.push({ id: `${l.id}-${Math.random().toString(36).slice(2, 8)}`, rol: nuevoRol[l.id] ?? 'Operario' });
                                     },
                                     `Puesto de ${nuevoRol[l.id] ?? 'Operario'} agregado a ${l.nombre}`
                                   )
@@ -962,7 +1078,7 @@ function DotacionInner() {
                 <button
                   key={d}
                   onClick={() => {
-                    setF(d);
+                    void irA(d);
                     setVista('tablero');
                   }}
                   aria-label={`${dia(d)}: ${n} fuera`}
@@ -1150,16 +1266,16 @@ function DotacionInner() {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <button onClick={() => setF((d) => addD(d, -1))} aria-label="Día anterior" className="rounded border border-slate-700 px-2.5 py-1 text-slate-300 hover:text-slate-100">‹</button>
+          <button disabled={cambiando} onClick={() => void irA(addD(F, -1))} aria-label="Día anterior" className="rounded border border-slate-700 px-2.5 py-1 text-slate-300 hover:text-slate-100">‹</button>
           <input
             type="date"
             value={F}
-            onChange={(e) => e.target.value && setF(e.target.value)}
+            onChange={(e) => e.target.value >= '2026-01-01' && void irA(e.target.value)}
             aria-label="Fecha a ver"
             className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100 focus:border-brand-500 focus:outline-none"
           />
-          <button onClick={() => setF((d) => addD(d, 1))} aria-label="Día siguiente" className="rounded border border-slate-700 px-2.5 py-1 text-slate-300 hover:text-slate-100">›</button>
-          <button onClick={() => setF(hoy)} className="rounded border border-slate-700 px-3 py-1 text-slate-300 hover:text-slate-100">Hoy</button>
+          <button disabled={cambiando} onClick={() => void irA(addD(F, 1))} aria-label="Día siguiente" className="rounded border border-slate-700 px-2.5 py-1 text-slate-300 hover:text-slate-100">›</button>
+          <button disabled={cambiando} onClick={() => void irA(hoy)} className="rounded border border-slate-700 px-3 py-1 text-slate-300 hover:text-slate-100">Hoy</button>
           <button
             onClick={() => void forzarSync()}
             disabled={sincronizando}
@@ -1172,10 +1288,9 @@ function DotacionInner() {
         </div>
       </div>
 
-      {!data.disponible && (
+      {!disponibleRef.current && (
         <p className="rounded border border-status-yellow/50 bg-status-yellow/10 p-3 text-sm text-slate-200">
-          Falta crear la tabla <code>dotacion_estado</code> en Supabase (el SQL está en <code>src/lib/supabase/dotacion.ts</code>). Mientras tanto se ve la
-          estructura inicial de líneas con las personas y ausencias de Odoo, pero no se puede guardar quién es titular de cada puesto.
+          No se pudo leer lo guardado en Supabase. Se ve la estructura inicial de líneas y no se puede guardar. Se vuelve a intentar solo cada 30 segundos.
         </p>
       )}
       {F < data.desde || F > data.hasta ? (
@@ -1184,11 +1299,34 @@ function DotacionInner() {
         </p>
       ) : null}
 
+      {errorGuardado && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded border border-status-red bg-status-red/10 p-3 text-sm text-status-red">
+          <span>
+            <b>Tus últimos cambios no se guardaron.</b> {errorGuardado}. No cierres la página.
+          </span>
+          <button type="button" onClick={() => void guardarAhora()} className="rounded border border-status-red px-3 py-1 font-semibold">
+            Reintentar
+          </button>
+        </div>
+      )}
+      <p
+        className="text-sm text-slate-400"
+        title={'Cada día se guarda por separado en la web (Supabase, tabla dotacion_dias).\nUn día sin cambios propios muestra lo del último día anterior guardado.\nLas personas y las ausencias salen de Odoo (Empleados y Ausencias).'}
+      >
+        {data.porDia === false
+          ? 'Todavía se guarda un solo tablero para todos los días: falta crear la tabla dotacion_dias en Supabase.'
+          : F < hoy
+            ? `Estás viendo el ${dia(F)}. Lo que cambies acá corrige solo ese día.`
+            : `Lo que cambies vale para ${F === hoy ? 'hoy' : `el ${dia(F)}`} y los días que siguen. Los días anteriores quedan como estaban.`}
+      </p>
+
       {aviso && <p className="rounded border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-300">{aviso}</p>}
 
-      {vista === 'tablero' && Tablero}
-      {vista === 'ausencias' && Ausencias}
-      {vista === 'personal' && Personal}
+      <div className={cambiando ? 'pointer-events-none opacity-60' : ''} aria-busy={cambiando}>
+        {vista === 'tablero' && Tablero}
+        {vista === 'ausencias' && Ausencias}
+        {vista === 'personal' && Personal}
+      </div>
     </div>
   );
 }
