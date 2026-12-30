@@ -2,7 +2,8 @@ import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 import { jsonResponse } from '@/lib/api-helpers';
-import { AREA_SLUGS } from '@/lib/areas.config';
+import { AREA_SLUGS, getArea } from '@/lib/areas.config';
+import { registrarCambio, soloDev } from '@/lib/supabase/admin-panel';
 
 export const prerender = false;
 
@@ -47,22 +48,36 @@ const setLiderSchema = z.object({
   esLider: z.boolean(),
 });
 
-const patchSchema = z.union([toggleAreaSchema, setAreasSchema, setSessionLimitSchema, setLiderSchema]);
+const setPasswordSchema = z.object({
+  type: z.literal('setPassword'),
+  userId: z.string().uuid(),
+  password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres'),
+});
+
+const setSuspendidaSchema = z.object({
+  type: z.literal('setSuspendida'),
+  userId: z.string().uuid(),
+  suspendida: z.boolean(),
+});
+
+const patchSchema = z.discriminatedUnion('type', [
+  toggleAreaSchema,
+  setAreasSchema,
+  setSessionLimitSchema,
+  setLiderSchema,
+  setPasswordSchema,
+  setSuspendidaSchema,
+]);
+
+const nombresAreas = (slugs: string[]) => slugs.map((s) => getArea(s)?.name ?? s).join(', ');
 
 const deleteSchema = z.object({
   userId: z.string().uuid(),
 });
 
-function requireDev(context: { locals: App.Locals }): Response | null {
-  if (context.locals.usuario?.rol !== 'dev') {
-    return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
-  }
-  return null;
-}
-
 // POST /api/admin/usuarios — crea una cuenta de área: usuario en Supabase Auth + perfiles + permisos_modulo.
 export const POST: APIRoute = async (context) => {
-  const denied = requireDev(context);
+  const denied = soloDev(context);
   if (denied) return denied;
 
   let body: unknown;
@@ -107,13 +122,14 @@ export const POST: APIRoute = async (context) => {
     }
   }
 
+  await registrarCambio(context.locals.usuario!.username, 'Creó la cuenta', username, areas.length ? `Áreas: ${nombresAreas(areas)}` : 'Sin áreas');
   return jsonResponse({ ok: true, data: { id: created.user.id, username } });
 };
 
 // PATCH /api/admin/usuarios — acciones sobre un usuario existente: togglear (upsert) el permiso de un
 // área, fijar el conjunto completo de áreas de una vez, o fijar/quitar su límite de sesión.
 export const PATCH: APIRoute = async (context) => {
-  const denied = requireDev(context);
+  const denied = soloDev(context);
   if (denied) return denied;
 
   let body: unknown;
@@ -129,6 +145,22 @@ export const PATCH: APIRoute = async (context) => {
   }
 
   const admin = getSupabaseAdminClient();
+  const { data: cuenta } = await admin.from('perfiles').select('username, rol').eq('id', parsed.data.userId).maybeSingle();
+  if (!cuenta) return jsonResponse({ ok: false, error: 'La cuenta no existe' }, { status: 404 });
+  const registrar = (accion: string, detalle = '') => registrarCambio(context.locals.usuario!.username, accion, cuenta.username, detalle);
+
+  if (parsed.data.type === 'setPassword' || parsed.data.type === 'setSuspendida') {
+    // Igual que al borrar: una cuenta dev no se toca desde acá, para no quedarse afuera del panel.
+    if (cuenta.rol === 'dev') return jsonResponse({ ok: false, error: 'No se puede hacer con una cuenta dev' }, { status: 400 });
+    const cambio =
+      parsed.data.type === 'setPassword'
+        ? { password: parsed.data.password }
+        : { ban_duration: parsed.data.suspendida ? '876000h' : 'none' }; // 876000 h = 100 años
+    const { error } = await admin.auth.admin.updateUserById(parsed.data.userId, cambio);
+    if (error) return jsonResponse({ ok: false, error: error.message }, { status: 400 });
+    await registrar(parsed.data.type === 'setPassword' ? 'Cambió la contraseña' : parsed.data.suspendida ? 'Suspendió la cuenta' : 'Reactivó la cuenta');
+    return jsonResponse({ ok: true });
+  }
 
   if (parsed.data.type === 'toggleArea') {
     const { error } = await admin
@@ -140,6 +172,7 @@ export const PATCH: APIRoute = async (context) => {
     if (error) {
       return jsonResponse({ ok: false, error: error.message }, { status: 400 });
     }
+    await registrar(parsed.data.activo ? 'Dio acceso' : 'Sacó acceso', nombresAreas([parsed.data.areaSlug]));
     return jsonResponse({ ok: true });
   }
 
@@ -147,11 +180,17 @@ export const PATCH: APIRoute = async (context) => {
     // Fija el conjunto completo de áreas de una sola vez: todas las áreas del config quedan activas o no
     // según estén en la lista (así "Ninguna" también desactiva las que ya existían en la tabla).
     const habilitadas = new Set(parsed.data.areaSlugs);
+    const { data: previas } = await admin.from('permisos_modulo').select('area_slug').eq('user_id', parsed.data.userId).eq('activo', true);
+    const antes = new Set((previas ?? []).map((p) => p.area_slug as string));
     const rows = AREA_SLUGS.map((area_slug) => ({ user_id: parsed.data.userId, area_slug, activo: habilitadas.has(area_slug) }));
     const { error } = await admin.from('permisos_modulo').upsert(rows, { onConflict: 'user_id,area_slug' });
     if (error) {
       return jsonResponse({ ok: false, error: error.message }, { status: 400 });
     }
+    const sumadas = AREA_SLUGS.filter((s) => habilitadas.has(s) && !antes.has(s));
+    const sacadas = AREA_SLUGS.filter((s) => !habilitadas.has(s) && antes.has(s));
+    if (sumadas.length) await registrar('Dio acceso', nombresAreas(sumadas));
+    if (sacadas.length) await registrar('Sacó acceso', nombresAreas(sacadas));
     return jsonResponse({ ok: true });
   }
 
@@ -161,6 +200,7 @@ export const PATCH: APIRoute = async (context) => {
     if (error) {
       return jsonResponse({ ok: false, error: error.message }, { status: 400 });
     }
+    await registrar(parsed.data.esLider ? 'Marcó como líder' : 'Sacó la marca de líder');
     return jsonResponse({ ok: true });
   }
 
@@ -171,13 +211,14 @@ export const PATCH: APIRoute = async (context) => {
   if (error) {
     return jsonResponse({ ok: false, error: error.message }, { status: 400 });
   }
+  await registrar('Cambió el límite de sesión', parsed.data.sesionMaxMinutos ? `${parsed.data.sesionMaxMinutos} minutos` : 'Sin límite');
   return jsonResponse({ ok: true });
 };
 
 // DELETE /api/admin/usuarios — borra la cuenta de Supabase Auth; perfiles y
 // permisos_modulo caen solos por el "on delete cascade" del esquema.
 export const DELETE: APIRoute = async (context) => {
-  const denied = requireDev(context);
+  const denied = soloDev(context);
   if (denied) return denied;
 
   let body: unknown;
@@ -196,7 +237,7 @@ export const DELETE: APIRoute = async (context) => {
 
   // Nunca borrar una cuenta dev desde acá — evita quedarse sin nadie que
   // pueda entrar a este mismo panel.
-  const { data: target } = await admin.from('perfiles').select('rol').eq('id', parsed.data.userId).single();
+  const { data: target } = await admin.from('perfiles').select('username, rol').eq('id', parsed.data.userId).single();
   if (target?.rol === 'dev') {
     return jsonResponse({ ok: false, error: 'No se puede borrar una cuenta dev desde acá' }, { status: 400 });
   }
@@ -205,5 +246,6 @@ export const DELETE: APIRoute = async (context) => {
   if (error) {
     return jsonResponse({ ok: false, error: error.message }, { status: 400 });
   }
+  await registrarCambio(context.locals.usuario!.username, 'Borró la cuenta', target?.username ?? parsed.data.userId);
   return jsonResponse({ ok: true });
 };

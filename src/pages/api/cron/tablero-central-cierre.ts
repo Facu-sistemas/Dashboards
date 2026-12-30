@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { jsonResponse } from '@/lib/api-helpers';
+import { conRegistro } from '@/lib/supabase/admin-panel';
 import { esUltimoDiaDelMes, hoyArgentina, mesAnterior, mesDe } from '@/lib/calidad-sgc-mes';
 import { calcularMes } from '@/lib/tablero-central/calcular';
 import { fotografiarPresupuestoSiguiente } from '@/lib/odoo/compras-resumen';
@@ -12,7 +13,7 @@ export const prerender = false;
  * El último día del mes (28, 29, 30 o 31) guarda la foto de todos los indicadores; si el mes anterior quedó sin foto, la guarda tarde. Ruta pública en el middleware: se autentica con
  * `Authorization: Bearer $CRON_SECRET`, igual que el cierre del SGC.
  */
-export const GET: APIRoute = async ({ request }) => {
+export const GET: APIRoute = conRegistro('tablero-central-cierre', async ({ request }) => {
   const secreto = import.meta.env.CRON_SECRET ?? process.env.CRON_SECRET;
   if (!secreto) return jsonResponse({ ok: false, error: 'CRON_SECRET no configurado' }, { status: 500 });
   if (request.headers.get('authorization') !== `Bearer ${secreto}`) return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 401 });
@@ -42,4 +43,4 @@ export const GET: APIRoute = async ({ request }) => {
     console.error('[cron tablero-central-cierre]', err);
     return jsonResponse({ ok: false, error: (err as Error).message }, { status: 500 });
   }
-};
+});

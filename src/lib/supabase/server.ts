@@ -24,6 +24,8 @@ export function createSupabaseServerClient(context: Pick<APIContext, 'request' |
     required('PUBLIC_SUPABASE_URL', import.meta.env.PUBLIC_SUPABASE_URL),
     required('PUBLIC_SUPABASE_ANON_KEY', import.meta.env.PUBLIC_SUPABASE_ANON_KEY),
     {
+      // Si la base se cuelga, que falle a los 8 s en vez de dejar la página esperando (ver salud-base.ts).
+      global: { fetch: (url, init) => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(8_000) }) },
       cookies: {
         getAll() {
           return parseCookieHeader(context.request.headers.get('Cookie') ?? '');

@@ -19,6 +19,8 @@ import ScrollToTop from '@/components/nav/ScrollToTop.astro';
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
 import { tieneGuardado } from '@/lib/paginas-con-guardado';
+import { LATIDO_MS, REINTENTO_BASE_MS, cartelVigente } from '@/lib/admin-tipos';
+import { getConfigWeb } from '@/lib/supabase/admin-panel';
 
 interface Props {
   title: string;
@@ -37,6 +39,10 @@ const commitSha = import.meta.env.VERCEL_GIT_COMMIT_SHA;
 const commitShort = commitSha?.slice(0, 7);
 const commitMessage = import.meta.env.VERCEL_GIT_COMMIT_MESSAGE?.split('\n')[0];
 const verVersion = usuario?.rol === 'dev' || usuario?.username.toLowerCase().includes('aure');
+// Cartel de Administración > Avisos. En los ficheros no va: son pantallas de fichar, no de leer avisos.
+const conCartel = !!usuario && !Astro.url.pathname.startsWith('/fichaje');
+const cartel = conCartel ? cartelVigente((await getConfigWeb()).cartel) : null;
+const verComo = Astro.locals.verComo;
 const conGuardado = tieneGuardado(Astro.url.pathname);
 
 // Cada app instalable tiene su manifest: Fichaje (kiosco) en /fichaje, Embalaje (puesto de escaneo) en su pantalla y Frontera Living en el resto.
@@ -284,7 +290,127 @@ const manifest = ruta.startsWith('/fichaje')
       })();
     </script>
 
+    {/* Aviso automático: aparece solo cuando el servidor comprobó que la base no responde (lib/supabase/salud-base.ts). */}
+    {conCartel && (
+      <div
+        id="fl-base"
+        role="alert"
+        class="sticky top-2 z-50 mx-auto mt-2 hidden w-[calc(100%-2rem)] max-w-7xl rounded-lg border border-red-500 bg-red-700 px-4 py-3 text-sm font-medium text-white shadow-xl data-[estado=volvio]:border-status-green data-[estado=volvio]:bg-slate-900 data-[estado=volvio]:text-slate-100 print:hidden"
+      >
+      </div>
+    )}
+    {conCartel && (
+      <div
+        id="fl-cartel"
+        role="status"
+        data-id={cartel?.id}
+        data-tono={cartel?.tono}
+        class:list={['mx-auto mt-2 w-[calc(100%-2rem)] max-w-7xl items-center gap-3 rounded-lg border border-brand-500/40 bg-brand-500/10 px-4 py-2 text-sm text-slate-100 data-[tono=aviso]:border-status-yellow/50 data-[tono=aviso]:bg-status-yellow/10 data-[tono=urgente]:border-status-red/60 data-[tono=urgente]:bg-status-red/15 print:hidden', cartel ? 'flex' : 'hidden']}
+      >
+        <span data-texto class="flex-1 font-medium">{cartel?.texto}</span>
+        <button type="button" aria-label="Cerrar aviso" class="h-7 w-7 shrink-0 rounded text-slate-400 hover:text-slate-100">✕</button>
+      </div>
+    )}
+    {usuario && (
+      <script is:inline define:vars={{ latidoMs: LATIDO_MS, reintentoMs: REINTENTO_BASE_MS, latir: !verComo }}>
+        (() => {
+          const caja = document.getElementById('fl-cartel');
+          const CERRADO = 'fl-cartel-cerrado';
+          const cerrado = () => { try { return localStorage.getItem(CERRADO); } catch { return null; } };
+          function mostrar(c) {
+            if (!caja) return;
+            const ver = !!c && cerrado() !== c.id;
+            caja.classList.toggle('hidden', !ver);
+            caja.classList.toggle('flex', ver);
+            if (!ver) return;
+            caja.dataset.id = c.id;
+            caja.dataset.tono = c.tono;
+            const texto = caja.querySelector('[data-texto]');
+            if (texto.textContent !== c.texto) texto.textContent = c.texto;
+          }
+          if (caja) {
+            if (caja.dataset.id && caja.dataset.id === cerrado()) mostrar(null);
+            caja.querySelector('button').addEventListener('click', () => {
+              try { localStorage.setItem(CERRADO, caja.dataset.id); } catch { /* sin localStorage: vuelve en la próxima página */ }
+              mostrar(null);
+            });
+          }
+          if (!latir) return;
+          // Señal de "estoy conectado" (Administración > Usuarios) y visita para Uso. De paso trae el cartel vigente.
+          let ultimo = 0;
+          // Corte de la base: se guarda en el navegador y se avisa cuando la base vuelve (mientras tanto no hay dónde anotarlo).
+          const CORTE = 'fl-base-corte';
+          const base = document.getElementById('fl-base');
+          const leerCorte = () => { try { return JSON.parse(localStorage.getItem(CORTE)); } catch { return null; } };
+          const hora = (iso) => new Date(iso).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+          let caida = false;
+          function avisarBase(estado, texto) {
+            if (!base) return;
+            base.classList.toggle('hidden', !texto);
+            base.dataset.estado = estado;
+            if (base.textContent !== texto) base.textContent = texto;
+          }
+          function baseCaida(j) {
+            const previo = leerCorte();
+            const corte = { desde: previo ? previo.desde : j.ahora, hasta: j.ahora, motivo: j.motivo };
+            try { localStorage.setItem(CORTE, JSON.stringify(corte)); } catch { /* sin localStorage: se ve el aviso pero no se anota */ }
+            caida = true;
+            avisarBase('caida', '⚠ La base de datos no responde desde las ' + hora(corte.desde) + '. Hay pantallas que pueden no cargar y lo que guardes ahora puede perderse. Avisale a Sistemas.');
+            setTimeout(() => latido(false), reintentoMs);
+          }
+          function baseBien(enviado) {
+            // Solo se borra lo que ya se avisó: si otra pestaña siguió anotando, queda para la próxima.
+            const actual = leerCorte();
+            if (enviado && actual && actual.hasta === enviado.hasta) { try { localStorage.removeItem(CORTE); } catch { /* nada */ } }
+            if (!caida) return;
+            caida = false;
+            avisarBase('volvio', '✓ La base de datos volvió a responder. Si estabas cargando algo, revisá que haya quedado guardado.');
+            setTimeout(() => { if (!caida) avisarBase('', ''); }, 30000);
+          }
+          function latido(visita) {
+            ultimo = Date.now();
+            const corte = leerCorte() || undefined;
+            fetch('/api/latido', {
+              method: 'POST',
+              credentials: 'same-origin',
+              redirect: 'manual',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ruta: location.pathname, visita, corte }),
+            })
+              .then((r) => (r.ok || r.status === 503 ? r.json() : null))
+              .then((j) => {
+                if (j && j.ok) { mostrar(j.data.cartel); baseBien(corte); }
+                else if (j && j.baseCaida) baseCaida(j);
+                else if (caida) setTimeout(() => latido(false), reintentoMs);
+              })
+              // Sin internet en esta compu no es un corte de la base: no se avisa nada nuevo, solo se reintenta si ya había uno.
+              .catch(() => { if (caida) setTimeout(() => latido(false), reintentoMs); });
+          }
+          const siToca = () => { if (!document.hidden && Date.now() - ultimo >= latidoMs - 1000) latido(false); };
+          latido(true);
+          setInterval(siToca, latidoMs);
+          document.addEventListener('visibilitychange', siToca);
+          // Una pantalla recibió un error del servidor: se comprueba la base sin esperar al próximo latido.
+          window.addEventListener('fl-error-servidor', () => { if (!caida && Date.now() - ultimo > 10000) latido(false); });
+        })();
+      </script>
+    )}
     <slot />
+    {verComo && (
+      <>
+      <div class="fixed inset-x-0 bottom-4 z-50 mx-auto flex w-fit max-w-[calc(100%-2rem)] flex-wrap items-center justify-center gap-3 rounded-full border border-status-yellow/60 bg-slate-900 px-4 py-2 text-sm text-slate-100 shadow-xl print:hidden">
+        <span>Estás viendo como <b>{usuario?.username}</b> · solo lectura</span>
+        <button id="salir-ver-como" type="button" class="rounded-full bg-status-yellow px-3 py-1 text-xs font-semibold text-slate-950">Salir</button>
+      </div>
+      <script is:inline>
+        document.getElementById('salir-ver-como').addEventListener('click', async () => {
+          try { Object.keys(localStorage).forEach((k) => { if (k.startsWith('fl-q:')) localStorage.removeItem(k); }); } catch { /* sin localStorage */ }
+          await fetch('/api/admin/ver-como', { method: 'DELETE', credentials: 'same-origin' });
+          location.href = '/admin/usuarios#usuarios';
+        });
+      </script>
+      </>
+    )}
     <ScrollToTop />
     <!-- Vercel Web Analytics + Speed Insights: visitas por solapa y tiempos de carga reales; se ven en el panel de Vercel (Analytics / Speed Insights). Sin cookies, no identifican al usuario. -->
     <Analytics />

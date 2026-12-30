@@ -5,6 +5,8 @@ import type { ApiEnvelope } from './types';
 
 export async function fetchJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } });
+  // Con un error del servidor, el layout comprueba ya mismo si es que la base dejó de responder (ver BaseLayout).
+  if (res.status >= 500) window.dispatchEvent(new Event('fl-error-servidor'));
   // Sesión vencida (el middleware redirige a /login) o ruta inexistente: llega HTML, no JSON.
   exigirJson(res);
   const body = (await res.json()) as ApiEnvelope<T>;

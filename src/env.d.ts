@@ -44,5 +44,7 @@ declare namespace App {
   interface Locals {
     /** Set by src/middleware.ts for every request that reaches a page — absent only on /login, /404, and the auth API routes. */
     usuario?: Usuario;
+    /** Un dev está mirando la web como otra cuenta (`usuario` es esa cuenta, en solo lectura): nombre del dev real. */
+    verComo?: string;
   }
 }

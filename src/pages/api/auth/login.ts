@@ -2,7 +2,8 @@ import type { APIRoute } from 'astro';
 import { z } from 'zod';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { jsonResponse } from '@/lib/api-helpers';
-import { SESSION_STARTED_COOKIE } from '@/lib/auth-constants';
+import { sinRespuesta } from '@/lib/supabase/salud-base';
+import { SESSION_STARTED_COOKIE, VER_COMO_COOKIE } from '@/lib/auth-constants';
 
 export const prerender = false;
 
@@ -32,6 +33,12 @@ export const POST: APIRoute = async (context) => {
   const { data: signInData, error } = await supabase.auth.signInWithPassword({ email, password: parsed.data.password });
 
   if (error) {
+    if (error.code === 'user_banned') {
+      return jsonResponse({ ok: false, error: 'Esta cuenta está suspendida. Hablá con Sistemas.' }, { status: 403 });
+    }
+    if (error.name === 'AuthRetryableFetchError' || sinRespuesta(error.status)) {
+      return jsonResponse({ ok: false, error: 'La base de datos no responde. Probá de nuevo en un momento.' }, { status: 503 });
+    }
     return jsonResponse({ ok: false, error: 'Usuario o contraseña incorrectos' }, { status: 401 });
   }
 
@@ -46,6 +53,8 @@ export const POST: APIRoute = async (context) => {
   if (perfil?.rol === 'dev') {
     await supabase.auth.signOut({ scope: 'others' });
   }
+
+  context.cookies.delete(VER_COMO_COOKIE, { path: '/' });
 
   // Marks when THIS login happened, independent of Supabase's own
   // session cookies — the middleware compares against this to enforce a

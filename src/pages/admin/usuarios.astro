@@ -8,6 +8,11 @@ import FichajeParecidosAdmin from '@/components/admin/FichajeParecidosAdmin';
 import { listCaras, listCarasResumen } from '@/lib/supabase/fichaje-caras';
 import FichajeKioscosAdmin from '@/components/admin/FichajeKioscosAdmin';
 import { getAusentesHoy } from '@/lib/odoo/rrhh-vacaciones';
+import HistorialAdmin from '@/components/admin/HistorialAdmin';
+import SistemaAdmin from '@/components/admin/SistemaAdmin';
+import UsoAdmin from '@/components/admin/UsoAdmin';
+import AvisosAdmin from '@/components/admin/AvisosAdmin';
+import { listPresencia } from '@/lib/supabase/admin-panel';
 import FichajePuntualidadAdmin from '@/components/admin/FichajePuntualidadAdmin';
 import { listKioscos, type KioscoLatido } from '@/lib/supabase/fichaje-kioscos';
 import { listMarcasRecientes, listUltimasPorEmpleado, listJornadas, type JornadaPersona, type MarcaFichaje, type UltimasDePersona } from '@/lib/supabase/fichaje-marcas';
@@ -29,6 +34,12 @@ const { data: lideres } = await admin.from('perfiles').select('id').eq('es_lider
 const idsLider = new Set((lideres ?? []).map((l) => l.id));
 const { data: permisos } = await admin.from('permisos_modulo').select('user_id, area_slug').eq('activo', true);
 
+// Último ingreso y suspensión salen de Supabase Auth. Si falla, la lista de cuentas tiene que seguir andando.
+const leerCuentasAuth = async () => (await admin.auth.admin.listUsers({ page: 1, perPage: 1000 })).data.users;
+const cuentasAuth = new Map((await leerCuentasAuth().catch(() => [])).map((u) => [u.id, u]));
+const generadoEn = Date.now();
+const presencia = await listPresencia().catch(() => null);
+
 const usuarios: UsuarioConPermisos[] = (perfiles ?? []).map((p) => ({
   id: p.id,
   username: p.username,
@@ -37,6 +48,8 @@ const usuarios: UsuarioConPermisos[] = (perfiles ?? []).map((p) => ({
   esLider: idsLider.has(p.id),
   areasActivas: (permisos ?? []).filter((perm) => perm.user_id === p.id).map((perm) => perm.area_slug),
   sesionMaxMinutos: p.sesion_max_minutos,
+  ultimoIngreso: cuentasAuth.get(p.id)?.last_sign_in_at ?? null,
+  suspendida: Date.parse(cuentasAuth.get(p.id)?.banned_until ?? '') > generadoEn,
 }));
 
 const carasFichaje = await listCarasResumen().catch(() => []);
@@ -66,6 +79,10 @@ const SECCIONES = [
   { id: 'kioscos', nombre: 'Ficheros' },
   { id: 'puntualidad', nombre: 'Puntualidad' },
   { id: 'usuarios', nombre: 'Usuarios' },
+  { id: 'uso', nombre: 'Uso' },
+  { id: 'avisos', nombre: 'Avisos' },
+  { id: 'sistema', nombre: 'Sistema' },
+  { id: 'historial', nombre: 'Historial' },
   { id: 'caras', nombre: 'Caras registradas' },
   { id: 'parecidos', nombre: 'Pares parecidos' },
 ];
@@ -79,7 +96,7 @@ for (const p of perfiles ?? []) if (p.nombre_completo) nombresKioscos[p.username
 
     <header class="mb-8">
       <h1 class="text-2xl font-semibold text-slate-100">Administración</h1>
-      <p class="mt-1 text-sm text-slate-400">Cuentas, permisos y datos del fichaje facial.</p>
+      <p class="mt-1 text-sm text-slate-400">Cuentas, permisos, avisos, estado del sistema y datos del fichaje facial.</p>
     </header>
 
 
@@ -107,7 +124,24 @@ for (const p of perfiles ?? []) if (p.nombre_completo) nombresKioscos[p.username
     </div>
 
     <div data-panel="usuarios" role="tabpanel" hidden>
-      <AdminUsuariosApp client:load usuarios={usuarios} />
+      <AdminUsuariosApp client:load usuarios={usuarios} presencia={presencia} generadoEn={generadoEn} />
+    </div>
+
+    <!-- client:visible: cada una pide sus datos recién cuando se abre la sección. -->
+    <div data-panel="uso" role="tabpanel" hidden>
+      <UsoAdmin client:visible />
+    </div>
+
+    <div data-panel="avisos" role="tabpanel" hidden>
+      <AvisosAdmin client:visible />
+    </div>
+
+    <div data-panel="sistema" role="tabpanel" hidden>
+      <SistemaAdmin client:visible />
+    </div>
+
+    <div data-panel="historial" role="tabpanel" hidden>
+      <HistorialAdmin client:visible />
     </div>
 
     <div data-panel="caras" role="tabpanel" hidden>

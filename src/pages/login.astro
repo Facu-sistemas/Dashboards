@@ -19,6 +19,7 @@ const redirectTo = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') 
 
 // Set by the middleware when it force-logs-out an account past its
 // configured sesion_max_minutos (see /admin/usuarios).
+const suspendida = Astro.url.searchParams.get('suspendida') === '1';
 const sessionExpired = Astro.url.searchParams.get('expired') === '1';
 ---
 
@@ -77,6 +78,7 @@ const sessionExpired = Astro.url.searchParams.get('expired') === '1';
         <h1 class="title">Iniciar sesión</h1>
         <p class="sub">Ingresá con el usuario de tu área.</p>
 
+        {suspendida && <p class="expired">Esta cuenta está suspendida. Hablá con Sistemas.</p>}
         {
           sessionExpired && (
             <p class="expired">Tu sesión se cerró automáticamente por tiempo. Ingresá de nuevo.</p>

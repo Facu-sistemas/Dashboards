@@ -89,6 +89,7 @@ import RiesgoCreditoTab from '@/components/finanzas/RiesgoCreditoTab.astro';
 import PresupuestosFinanzasTab from '@/components/finanzas/PresupuestosTab.astro';
 import TableroCentralTab from '@/components/tablero-central/TableroCentralTab.astro';
 import { getArea } from '@/lib/areas.config';
+import { getConfigWeb } from '@/lib/supabase/admin-panel';
 
 export const prerender = false;
 
@@ -122,9 +123,24 @@ const tabConfig = area?.tabs.find((t) => t.slug === tabSlug);
 if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astro.locals.usuario!.areasPermitidas.includes(area.slug)) {
   return Astro.rewrite('/404');
 }
+// Pestaña en mantenimiento (Administración > Avisos): el resto ve el mensaje; el dev la sigue viendo para poder arreglarla.
+const mantenimiento = (await getConfigWeb()).mantenimiento[`${area.slug}/${tabSlug}`];
+const bloqueada = mantenimiento !== undefined && Astro.locals.usuario!.rol !== 'dev';
 ---
 
 <AreaLayout areaSlug={area.slug} tabSlug={tabSlug!}>
+  {mantenimiento !== undefined && !bloqueada && (
+    <p class="mb-4 rounded border border-status-yellow/40 bg-status-yellow/10 px-3 py-2 text-sm text-status-yellow">
+      Esta pestaña está en mantenimiento: solo la ven las cuentas dev. <a href="/admin/usuarios#avisos" class="underline">Volver a habilitarla</a>
+    </p>
+  )}
+  {bloqueada ? (
+    <div class="mx-auto max-w-xl rounded-lg border border-slate-800 bg-slate-900 px-6 py-12 text-center">
+      <h2 class="text-xl font-semibold text-slate-100">Esta pestaña está en mantenimiento</h2>
+      <p class="mt-3 text-sm text-slate-400">{mantenimiento || 'La estamos arreglando. Probá de nuevo en un rato.'}</p>
+    </div>
+  ) : (
+  <>
   {area.slug === 'tablero-central' && tabSlug === 'indicadores' && <TableroCentralTab />}
   {area.slug === 'test' && tabSlug === 'rotacion-gasto' && <RotacionGastoTab />}
   {area.slug === 'compras' && tabSlug === 'aviso-quiebre' && <AvisoQuiebreTab />}
@@ -214,4 +230,6 @@ if (!area || !tabConfig || !tabVisible(tabConfig, Astro.locals.usuario) || !Astr
   {!['compras', 'comercial', 'manufactura', 'almacen', 'planta', 'produccion', 'gestion-calidad', 'test', 'gerencia-general', 'rrhh', 'finanzas', 'logistica', 'fichaje', 'tablero-central'].includes(
     area.slug
   ) && <PlaceholderTab areaName={area.name} />}
+  </>
+  )}
 </AreaLayout>
