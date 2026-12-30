@@ -224,11 +224,11 @@ function pago(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
   const l = [`Pago de ${mes}: cuándo sale la plata`];
   const esUltima = k >= 13;
   if (esUltima) l.push('Última columna: lo que se paga después de los 13 meses del horizonte.');
-  l.push(`Condición del proveedor: compra «${f.compraTipo}»${f.compraTipo === '+' ? ` (suma ${fn(IVA * 100, 0)} % de IVA)` : ''}, plazo ${fn(f.diasPago, 0)} días (${mesesPago} mes), ${fn(f.pctEmitir * 100, 0)} % al emitir la OC, lead time ${fn(f.leadTimeDias, 0)} días (${leadMeses} mes).`);
+  l.push(`Condición del proveedor: compra «${f.compraTipo}»${f.compraTipo === '+' ? ` (suma ${fn(IVA * 100, 0)} % de IVA)` : ''}, ${f.diasPago < 0 ? `saldo ${fn(-f.diasPago, 0)} días antes de la llegada (${-mesesPago} mes antes)` : `plazo ${fn(f.diasPago, 0)} días (${mesesPago} mes)`}, ${fn(f.pctEmitir * 100, 0)} % al emitir la OC, lead time ${fn(f.leadTimeDias, 0)} días (${leadMeses} mes).${f.condicionPago ? ` Condición: ${f.condicionPago}` : ''}`);
   if (aportes.length) l.push(`Compras nuevas que pagan este mes: ${aportes.join(' + ')}.`);
   else l.push('Ninguna compra nueva paga este mes.');
   if (compras > 0.5) l.push(`Compras${f.compraTipo === '+' ? ` × ${fn(factorIva, 2)} (IVA)` : ''} = ${p(compras)}.`);
-  if (Math.abs(resto) >= 1) l.push(`+ OC que ya están en camino y/o compras al respaldo local, según su condición real en Odoo = ${p(resto)}.`);
+  if (Math.abs(resto) >= 1) l.push(`+ OC que ya están en camino (en el mes en que llegan más los días de su término de pago de Odoo; las de pago anticipado, en el mes en que llegan) y/o compras al respaldo local = ${p(resto)}.`);
   l.push(`Pago del mes = ${p(total)}.`);
   return l.join('\n');
 }

@@ -10,6 +10,7 @@ import { COLOR_ESTADO, Th } from './PlanComprasMpApp';
 import PlanComprasPolitica, { ConFuente } from './PlanComprasPolitica';
 import type { ExportPresupuesto } from './presupuesto-compras-export';
 import OcIgnoradasPlegable from './OcIgnoradasPlegable';
+import CondicionesPagoProveedores from './CondicionesPagoProveedores';
 import TbodyTip from './TbodyTip';
 import { explicarCeldaSerie, explicarPolitica, explicarTotalFila } from '@/lib/plan-compras-explicacion';
 
@@ -592,6 +593,8 @@ function Contenido({ parte }: { parte: Parte }) {
       </section>
 
       <OcIgnoradasPlegable datos={data.ocIgnoradas} />
+
+      <CondicionesPagoProveedores data={data} alGuardar={alGuardarPolitica} />
 
       <details className="group rounded-lg border border-slate-800">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-slate-200">

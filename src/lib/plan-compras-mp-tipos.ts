@@ -123,6 +123,8 @@ export interface FilaInsumo {
   pctMenos: number;
   /** De dónde salió pctMenos (para el hover). */
   pctMenosDetalle: string;
+  /** De dónde salió la condición de pago de las compras nuevas (término de Odoo, planilla o defecto). */
+  condicionPago: string;
   /** false si el insumo no está en la política cargada por Compras (entra como «Nuevo»). */
   enPolitica: boolean;
   metodo: string;
@@ -283,11 +285,26 @@ export interface PlanComprasMp {
   tipoCambioUsd: number;
   /** false si falta crear la tabla de precios editados (docs/plan-compras-precios.sql). */
   preciosEditablesDisponible: boolean;
+  /** Condiciones de pago «sobre la OC» cargadas en la web (tabla docs/plan-compras-condicion-oc.sql; disponible = false si falta crearla). */
+  condicionesOc: { disponible: boolean; condiciones: CondicionOcProveedor[] };
+  /** Proveedores principales de los insumos del plan, con su término de pago de Odoo (para la sección de condiciones). */
+  proveedoresPago: { proveedor: string; terminoOdoo: string; insumos: number; origenes: string[] }[];
   avisos: string[];
   /** Insumos de la planilla que no aparecen en Odoo (archivados sin stock o con otro nombre): quedan afuera del plan. */
   sinCruce: { nombre: string; categoria: string; origen: string; metodo: string; /** IDs de Odoo cuando hay varios productos con el mismo nombre (no se sabe cuál es). */ repetidoEnOdoo: number[] }[];
   /** Lo agrega la API según quién mira: Marly o dev editan la política. */
   puedeEditar?: boolean;
+}
+
+export interface CondicionOcProveedor {
+  proveedor: string;
+  sobreOc: boolean;
+  /** % que se paga al emitir la OC (0 a 100). */
+  pctOc: number;
+  /** El resto se paga estos días antes de la llegada (cuando sale del puerto). */
+  diasAntesLlegada: number;
+  actualizadoPor: string | null;
+  actualizadoEn: string | null;
 }
 
 /** Lo que necesita el formulario de excepción (sirve tanto desde el plan como desde Mín/máx a Odoo). */

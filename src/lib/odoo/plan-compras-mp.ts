@@ -37,6 +37,8 @@ import { addDaysIso } from '@/lib/date';
 import type { LeadTimeReal } from '@/lib/plan-compras-mp-tipos';
 import politicaJson from '@/data/plan-compras-politica.json';
 import ocIgnoradasJson from '@/data/plan-compras-oc-ignoradas.json';
+import { leerTerminoPago } from '@/lib/termino-pago';
+import { claveProveedor, leerCondicionesOc } from '@/lib/supabase/plan-compras-condicion-oc';
 
 export type { Clase, Estado, FilaInsumo, Origen, PlanComprasMp, PlanMes } from '@/lib/plan-compras-mp-tipos';
 
@@ -304,6 +306,9 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const conSaldo = new Set(lineasIgnoradas.map((l) => l.orden.trim()));
   const sinSaldo = [...listaIgnorar].filter((o) => !conSaldo.has(o));
 
+  // Condición «sobre la OC» cargada en la web (importadores: un % al emitir la OC y el resto antes de la llegada). Manda sobre el término de Odoo.
+  const condOc = await leerCondicionesOc();
+  const condOcDe = new Map(condOc.condiciones.filter((c) => c.sobreOc).map((c) => [claveProveedor(c.proveedor), c]));
   // Pago de lo que ya está en camino (Datos AC, AD, AE): qué parte está pagada (anticipo), a cuántos días se paga y qué parte lleva IVA.
   const tablaProv = new Map(POL.proveedores.map((p) => [p.n.trim(), p]));
   const diasCondicion = new Map(POL.condiciones.map(([c, d]) => [c.trim(), d]));
@@ -315,13 +320,18 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     if (l.pendiente <= 0) continue;
     if (!(l.recepcionProgramada || l.fechaPrevista >= primeroDelMes)) continue;
     const prov = tablaProv.get(l.proveedor.trim());
-    const pagadaAntes = /anticip/i.test(l.condicionPago) || prov?.ant === 'Sí';
-    const dias = pagadaAntes ? 0 : (diasCondicion.get(l.condicionPago.trim()) ?? 30);
+    // Las OC con pago anticipado ya no se dan por pagadas: se pagan en el mes en que llegan (pedido de Compras, 30/12/2026).
+    // Las demás, a los días de su término de pago desde la llegada.
+    // Con condición sobre la OC: el % de la OC ya se pagó al emitirla; el resto, los días antes de la llegada.
+    const cOc = condOcDe.get(claveProveedor(l.proveedor));
+    const tOc = leerTerminoPago(l.condicionPago);
+    const fracPagada = cOc ? cOc.pctOc / 100 : 0;
+    const dias = cOc ? -cOc.diasAntesLlegada : tOc?.anticipado ? 0 : (diasCondicion.get(l.condicionPago.trim()) ?? tOc?.dias ?? 30);
     const esMas = (prov?.t ?? (l.moneda === 'USD' ? 'Importación' : '+')) === '+';
     const a = acumOc.get(l.productId) ?? { enCamino: 0, pagadas: 0, porDias: 0, conIva: 0 };
-    const aPagar = pagadaAntes ? 0 : l.pendiente;
+    const aPagar = l.pendiente * (1 - fracPagada);
     a.enCamino += l.pendiente;
-    a.pagadas += pagadaAntes ? l.pendiente : 0;
+    a.pagadas += l.pendiente * fracPagada;
     a.porDias += aPagar * dias;
     a.conIva += esMas ? aPagar : 0;
     acumOc.set(l.productId, a);
@@ -334,10 +344,18 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   // Precios de compra: tipo de cambio de Odoo, precios editados en la web y precio real de las OC en camino.
   // % en menos (sin factura) de cada proveedor: campo «Porcentaje» de la ficha del proveedor en Odoo (pestaña Ventas y compras).
   const pctMenosProv = await searchReadAll<{ id: number; name: string; x_studio_porcentaje_1: number }>({ model: 'res.partner', domain: [['x_studio_porcentaje_1', '!=', 0]], fields: ['name', 'x_studio_porcentaje_1'], context: { active_test: false } })
-    .then((r) => r.map((p) => [p.name.trim().toLowerCase(), p.x_studio_porcentaje_1, p.name] as [string, number, string]))
+    .then((r) => r.filter((p) => typeof p.name === 'string').map((p) => [p.name.trim().toLowerCase(), p.x_studio_porcentaje_1, p.name] as [string, number, string]))
     .catch((e: unknown) => { avisos.push(`No se pudo leer el % en menos de los proveedores (campo Porcentaje de Odoo): ${e instanceof Error ? e.message : e}. Todo se cuenta en más.`); return [] as [string, number, string][]; });
   const pctMenosDe = new Map(pctMenosProv.map(([k, v, n]) => [k, { pct: Math.min(1, Math.max(0, v / 100)), valor: v, nombre: n }]));
   const pctDeInsumo: { pct: number; detalle: string }[] = [];
+  // Término de pago de cada proveedor en Odoo (ficha del proveedor, pestaña Ventas y compras): manda sobre la hoja Proveedores de la planilla.
+  // (El término es un campo por compañía: en Odoo no se puede buscar «distinto de vacío», se busca por la lista de términos.)
+  const terminoProv = await searchReadAll<{ id: number; name: string }>({ model: 'account.payment.term', domain: [], fields: ['name'], context: { active_test: false } })
+    .then((ts) => searchReadAll<{ id: number; name: string; property_supplier_payment_term_id: [number, string] | false }>({ model: 'res.partner', domain: [['property_supplier_payment_term_id', 'in', ts.map((t) => t.id)]], fields: ['name', 'property_supplier_payment_term_id'], context: { active_test: false } }))
+    .then((r) => new Map(r.filter((p) => p.property_supplier_payment_term_id && typeof p.name === 'string' && p.name.trim()).map((p) => [p.name.trim().toLowerCase(), { termino: (p.property_supplier_payment_term_id as [number, string])[1], nombre: p.name }])))
+    .catch((e: unknown) => { avisos.push(`No se pudo leer el término de pago de los proveedores en Odoo: ${e instanceof Error ? e.message : e}. Se usa la hoja Proveedores de la planilla.`); return new Map<string, { termino: string; nombre: string }>(); });
+  const condicionDeInsumo: string[] = [];
+  const provPagoLista = new Map<string, { proveedor: string; terminoOdoo: string; insumos: number; origenes: Set<string> }>();
   const [tipoCambioUsd, preciosEd] = await Promise.all([
     conCache(`usd:${hoy}`, avisos, async (av) => {
       const r = await searchRead<{ id: number; inverse_rate: number }>({ model: 'res.currency', domain: [['name', '=', 'USD']], fields: ['inverse_rate'], limit: 1 }).catch(() => []);
@@ -483,7 +501,34 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
         ? { pct: hit.pct, detalle: `${hit.valor.toLocaleString('es-AR')} % en menos: campo «Porcentaje» de la ficha de ${hit.nombre} en Odoo (Ventas y compras). El resto, ${(100 - Math.min(100, hit.valor)).toLocaleString('es-AR')} %, va en más.` }
         : { pct: 0, detalle: `Sin % en la ficha del proveedor${nombreProv ? ` (${nombreProv})` : ''} en Odoo: todo va en más.` });
     }
-    entradas.push({ pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: tablaProv.get(nombreProv.trim()), ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
+    // Condición de pago de las compras nuevas: el término de la ficha del proveedor en Odoo; si no tiene, la hoja Proveedores de la planilla; si tampoco, el defecto por origen.
+    let provPago: ProveedorPago | undefined = tablaProv.get(nombreProv.trim());
+    {
+      const cands = [nombreProv, provOdoo?.nombre ?? ''].filter(Boolean);
+      const hitT = cands.map((c) => terminoProv.get(c.trim().toLowerCase())).find(Boolean);
+      const t = hitT ? leerTerminoPago(hitT.termino) : null;
+      const hitC = cands.map((c) => condOcDe.get(claveProveedor(c))).find(Boolean);
+      if (nombreProv && !nombreProv.trim().startsWith('(')) {
+        const k = claveProveedor(nombreProv);
+        const x = provPagoLista.get(k) ?? { proveedor: nombreProv.trim(), terminoOdoo: hitT?.termino ?? '', insumos: 0, origenes: new Set<string>() };
+        x.insumos++;
+        x.origenes.add(pol.o ?? 'Local');
+        provPagoLista.set(k, x);
+      }
+      if (hitC) {
+        provPago = { ...(provPago ?? {}), dias: -hitC.diasAntesLlegada, pe: hitC.pctOc / 100 };
+        const resto = 100 - hitC.pctOc;
+        condicionDeInsumo.push(`Condición sobre la OC, cargada en la web${hitC.actualizadoPor ? ` por ${hitC.actualizadoPor}` : ''}: ${hitC.pctOc.toLocaleString('es-AR')} % al emitir la OC y el ${resto.toLocaleString('es-AR')} % ${hitC.diasAntesLlegada > 0 ? `${hitC.diasAntesLlegada} días antes de la llegada (cuando sale del puerto)` : 'al llegar'}.${hitT ? ` (En Odoo: «${hitT.termino}», no se usa.)` : ''}`);
+      } else if (hitT && t) {
+        provPago = { ...(provPago ?? {}), dias: t.dias, pe: t.anticipado ? 1 : 0 };
+        condicionDeInsumo.push(`«${hitT.termino}» de la ficha de ${hitT.nombre} en Odoo → ${t.anticipado ? 'todo al emitir la OC' : t.dias === 0 ? 'al llegar' : `a ${t.dias} días de la llegada`}.`);
+      } else if (provPago) {
+        condicionDeInsumo.push(`${hitT ? `El término «${hitT.termino}» de Odoo no se pudo leer; ` : 'Sin término de pago en la ficha del proveedor en Odoo; '}se usa la hoja Proveedores de la planilla.`);
+      } else {
+        condicionDeInsumo.push('Sin término de pago en Odoo ni en la planilla: se usa el defecto por origen.');
+      }
+    }
+    entradas.push({ pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: provPago, ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
     insumos.push(i);
     enPolitica.push(!nueva);
   }
@@ -597,6 +642,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       compraTipo,
       pctMenos: pctDeInsumo[k]!.pct,
       pctMenosDetalle: pctDeInsumo[k]!.detalle,
+      condicionPago: condicionDeInsumo[k]!,
       enPolitica: enPolitica[k]!,
       metodo: e.pol.m ?? '',
       driver: e.pol.d ?? '',
@@ -664,6 +710,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     excepciones: politica.excepciones,
     tipoCambioUsd,
     preciosEditablesDisponible: preciosEd.disponible,
+    condicionesOc: condOc,
+    proveedoresPago: [...provPagoLista.values()].map((x) => ({ ...x, origenes: [...x.origenes] })).sort((a, b) => a.proveedor.localeCompare(b.proveedor, 'es')),
     avisos,
     sinCruce,
   };

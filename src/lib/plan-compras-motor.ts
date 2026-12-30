@@ -317,7 +317,7 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
           if (cae(k - leadMeses, j)) t12 += pctEmitir * base;
         }
         let t3 = 0;
-        for (let i = 0; i < N_OC_LLEGAN; i++) if (i + mesesPagoOc === j) t3 += e.ocLlegan[i]!;
+        for (let i = 0; i < N_OC_LLEGAN; i++) if (cae(i + mesesPagoOc, j)) t3 += e.ocLlegan[i]!; // con pago antes de la llegada, lo vencido cae en el mes en curso
         let t4 = 0;
         for (let k = 0; k < N_COMPRA; k++) if (k + mesesPagoResp === j) t4 += resp[k]!;
         const factorIva = conIva ? 1 + iva : 1;
