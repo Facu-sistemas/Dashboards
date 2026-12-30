@@ -12,6 +12,7 @@ import {
   clasificar,
   codigoCuenta,
   esProductoFlete,
+  mesesCerrados,
   porcentajes4,
   repartir,
   sumarSumas,
@@ -286,7 +287,7 @@ function agruparVentas(v: DetalleVenta[]): DetalleVenta[] {
   return [...m.values()];
 }
 
-/** Clave de período como en Gerencia: «M0»…«M11» (un mes), «Q1»…«Q4» (trimestre) o «ACU» (enero al último mes con datos). */
+/** Clave de período como en Gerencia: «M0»…«M11» (un mes), «Q1»…«Q4» (trimestre) o «ACU» (enero al último mes vencido). Trimestre y acumulado no suman el mes en curso. */
 export type ClavePeriodo = string;
 export const esClavePeriodo = (p: string) => /^(M([0-9]|1[01])|Q[1-4]|ACU)$/.test(p);
 
@@ -300,11 +301,11 @@ export function mesesConDatos(anio: number): number {
 const mesIso = (anio: number, i: number) => `${anio}-${String(i + 1).padStart(2, '0')}`;
 
 function mesesDeClave(anio: number, clave: ClavePeriodo): number[] {
-  const n = mesesConDatos(anio);
   if (clave.startsWith('M')) return [Number(clave.slice(1))];
-  if (clave === 'ACU') return Array.from({ length: Math.max(n, 1) }, (_, i) => i);
+  const n = mesesCerrados(anio, getArgentinaTodayIso());
+  if (clave === 'ACU') return Array.from({ length: n }, (_, i) => i);
   const q = Number(clave.slice(1)) - 1;
-  return [q * 3, q * 3 + 1, q * 3 + 2].filter((i) => i < Math.max(n, 1));
+  return [q * 3, q * 3 + 1, q * 3 + 2].filter((i) => i < n);
 }
 
 async function leerMeses(meses: string[]): Promise<MesEr[]> {
@@ -343,10 +344,12 @@ export interface MesSerie {
   pctRent: number | null;
 }
 
-/** Resumen de cada mes del año que ya empezó (para las barras de la cabecera) y el acumulado. */
+/** Resumen de cada mes del año que ya empezó (para las barras de la cabecera) y el acumulado a mes vencido. */
 export async function getSerieEr(anio: number): Promise<{ anio: number; meses: MesSerie[]; acumulado: Omit<MesSerie, 'mes' | 'enCurso'> & { hasta: number } }> {
   const n = mesesConDatos(anio);
-  const actual = getArgentinaTodayIso().slice(0, 7);
+  const hoy = getArgentinaTodayIso();
+  const actual = hoy.slice(0, 7);
+  const cerrados = mesesCerrados(anio, hoy);
   const datos = await leerMeses(Array.from({ length: n }, (_, i) => mesIso(anio, i)));
   const resumen = (s: SumasEr) => {
     const l = Object.fromEntries(armarLineas(s).map((x) => [x.clave, x.valores.total]));
@@ -356,6 +359,6 @@ export async function getSerieEr(anio: number): Promise<{ anio: number; meses: M
   return {
     anio,
     meses: datos.map((d) => ({ mes: d.periodo, enCurso: d.periodo === actual, ...resumen(d.sumas) })),
-    acumulado: { hasta: Math.max(n - 1, 0), ...resumen(datos.reduce((a, d) => sumarSumas(a, d.sumas), sumasVacias())) },
+    acumulado: { hasta: cerrados - 1, ...resumen(datos.slice(0, cerrados).reduce((a, d) => sumarSumas(a, d.sumas), sumasVacias())) },
   };
 }

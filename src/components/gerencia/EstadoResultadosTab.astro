@@ -4,8 +4,9 @@ import { estadoGuardado } from '@/lib/gerencia-cache';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 
 // Lo último calculado del período que abre por defecto (el mismo que elige la pantalla).
-const [anio, mes] = getArgentinaTodayIso().split('-').map(Number) as [number, number];
-const periodo = `M${mes - 1}`;
+const [y, mes] = getArgentinaTodayIso().split('-').map(Number) as [number, number];
+const anio = mes === 1 ? y - 1 : y;
+const periodo = `M${mes === 1 ? 11 : mes - 2}`;
 const dehydratedState = await estadoGuardado([
   { queryKey: ['estado-resultados', anio, periodo], nombre: `er:${anio}:${periodo}` },
   { queryKey: ['estado-resultados-serie', anio], nombre: `er-serie:${anio}` },

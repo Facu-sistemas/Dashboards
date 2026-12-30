@@ -15,6 +15,15 @@ export const UNS4 = ['colchones', 'living', 'block', 'reventa'] as const;
 export type Un4 = (typeof UNS4)[number];
 export const NOMBRE_UN: Record<Un, string> = { colchones: 'Colchones', living: 'Living', block: 'Block', reventa: 'Reventa', otros: 'Otros' };
 
+/**
+ * Meses vencidos del año (0 a 12). El mes en curso no cuenta: tiene las ventas cargadas pero faltan gastos, así que
+ * infla la rentabilidad. `hoyIso` = fecha de Argentina (AAAA-MM-DD).
+ */
+export function mesesCerrados(anio: number, hoyIso: string): number {
+  const y = Number(hoyIso.slice(0, 4));
+  return anio < y ? 12 : anio > y ? 0 : Number(hoyIso.slice(5, 7)) - 1;
+}
+
 export type PorUn = Record<Un, number>;
 export const ceroUn = (): PorUn => ({ colchones: 0, living: 0, block: 0, reventa: 0, otros: 0 });
 

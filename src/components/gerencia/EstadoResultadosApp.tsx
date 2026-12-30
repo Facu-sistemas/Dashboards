@@ -5,14 +5,15 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { BotonSync, Explica, MESES, Objetivo, Ordenable, Plegable, Th, n0, n1, td, tdL, th, thL, useForzarSync } from '@/components/finanzas/objetivos-ui';
-import { NOMBRE_UN, UNS, UNS4, type LineaEr, type Un } from '@/lib/estado-resultados-calc';
+import { NOMBRE_UN, UNS, UNS4, mesesCerrados, type LineaEr, type Un } from '@/lib/estado-resultados-calc';
 import type { DetalleCosto, DetalleVenta, EstadoResultados } from '@/lib/odoo/estado-resultados';
 
 type Modo = 'mes' | 'acumulado';
 type Detalle = NonNullable<LineaEr['detalle']>;
 
 const MESES_LARGO = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).slice(0, 7);
+const hoyIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+const hoy = () => hoyIso().slice(0, 7);
 const nombreMes = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
 /** Meses del año que ya empezaron (12 si es un año pasado). */
 function mesesConDatos(anio: number): number {
@@ -22,6 +23,7 @@ function mesesConDatos(anio: number): number {
 function tituloDe(d: Pick<EstadoResultados, 'anio' | 'clave' | 'meses'>): string {
   if (d.clave.startsWith('M')) return `${MESES_LARGO[Number(d.clave.slice(1))]} ${d.anio}`;
   const corto = (x: string) => MESES[Number(x.slice(5, 7)) - 1];
+  if (d.meses.length === 0) return `${d.clave === 'ACU' ? 'Acumulado' : d.clave} ${d.anio} (sin meses cerrados)`;
   const rango = d.meses.length > 1 ? `${corto(d.meses[0]!)} a ${corto(d.meses.at(-1)!)}` : corto(d.meses[0]!);
   return `${d.clave === 'ACU' ? 'Acumulado' : d.clave} ${d.anio} (${rango})`;
 }
@@ -286,11 +288,12 @@ interface Serie {
 /** Cabecera igual a la del Tablero central: período, % de rentabilidad mes a mes y anillo del acumulado del año. */
 function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio: number; onAnio: (a: number) => void; periodo: string; onPeriodo: (p: string) => void; serie: Serie | undefined; cargando: boolean }) {
   const nMeses = mesesConDatos(anio);
+  const nCerrados = mesesCerrados(anio, hoyIso());
   const anioHoy = Number(hoy().slice(0, 4));
   const anios = Array.from({ length: anioHoy - 2025 + 1 }, (_, i) => 2025 + i);
   const trimestre = TRIMESTRES.findIndex(([k]) => k === periodo);
   const esMes = periodo.startsWith('M');
-  const mesSel = Math.max(0, esMes ? Number(periodo.slice(1)) : trimestre >= 0 ? Math.min(trimestre * 3 + 2, nMeses - 1) : nMeses - 1);
+  const mesSel = Math.max(0, esMes ? Number(periodo.slice(1)) : trimestre >= 0 ? Math.min(trimestre * 3 + 2, nCerrados - 1) : nCerrados - 1);
   const nombrePeriodo = esMes ? `${MESES_LARGO[mesSel]} ${anio}` : trimestre >= 0 ? `Q${trimestre + 1} ${anio}` : `Acumulado ${anio}`;
   const enCurso = (i: number) => anio === anioHoy && i === nMeses - 1;
   const boton = (activo: boolean) => `px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${activo ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`;
@@ -301,7 +304,7 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
   const txt = (p: number | null | undefined) => (p === null || p === undefined ? '—' : `${n1.format(p)}%`);
 
   return (
-    <header className="grid items-center gap-x-8 gap-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-5 py-4 xl:grid-cols-[auto_minmax(0,1fr)_auto]">
+    <header className="grid items-center gap-x-4 gap-y-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-4 xl:grid-cols-[auto_minmax(0,1fr)_auto]">
       <div className="space-y-2">
         <div className="text-[11px] font-extrabold uppercase tracking-widest text-slate-500">Estado de resultados · {nombrePeriodo}</div>
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
@@ -327,11 +330,11 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
             Mes
           </button>
           {TRIMESTRES.map(([k, idxs], n) => (
-            <button key={k} type="button" aria-pressed={periodo === k} disabled={idxs[0]! >= nMeses} className={boton(periodo === k)} onClick={() => onPeriodo(k)}>
+            <button key={k} type="button" aria-pressed={periodo === k} disabled={idxs[0]! >= nCerrados} className={boton(periodo === k)} onClick={() => onPeriodo(k)}>
               Q{n + 1}
             </button>
           ))}
-          <button type="button" aria-pressed={periodo === 'ACU'} className={boton(periodo === 'ACU')} onClick={() => onPeriodo('ACU')}>
+          <button type="button" aria-pressed={periodo === 'ACU'} disabled={nCerrados === 0} className={boton(periodo === 'ACU')} onClick={() => onPeriodo('ACU')}>
             Acumulado
           </button>
         </span>
@@ -339,13 +342,13 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
 
       <div className="flex min-w-0 flex-col items-center gap-1">
         <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">% de rentabilidad · {anio}</span>
-        <div className="flex max-w-full items-end gap-1 overflow-x-auto pt-1">
+        <div className="flex w-full items-end justify-center gap-0.5 pt-1">
           {MESES_LARGO.map((m, i) => {
             const s = serie?.meses[i];
-            const p = s?.pctRent ?? null;
+            // El mes en curso no muestra %: con gastos sin cargar da una rentabilidad que no es real.
+            const p = enCurso(i) ? null : (s?.pctRent ?? null);
             const col = colorRent(p);
-            const rayado = enCurso(i) && p !== null;
-            const texto = `${m} ${anio}: ${p === null ? 'sin dato' : `rentabilidad ${txt(p)} · ganancia ${plataSigno(s!.ganancia)}`}${enCurso(i) ? '. Mes en curso: faltan gastos por cargar en Odoo.' : ''}`;
+            const texto = `${m} ${anio}: ${enCurso(i) ? 'mes en curso, faltan gastos por cargar en Odoo' : p === null ? 'sin dato' : `rentabilidad ${txt(p)} · ganancia ${plataSigno(s!.ganancia)}`}`;
             return (
               <button
                 key={m}
@@ -354,16 +357,15 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
                 onClick={() => onPeriodo(`M${i}`)}
                 title={texto}
                 aria-label={texto}
-                className={`flex w-10 shrink-0 flex-col items-center gap-1 rounded-md px-0.5 pb-1 pt-0.5 ${periodo === `M${i}` ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
+                className={`flex min-w-0 max-w-[2.5rem] flex-1 flex-col items-center gap-1 rounded-md pb-1 pt-0.5 ${periodo === `M${i}` ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
               >
                 <span className="text-[10px] font-bold tabular-nums text-slate-400">{p === null ? '—' : `${p.toFixed(0)}%`}</span>
                 <i
-                  className="block w-4 rounded-sm"
+                  className="block w-3/5 max-w-[1rem] rounded-sm"
                   style={{
                     // La escala llega hasta 40%: por encima la barra queda al tope y manda el número.
                     height: p === null ? 8 : 8 + (Math.max(0, Math.min(p, 40)) / 40) * 48,
-                    background: rayado ? `repeating-linear-gradient(45deg, ${col} 0 4px, transparent 4px 7px)` : col,
-                    border: rayado ? `1px solid ${col}` : undefined,
+                    background: col,
                   }}
                 />
                 <span className="text-[10px] font-bold text-slate-500">{MESES_LARGO[i]!.slice(0, 3)}</span>
@@ -371,19 +373,19 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
             );
           })}
         </div>
-        <span className="text-[10px] text-slate-500">{cargando && !serie ? 'Cargando la historia…' : `Verde ≥${RENT_VERDE}% · amarillo ${RENT_AMARILLO}–${RENT_VERDE}% · rojo <${RENT_AMARILLO}% · rayado = mes en curso`}</span>
+        <span className="text-[10px] text-slate-500">{cargando && !serie ? 'Cargando la historia…' : `Verde ≥${RENT_VERDE}% · amarillo ${RENT_AMARILLO}–${RENT_VERDE}% · rojo <${RENT_AMARILLO}% · el mes en curso no se muestra ni suma al acumulado`}</span>
       </div>
 
-      <div className="flex items-center justify-start gap-4 xl:justify-end">
+      <div className="flex items-center justify-start gap-3 xl:justify-end">
         <div className="flex flex-col items-center gap-1">
-          <span className="relative inline-flex h-[96px] w-[96px] shrink-0 rounded-full" style={{ background: `conic-gradient(${colorRent(pctAnillo)} 0deg ${grados}deg, rgb(var(--slate-500) / 0.3) ${grados}deg 360deg)` }}>
-            <span className="absolute inset-[11px] flex flex-col items-center justify-center rounded-full bg-slate-950 text-xl font-extrabold tabular-nums text-slate-100">{txt(pctAnillo)}</span>
+          <span className="relative inline-flex h-[84px] w-[84px] shrink-0 rounded-full" style={{ background: `conic-gradient(${colorRent(pctAnillo)} 0deg ${grados}deg, rgb(var(--slate-500) / 0.3) ${grados}deg 360deg)` }}>
+            <span className="absolute inset-[9px] flex flex-col items-center justify-center rounded-full bg-slate-950 text-base font-extrabold tabular-nums text-slate-100">{txt(pctAnillo)}</span>
           </span>
           <span className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
-            Rentab. {acu && acu.hasta > 0 ? `Ene–${MESES_LARGO[acu.hasta]!.slice(0, 3)}` : 'Ene'}
+            Rentab. {!acu ? '' : acu.hasta < 0 ? 'sin meses cerrados' : acu.hasta > 0 ? `Ene–${MESES_LARGO[acu.hasta]!.slice(0, 3)}` : 'Ene'}
           </span>
         </div>
-        <div className="flex flex-col gap-1 text-[13px] font-bold">
+        <div className="flex flex-col gap-1 whitespace-nowrap text-[11px] font-bold">
           {(
             [
               ['% contribución', txt(acu?.pctContrib), colorRent(null)],
@@ -392,9 +394,9 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
               ['ventas netas', acu ? `$${n1.format(acu.ventas / 1e6)} M` : '—', colorRent(null)],
             ] as const
           ).map(([label, valor, col]) => (
-            <span key={label} className="flex items-center gap-2">
-              <i className="h-2.5 w-2.5 rounded-full" style={{ background: col }} />
-              <b className="min-w-[4.5rem] text-right text-base tabular-nums text-slate-100">{valor}</b>
+            <span key={label} className="flex items-center gap-1.5">
+              <i className="h-2 w-2 rounded-full" style={{ background: col }} />
+              <b className="min-w-[3.5rem] text-right text-xs tabular-nums text-slate-100">{valor}</b>
               <span className="text-slate-500">{label}</span>
             </span>
           ))}
@@ -406,8 +408,9 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
 
 function Inner() {
   const [y, m] = hoy().split('-').map(Number) as [number, number];
-  const [anio, setAnio] = useState(y);
-  const [periodo, setPeriodo] = useState(`M${m - 1}`);
+  // Abre en el último mes vencido (en enero, diciembre del año anterior).
+  const [anio, setAnio] = useState(m === 1 ? y - 1 : y);
+  const [periodo, setPeriodo] = useState(`M${m === 1 ? 11 : m - 2}`);
   const key = ['estado-resultados', anio, periodo];
   const url = `/api/estado-resultados?anio=${anio}&periodo=${periodo}`;
   const q = useApiQuery<EstadoResultados>(key, url);
@@ -418,7 +421,8 @@ function Inner() {
     setAnio(a);
     // En otro año, si el mes elegido no existe todavía, se va al último con datos.
     const n = mesesConDatos(a);
-    if (periodo.startsWith('M') && Number(periodo.slice(1)) >= n) setPeriodo(`M${Math.max(n - 1, 0)}`);
+    const sinCerrados = mesesCerrados(a, hoyIso()) === 0;
+    if ((periodo.startsWith('M') && Number(periodo.slice(1)) >= n) || (!periodo.startsWith('M') && sinCerrados)) setPeriodo(`M${Math.max(n - 1, 0)}`);
   };
   const enCurso = anio === y && periodo === `M${m - 1}`;
   return (

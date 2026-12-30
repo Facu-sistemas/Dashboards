@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { armarLineas, clasificar, esProductoFlete, sumasVacias, unDeCategoria } from './estado-resultados-calc';
+import { armarLineas, clasificar, esProductoFlete, mesesCerrados, sumasVacias, unDeCategoria } from './estado-resultados-calc';
 
 describe('unDeCategoria', () => {
   it('mapea las categorías de Odoo a unidades', () => {
@@ -72,5 +72,14 @@ describe('armarLineas', () => {
     expect(l.pct_rent!.colchones).toBeCloseTo((300 / 1100) * 100);
     expect(l.ticket!.colchones).toBe(100);
     expect(l.mp!.colchones).toBe(-400);
+  });
+});
+
+describe('mesesCerrados', () => {
+  it('no cuenta el mes en curso', () => {
+    expect(mesesCerrados(2026, '2026-12-29')).toBe(11);
+    expect(mesesCerrados(2025, '2026-12-29')).toBe(12);
+    expect(mesesCerrados(2027, '2027-01-05')).toBe(0);
+    expect(mesesCerrados(2028, '2027-01-05')).toBe(0);
   });
 });
