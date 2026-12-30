@@ -29,7 +29,7 @@ import { costoM3 } from './costoM3';
 import { participacionKanban } from './participacionKanban';
 import { capitalListoDespachar } from './capitalListoDespachar';
 import { stockSinPedido } from './stockSinPedido';
-import { auditoria5s3s, auditoria5s4s, auditoria5sAlmacen, auditoria5sDeposito } from './auditoria5s';
+import { auditoria5s3s, auditoria5s4s, auditoria5sAlmacen, auditoria5sDeposito, auditoria5sGlobal } from './auditoria5s';
 import { productividadMo } from './productividadMo';
 import { scrap } from './scrap';
 import { plazoProduccionColchones, plazoProduccionSillones } from './plazoProduccion';
@@ -84,6 +84,7 @@ export const RESOLVERS: Record<string, Resolver> = {
   auditoria5s4s,
   auditoria5sDeposito,
   auditoria5sAlmacen,
+  auditoria5sGlobal,
   productividadMo,
   scrap,
   prevVsCorrectivo,

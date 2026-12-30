@@ -1,5 +1,5 @@
 import { leer5s } from '@/lib/supabase/calidad-5s';
-import { armarSeguimiento, CLAVES_AREA, CLAVES_LINEA, nombreMes, objetivo5s, porLinea, type Linea } from '@/components/calidad/s5-calc';
+import { armarSeguimiento, CLAVES_AREA, CLAVES_LINEA, global5s, nombreMes, objetivo5s, porLinea, type Linea } from '@/components/calidad/s5-calc';
 import { getObjetivos5sSeguro } from '@/lib/odoo/objetivos-5s';
 import { hoyArgentina, mesDe } from '@/lib/calidad-sgc-mes';
 import { fmtNum } from './calculos-comercial';
@@ -61,3 +61,26 @@ const auditoria5sDeArea = (area: string): Resolver => async ({ mes }) => {
 
 export const auditoria5sAlmacen = auditoria5sDeArea('Almacén');
 export const auditoria5sDeposito = auditoria5sDeArea('Depósito producto terminado');
+
+/** Global 5S (GEN): el mismo número y objetivo que la card "Global 5S" de Gestión de Calidad > 5S. */
+export const auditoria5sGlobal: Resolver = async ({ mes }) => {
+  const [objetivos, { disponible, auditorias }] = await Promise.all([getObjetivos5sSeguro(), leer5s()]);
+  const seg = armarSeguimiento(auditorias);
+  const delMes = global5s(seg, mes, objetivos);
+  if (!disponible) return { valor: null, objetivo: delMes.objetivo, detalle: 'La tabla de auditorías 5S no está disponible' };
+  const usado =
+    delMes.pct != null
+      ? mes
+      : mes === mesDe(hoyArgentina())
+        ? [...seg.meses].reverse().find((m) => m < mes && global5s(seg, m, objetivos).pct != null)
+        : undefined;
+  if (!usado) return { valor: null, objetivo: delMes.objetivo, detalle: 'Ese mes no tiene auditorías 5S cargadas' };
+  const g = global5s(seg, usado, objetivos);
+  const base = `Promedio en partes iguales de ${g.incluidas.join(', ')}${g.faltan.length ? `. Sin auditar: ${g.faltan.join(', ')}` : ''}`;
+  return {
+    valor: Math.round(g.pct! * 10) / 10,
+    objetivo: g.objetivo,
+    mesDato: usado === mes ? undefined : usado,
+    detalle: usado === mes ? base : `${base}. Último dato: ${nombreMes(usado, true)} (este mes todavía no tiene auditorías)`,
+  };
+};
