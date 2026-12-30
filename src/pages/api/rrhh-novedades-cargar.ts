@@ -17,7 +17,7 @@ const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 
 // Una variante por tipo de novedad: cada una llama a UNA operación acotada de novedades-write.ts.
 const bodySchema = z.discriminatedUnion('accion', [
-  z.object({ accion: z.literal('horas'), ...base, tipoId: z.number().int().positive(), horas: z.number().positive() }),
+  z.object({ accion: z.literal('horas'), ...base, tipoId: z.number().int().positive(), desde: hhmm, hasta: hhmm }),
   z.object({ accion: z.literal('dia'), ...base, tipoId: z.number().int().positive() }),
   z.object({ accion: z.literal('banco'), ...base, horas: z.number().positive() }),
   z.object({ accion: z.literal('crear-fichada'), ...base, entrada: hhmm, salida: hhmm }),

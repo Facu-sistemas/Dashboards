@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import QueryProvider from '@/components/QueryProvider';
 import { MAX_HORAS_AUSENCIA, MAX_HORAS_EXTRA, TIPOS_AUSENCIA_CARGABLES, TIPOS_AUSENCIA_DIA_COMPLETO } from '@/lib/rrhh-novedades-tipos';
+import { minutosTramo, tramoConHoras, tramoSugerido, type Tramo } from '@/lib/rrhh-tramo';
 import { ThOrden, ordenarFilas, useOrden } from './ordenar';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
@@ -212,7 +213,7 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
   // Carga en Odoo: una sola fila abierta a la vez, con su formulario.
   const [abierta, setAbierta] = useState<string | null>(null);
   const [modo, setModo] = useState<Modo>('cargar');
-  const [form, setForm] = useState({ tipoId: 6, horas: '', nota: '', entrada: '', salida: '' });
+  const [form, setForm] = useState({ tipoId: 6, horas: '', nota: '', entrada: '', salida: '', desde: '', hasta: '' });
   const [enviando, setEnviando] = useState(false);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -221,10 +222,13 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
     setAbierta(r.clave);
     setModo(nuevoModo);
     const maxHoras = nuevoModo === 'banco' ? MAX_HORAS_EXTRA : MAX_HORAS_AUSENCIA;
+    const horas = Math.min(r.horasAResolver, maxHoras);
+    const tramo = nuevoModo === 'cargar' && horas > 0 ? tramoSugerido(r, horas) : { desde: '', hasta: '' };
     setForm({
       // Banco de horas para lo que falta; Permisos sin pagar para un día sin fichada (la falta injustificada que cuenta en el ausentismo).
       tipoId: nuevoModo === 'dia' ? 4 : 6,
-      horas: r.horasAResolver > 0 ? horasComa(Math.min(r.horasAResolver, maxHoras)) : '',
+      horas: horas > 0 ? horasComa(horas) : '',
+      ...tramo,
       nota: '',
       // En una marca incompleta la hora que se ve es la de la única marca: RRHH corrige la que falta.
       // Jornada habitual (6:00 a 14:18) como punto de partida para una fichada nueva; RRHH la ajusta.
@@ -232,6 +236,20 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
       salida: nuevoModo === 'nueva-fichada' ? r.turno.salida : '',
     });
     setErrorCarga(null);
+  }
+
+  /** Desde, hasta y horas van atados: cambiar una hora recalcula las horas. */
+  function cambiarTramo(cambio: Partial<Tramo>) {
+    const tramo = { desde: form.desde, hasta: form.hasta, ...cambio };
+    const min = minutosTramo(tramo);
+    setForm({ ...form, ...tramo, horas: min > 0 ? horasComa(Math.round((min / 60) * 100) / 100) : '' });
+  }
+
+  /** Y escribir las horas mueve el "hasta" (o el "desde", si se pasa del cierre del turno). */
+  function cambiarHoras(r: NovedadRow, texto: string) {
+    const horas = Number(texto.replace(',', '.'));
+    const valido = modo === 'cargar' && horas > 0 && horas <= MAX_HORAS_AUSENCIA;
+    setForm({ ...form, horas: texto, ...(valido ? tramoConHoras(form.desde || r.turno.entrada, horas, r.turno) : {}) });
   }
 
   /** Descartar y restaurar solo guardan la decisión en Supabase: no tocan Odoo. */
@@ -285,7 +303,11 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
         setErrorCarga('Poné las horas (por ejemplo 3,85).');
         return;
       }
-      cuerpo = modo === 'cargar' ? { accion: 'horas', ...base, tipoId: form.tipoId, horas } : { accion: 'banco', ...base, horas };
+      if (modo === 'cargar' && horas > MAX_HORAS_AUSENCIA) {
+        setErrorCarga(`No puede pasar de ${horasComa(MAX_HORAS_AUSENCIA)} hs: un día entero se carga como día completo.`);
+        return;
+      }
+      cuerpo = modo === 'cargar' ? { accion: 'horas', ...base, tipoId: form.tipoId, desde: form.desde, hasta: form.hasta } : { accion: 'banco', ...base, horas };
     } else if (modo === 'dia') {
       cuerpo = { accion: 'dia', ...base, tipoId: form.tipoId };
     } else if (modo === 'nueva-fichada') {
@@ -475,6 +497,18 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                               </select>
                             </label>
                           )}
+                          {modo === 'cargar' && (
+                            <>
+                              <label className="flex flex-col gap-1" title={`Sale de las fichadas: entró ${r.entrada ?? '—'}, salió ${r.salida ?? '—'}, su horario es de ${r.turno.entrada} a ${r.turno.salida}. Va al campo «Desde» de Odoo.`}>
+                                Desde
+                                <input type="time" value={form.desde} onChange={(e) => cambiarTramo({ desde: e.target.value })} className={selectClass} />
+                              </label>
+                              <label className="flex flex-col gap-1" title="Desde más las horas que faltan. Va al campo «Para» de Odoo.">
+                                Hasta
+                                <input type="time" value={form.hasta} onChange={(e) => cambiarTramo({ hasta: e.target.value })} className={selectClass} />
+                              </label>
+                            </>
+                          )}
                           {(modo === 'cargar' || modo === 'banco') && (
                             <label className="flex flex-col gap-1">
                               {modo === 'banco' ? 'Horas a acreditar' : 'Horas'}
@@ -482,7 +516,7 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                                 type="text"
                                 inputMode="decimal"
                                 value={form.horas}
-                                onChange={(e) => setForm({ ...form, horas: e.target.value })}
+                                onChange={(e) => cambiarHoras(r, e.target.value)}
                                 className={`w-24 ${selectClass}`}
                               />
                             </label>
@@ -527,7 +561,7 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                           {modo === 'cargar' && (
                             <>
                               Se crea en Odoo, ya aprobada, una ausencia de {TIPOS_AUSENCIA_CARGABLES.find((t) => t.id === form.tipoId)?.nombre.toLowerCase()} de{' '}
-                              {form.horas || '—'} hs para {r.empleado} el {fechaCorta(r.fecha)}.{' '}
+                              {form.horas || '—'} hs ({form.desde || '—'} a {form.hasta || '—'}) para {r.empleado} el {fechaCorta(r.fecha)}.{' '}
                               {r.tipo === 'cambio-horario' ? `Completó las horas, pero el horario se corrió ${hs(r.horasAResolver)}.` : r.llegadaTarde ? `Llegó ${hs(r.horasAResolver)} tarde.` : `Faltan ${hs(r.horasAResolver)} según las fichadas.`}
                               {form.tipoId === 6 && ` Descuenta del banco de horas (saldo hoy: ${hs(r.saldoBanco)}).`}
                             </>

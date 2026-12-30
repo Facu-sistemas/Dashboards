@@ -12,6 +12,7 @@ import {
   TIPOS_AUSENCIA_CARGABLES,
   TIPOS_AUSENCIA_DIA_COMPLETO,
 } from '@/lib/rrhh-novedades-tipos';
+import { minutosTramo, tramoParaOdoo, utcOdoo } from '@/lib/rrhh-tramo';
 
 /**
  * Segundo (y último) módulo del proyecto que escribe en Odoo, junto a `asistencia-write.ts` — separado a propósito de
@@ -171,8 +172,9 @@ export interface CargarAusenciaInput {
   /** Día de la novedad (ISO). Tiene que ser anterior a hoy. */
   fecha: string;
   tipoId: number;
-  /** Horas a cargar, entre 0,1 y 8,3. */
-  horas: number;
+  /** Tramo en que faltó, "HH:MM" hora argentina: va a los campos "Desde" y "Para" de Odoo. Entre 0,1 y 8,3 hs. */
+  desde: string;
+  hasta: string;
   /** Texto libre que RRHH quiera dejar en la ausencia. */
   nota?: string;
   /** Usuario de la web que aprueba: queda en la descripción para saber quién la cargó. */
@@ -181,12 +183,14 @@ export interface CargarAusenciaInput {
 
 export async function cargarAusenciaPorHoras(input: CargarAusenciaInput): Promise<ResultadoEscritura> {
   const { empleadoId, fecha, tipoId, aprobadoPor } = input;
-  const horas = redondear2(input.horas);
+  const minutos = minutosTramo(input);
+  const horas = redondear2(minutos / 60);
 
   validarDiaCerrado(fecha);
   const tipo = TIPOS_AUSENCIA_CARGABLES.find((t) => t.id === tipoId);
   if (!tipo) throw new ApiValidationError('Ese tipo de ausencia no se puede cargar desde la web.');
-  if (!Number.isFinite(horas) || horas < 0.1 || horas > MAX_HORAS_AUSENCIA) {
+  if (!(minutos > 0)) throw new ApiValidationError('La hora "hasta" tiene que ser posterior a "desde".');
+  if (horas < 0.1 || horas > MAX_HORAS_AUSENCIA) {
     throw new ApiValidationError(`Las horas tienen que estar entre 0,1 y ${String(MAX_HORAS_AUSENCIA).replace('.', ',')}.`);
   }
 
@@ -216,13 +220,14 @@ export async function cargarAusenciaPorHoras(input: CargarAusenciaInput): Promis
     throw new ApiValidationError(`Ese día ya tiene una ausencia de día completo (${diaCompleto.holiday_status_id[1]}, n.º ${diaCompleto.id}).`);
   }
 
-  const descripcion = `${input.nota?.trim() || 'Novedad de asistencia'} (cargada desde la web por ${aprobadoPor})`.slice(0, 300);
-  // Se carga con el intervalo real, dentro de la jornada del calendario (06:00–14:18 = 09:00–17:18 UTC), arrancando a las 06:00
-  // y durando `horas` (en minutos enteros): Odoo calcula `number_of_hours` con el calendario. Escribir las horas a mano no
+  const tramo = tramoParaOdoo(input);
+  // El tramo real va también en la descripción: en los tipos que no son banco, trámite, enfermedad o accidente Odoo no muestra Desde/Para.
+  const descripcion = `${input.nota?.trim() || 'Novedad de asistencia'}, de ${input.desde} a ${input.hasta} (cargada desde la web por ${aprobadoPor})`.slice(0, 300);
+  // Se carga con el tramo que eligió RRHH, dentro de la jornada del calendario (06:00–14:18 = 09:00–17:18 UTC; ver
+  // tramoParaOdoo para quien tiene otro horario): Odoo calcula `number_of_hours` con el calendario. Escribir las horas a mano no
   // sirve (Odoo las descarta y queda en 0, y no deja aprobar), ni tampoco un día feriado o fuera del calendario (cuenta 0 hs).
-  const minutos = Math.round(horas * 60);
-  const inicioUtc = `${fecha} 09:00:00`;
-  const finUtc = `${fecha} ${String(9 + Math.floor(minutos / 60)).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}:00`;
+  const inicioUtc = utcOdoo(fecha, tramo.desde);
+  const finUtc = utcOdoo(fecha, tramo.hasta);
   const id = await call<number>('hr.leave', 'create', [
     {
       employee_id: empleadoId,
@@ -233,7 +238,7 @@ export async function cargarAusenciaPorHoras(input: CargarAusenciaInput): Promis
       request_unit_hours: true,
       date_from: inicioUtc,
       date_to: finUtc,
-      // Los campos de Studio quedan iguales a las fechas para que la acción automática "Banco de horas" no las toque.
+      // "Desde" y "Para" del formulario. Iguales a las fechas para que la acción automática "Banco de horas" no las toque.
       x_studio_fecha_inicio: inicioUtc,
       x_studio_fecha_fin: finUtc,
     },
@@ -253,7 +258,9 @@ export async function cargarAusenciaPorHoras(input: CargarAusenciaInput): Promis
     estado: actual.state,
     aprobada,
     aviso,
-    resumen: `Cargada en Odoo${aprobada ? ' y aprobada' : ''}: ${tipo.nombre}, ${horasComa(actual.number_of_hours_display)} hs, ${empleado.name}, ${fechaCorta(fecha)} (n.º ${id}).`,
+    resumen: `Cargada en Odoo${aprobada ? ' y aprobada' : ''}: ${tipo.nombre}, de ${input.desde} a ${input.hasta} (${horasComa(actual.number_of_hours_display)} hs), ${empleado.name}, ${fechaCorta(fecha)} (n.º ${id}).${
+      tramo.corrido ? ` En Odoo figura de ${tramo.desde} a ${tramo.hasta}, porque su calendario va de 06:00 a 14:18.` : ''
+    }`,
   };
 }
 
