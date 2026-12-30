@@ -68,18 +68,18 @@ export const INDICADORES: Indicador[] = [
     descripcion: 'Estado de resultados de enero al último mes cerrado',
     unidad: '%',
     decimales: 1,
-    // Los mismos umbrales de Estado de resultados: verde desde 10%, amarillo desde 5%.
+    // Solo si el mes no está cargado en Odoo. Mismos umbrales que Estado de resultados: amarillo hasta la mitad del objetivo.
     objetivo: 10,
     direccion: '+',
     tolerancia: 0.5,
     acumulado: true,
     serieAcumulada: true,
-    formula: 'Ganancia acumulada / (ventas netas + flete) acumuladas × 100. A mes vencido: el mes en curso no entra porque faltan gastos por cargar',
+    formula: 'Ganancia acumulada / (ventas netas + flete) acumuladas × 100. A mes vencido: el mes en curso no entra porque faltan gastos por cargar. Objetivo: el del mismo mes, fila Acumulada del bloque RENTABILIDAD (hoja del año del tablero de Odoo «Reunión de equipo de gestión»)',
     frecuencia: 'Mensual',
     responsable: 'Gerente General',
     fuenteDato: 'Gerencia General > Estado de resultados (dato real de Odoo)',
     destino: '/gerencia-general/estado-resultados',
-    origenObjetivo: 'Estado de resultados',
+    origenObjetivo: 'Odoo, tablero «Reunión de equipo de gestión»',
     resolver: 'rentabilidadAcumulada',
   },
   {

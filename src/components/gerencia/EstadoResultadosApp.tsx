@@ -7,6 +7,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { BotonSync, Explica, Objetivo, Ordenable, Plegable, Th, n0, n1, td, tdL, th, thL, useForzarSync } from '@/components/finanzas/objetivos-ui';
 import { NOMBRE_UN, UNS, UNS4, mesesCerrados, type LineaEr, type Un } from '@/lib/estado-resultados-calc';
+import { estadoRentabilidad, objetivoRentabilidad, pisoAmarillo, type ObjetivosRentabilidad } from '@/lib/rentabilidad-objetivos';
 import type { DetalleCosto, DetalleVenta, EstadoResultados } from '@/lib/odoo/estado-resultados';
 
 type Modo = 'mes' | 'acumulado';
@@ -142,10 +143,11 @@ function exportar(d: EstadoResultados): DocumentoExport {
   };
 }
 
-function Tabla({ d }: { d: EstadoResultados }) {
+function Tabla({ d, objetivos }: { d: EstadoResultados; objetivos: ObjetivosRentabilidad | null | undefined }) {
   const [abierto, setAbierto] = useState<Detalle | null>(null);
   const total = d.lineas.find((l) => l.clave === 'ganancia')!.valores.total ?? 0;
   const rent = d.lineas.find((l) => l.clave === 'pct_rent')!.valores.total ?? 0;
+  const obj = objetivoRentabilidad(objetivos, d.clave, d.meses.length - 1);
   const contrib = d.lineas.find((l) => l.clave === 'pct_contrib')!.valores.total ?? 0;
   const ventas = d.lineas.find((l) => l.clave === 'ventas')!.valores.total ?? 0;
   const pctTxt = (r: Record<string, number>) => UNS4.map((u) => `${NOMBRE_UN[u]} ${n1.format((r[u] ?? 0) * 100)}%`).join(' · ');
@@ -158,7 +160,7 @@ function Tabla({ d }: { d: EstadoResultados }) {
             ['Ventas netas', plataSigno(ventas), 'Sin IVA ni flete.'],
             ['% Contribución', `${n1.format(contrib)}%`, 'Contribución ÷ ventas netas de las 4 unidades.'],
             ['Ganancia', plataSigno(total), 'Contribución + flete − costo fijo − mano de obra indirecta − logística.'],
-            ['% Rentabilidad', `${n1.format(rent)}%`, 'Ganancia ÷ (ventas netas + flete).'],
+            ['% Rentabilidad', `${n1.format(rent)}%`, `Ganancia ÷ (ventas netas + flete).\n${explicaObjetivo(d.clave, d.anio, obj.deOdoo)}`],
           ] as const
         ).map(([k, v, ayuda]) => (
           <div key={k} className="rounded-lg border border-slate-800 bg-slate-950/40 p-4">
@@ -166,6 +168,12 @@ function Tabla({ d }: { d: EstadoResultados }) {
               <Explica text={ayuda}>{k}</Explica>
             </p>
             <p className={`mt-1 text-2xl font-semibold tabular-nums ${k === 'Ganancia' && total < 0 ? 'text-status-red' : 'text-slate-100'}`}>{v}</p>
+            {k === '% Rentabilidad' && d.meses.length > 0 && objetivos !== undefined && (
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
+                <i className="h-2 w-2 rounded-full" style={{ background: colorRent(rent, obj.valor) }} />
+                Objetivo {n1.format(obj.valor)}%
+              </p>
+            )}
           </div>
         ))}
       </div>
@@ -251,11 +259,18 @@ function Excluidas({ d }: { d: EstadoResultados }) {
   );
 }
 
-/** Umbrales de % de rentabilidad (los de la Configuración de la web de Anto: objetivo 10%, amarillo desde 5%). */
-const RENT_VERDE = 10;
-const RENT_AMARILLO = 5;
-const colorRent = (p: number | null) =>
-  p === null ? 'rgb(var(--slate-500) / 0.35)' : p >= RENT_VERDE ? 'rgb(var(--status-green))' : p >= RENT_AMARILLO ? 'rgb(var(--status-yellow))' : 'rgb(var(--status-red))';
+const COLOR_RENT = { verde: 'rgb(var(--status-green))', amarillo: 'rgb(var(--status-yellow))', rojo: 'rgb(var(--status-red))' };
+const SIN_COLOR = 'rgb(var(--slate-500) / 0.35)';
+/** Color de un % de rentabilidad contra su objetivo: verde si llega, amarillo hasta la mitad del objetivo, rojo por debajo. */
+const colorRent = (p: number | null | undefined, objetivo: number) => {
+  const e = estadoRentabilidad(p, objetivo);
+  return e ? COLOR_RENT[e] : SIN_COLOR;
+};
+/** De dónde sale el objetivo de un período, para los hovers. */
+const explicaObjetivo = (periodo: string, anio: number, deOdoo: boolean) =>
+  deOdoo
+    ? `Objetivo: sale de Odoo, Tableros > «Reunión de equipo de gestión», hoja ${anio}, bloque RENTABILIDAD, fila ${periodo.startsWith('M') ? 'Mensual' : periodo.startsWith('Q') ? 'Trimestral' : 'Acumulada (la del último mes cerrado)'}.\nVerde si llega, amarillo hasta la mitad del objetivo, rojo por debajo.`
+    : `Objetivo: 10% fijo, porque ese período no está cargado en la hoja ${anio} de Odoo (Tableros > «Reunión de equipo de gestión», bloque RENTABILIDAD).\nVerde si llega, amarillo hasta la mitad del objetivo, rojo por debajo.`;
 const TRIMESTRES: [string, number[]][] = [
   ['Q1', [0, 1, 2]],
   ['Q2', [3, 4, 5]],
@@ -265,6 +280,8 @@ const TRIMESTRES: [string, number[]][] = [
 
 interface Serie {
   anio: number;
+  /** Objetivos de rentabilidad de Odoo; null = el año no está cargado. Lo guardado por una versión anterior no lo trae. */
+  objetivos?: ObjetivosRentabilidad | null;
   meses: { mes: string; enCurso: boolean; cerrado?: boolean; ventas: number; pctContrib: number | null; ganancia: number; pctRent: number | null }[];
   acumulado: { hasta: number; ventas: number; pctContrib: number | null; ganancia: number; pctRent: number | null };
 }
@@ -283,8 +300,9 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
   const boton = (activo: boolean) => `px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${activo ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`;
   const acu = serie?.acumulado;
   const pctAnillo = acu?.pctRent ?? null;
-  // El anillo llega a lleno con el doble del objetivo (20%): así un 10% se ve a la mitad.
-  const grados = Math.max(0, Math.min((pctAnillo ?? 0) / (RENT_VERDE * 2), 1)) * 360;
+  const objAcu = objetivoRentabilidad(serie?.objetivos, 'ACU', acu?.hasta);
+  // El anillo llega a lleno con el doble del objetivo: cumplirlo justo se ve a la mitad.
+  const grados = objAcu.valor > 0 ? Math.max(0, Math.min((pctAnillo ?? 0) / (objAcu.valor * 2), 1)) * 360 : 0;
   const txt = (p: number | null | undefined) => (p === null || p === undefined ? '—' : `${n1.format(p)}%`);
 
   return (
@@ -331,8 +349,9 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
             const s = serie?.meses[i];
             // El mes en curso no muestra %: con gastos sin cargar da una rentabilidad que no es real.
             const p = enCurso(i) ? null : (s?.pctRent ?? null);
-            const col = colorRent(p);
-            const texto = `${m} ${anio}: ${enCurso(i) ? 'mes en curso, faltan gastos por cargar en Odoo' : p === null ? 'sin dato' : `rentabilidad ${txt(p)} · ganancia ${plataSigno(s!.ganancia)}`}${enCurso(i) || p === null ? '' : s?.cerrado ? '. Mes cerrado: número fijo.' : '. Mes abierto: puede cambiar.'}`;
+            const obj = objetivoRentabilidad(serie?.objetivos, `M${i}`);
+            const col = colorRent(p, obj.valor);
+            const texto = `${m} ${anio}: ${enCurso(i) ? 'mes en curso, faltan gastos por cargar en Odoo' : p === null ? 'sin dato' : `rentabilidad ${txt(p)} · ganancia ${plataSigno(s!.ganancia)}`}${enCurso(i) || p === null ? '' : s?.cerrado ? '. Mes cerrado: número fijo.' : '. Mes abierto: puede cambiar.'}\nObjetivo del mes: ${txt(obj.valor)} · amarillo desde ${txt(pisoAmarillo(obj.valor))}\n${explicaObjetivo(`M${i}`, anio, obj.deOdoo)}`;
             return (
               <button
                 key={m}
@@ -357,12 +376,12 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
             );
           })}
         </div>
-        <span className="text-[10px] text-slate-500">{cargando && !serie ? 'Cargando la historia…' : `Verde ≥${RENT_VERDE}% · amarillo ${RENT_AMARILLO}–${RENT_VERDE}% · rojo <${RENT_AMARILLO}% · el mes en curso no se muestra ni suma al acumulado`}</span>
+        <span className="text-[10px] text-slate-500">{cargando && !serie ? 'Cargando la historia…' : `Color contra el objetivo de cada mes${serie?.objetivos ? ' (Odoo)' : ' (10% fijo)'}: verde si llega · amarillo hasta la mitad · rojo por debajo · el mes en curso no se muestra ni suma al acumulado`}</span>
       </div>
 
       <div className="flex items-center justify-start gap-3 xl:justify-end">
-        <div className="flex flex-col items-center gap-1">
-          <span className="relative inline-flex h-[84px] w-[84px] shrink-0 rounded-full" style={{ background: `conic-gradient(${colorRent(pctAnillo)} 0deg ${grados}deg, rgb(var(--slate-500) / 0.3) ${grados}deg 360deg)` }}>
+        <div className="flex cursor-help flex-col items-center gap-1" title={`Rentabilidad acumulada: ganancia ÷ (ventas netas + flete) de los meses cerrados. El anillo se llena con el doble del objetivo.\n${explicaObjetivo('ACU', anio, objAcu.deOdoo)}`}>
+          <span className="relative inline-flex h-[84px] w-[84px] shrink-0 rounded-full" style={{ background: `conic-gradient(${colorRent(pctAnillo, objAcu.valor)} 0deg ${grados}deg, rgb(var(--slate-500) / 0.3) ${grados}deg 360deg)` }}>
             <span className="absolute inset-[9px] flex flex-col items-center justify-center rounded-full bg-slate-950 text-base font-extrabold tabular-nums text-slate-100">{txt(pctAnillo)}</span>
           </span>
           <span className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
@@ -372,10 +391,11 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
         <div className="flex flex-col gap-1 whitespace-nowrap text-[11px] font-bold">
           {(
             [
-              ['% contribución', txt(acu?.pctContrib), colorRent(null)],
-              ['% rentabilidad', txt(acu?.pctRent), colorRent(acu?.pctRent ?? null)],
-              ['ganancia', acu ? `$${n1.format(acu.ganancia / 1e6)} M` : '—', colorRent(null)],
-              ['ventas netas', acu ? `$${n1.format(acu.ventas / 1e6)} M` : '—', colorRent(null)],
+              ['% contribución', txt(acu?.pctContrib), SIN_COLOR],
+              ['% rentabilidad', txt(acu?.pctRent), colorRent(acu?.pctRent, objAcu.valor)],
+              ['objetivo', acu && acu.hasta >= 0 ? txt(objAcu.valor) : '—', SIN_COLOR],
+              ['ganancia', acu ? `$${n1.format(acu.ganancia / 1e6)} M` : '—', SIN_COLOR],
+              ['ventas netas', acu ? `$${n1.format(acu.ventas / 1e6)} M` : '—', SIN_COLOR],
             ] as const
           ).map(([label, valor, col]) => (
             <span key={label} className="flex items-center gap-1.5">
@@ -494,7 +514,7 @@ function Inner({ puedeCerrar }: { puedeCerrar: boolean }) {
         <div className="flex flex-col items-end gap-2">
           <div className="flex flex-wrap items-center justify-end gap-2">
             {d && <BotonResumen d={d} />}
-            <BotonSync sincronizando={sincronizando} onClick={forzarSync} title="Vuelve a leer de Odoo facturas, costos y líneas analíticas sin esperar la caché. Los meses cerrados no cambian." />
+            <BotonSync sincronizando={sincronizando} onClick={() => forzarSync().then(() => sq.refetch())} title="Vuelve a leer de Odoo facturas, costos, líneas analíticas y objetivos de rentabilidad sin esperar la caché. Los meses cerrados no cambian." />
           </div>
           <LastUpdated dataUpdatedAt={q.dataUpdatedAt} actualizando={q.isFetching} />
         </div>
@@ -514,7 +534,7 @@ function Inner({ puedeCerrar }: { puedeCerrar: boolean }) {
       )}
       {d && (
         <>
-          <Tabla d={d} />
+          <Tabla d={d} objetivos={sq.data?.objetivos} />
           <Excluidas d={d} />
         </>
       )}
