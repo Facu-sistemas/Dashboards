@@ -119,8 +119,8 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 const MES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const nombreMes = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 const textoFecha = (iso: string) => `${Number(iso.slice(8, 10))} de ${MESES[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}`;
-/** Son 5 áreas: con dos columnas (tablet) General ocupa la fila entera, para que no quede una tarjeta suelta al final. */
-const ANCHO_AREA: Partial<Record<AreaTablero, string>> = { gen: 'sm:col-span-2 lg:col-span-1' };
+/** Son 5 áreas: con dos columnas (celular) General ocupa la fila entera, para que no quede una tarjeta suelta al final. */
+const ANCHO_AREA: Partial<Record<AreaTablero, string>> = { gen: 'col-span-2 sm:col-span-1' };
 const CODIGO_AREA: Record<AreaTablero, string> = { gen: 'GEN', com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' };
 
 interface Cuenta {
@@ -388,13 +388,15 @@ function Esqueleto() {
           </div>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 lg:gap-3">
         {AREAS_TABLERO.map((a) => (
-          <div key={a.id} className={`rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-3 ${ANCHO_AREA[a.id] ?? ''}`}>
-            {bloque('h-5 w-28')}
-            <div className="mt-3 flex items-center gap-4">
-              <div className="h-[58px] w-[58px] shrink-0 rounded-full border-[7px] border-slate-800" />
-              <div className="space-y-2">
+          <div key={a.id} className={`rounded-2xl border border-slate-800 bg-slate-900/50 px-2 py-3 lg:px-3 ${ANCHO_AREA[a.id] ?? ''}`}>
+            {bloque('h-5 w-28 max-w-full')}
+            <div className="mt-2.5 flex flex-col items-center gap-2 xl:flex-row xl:justify-between">
+              <div className="h-[72px] w-[72px] shrink-0 rounded-full border-[7px] border-slate-800" />
+              <div className="space-y-1.5">
+                {bloque('h-3 w-20')}
+                {bloque('h-3 w-20')}
                 {bloque('h-3 w-20')}
                 {bloque('h-3 w-20')}
               </div>
@@ -820,7 +822,7 @@ function Contenido() {
       </div>
 
       {/* Selector de área con su anillo */}
-      <nav aria-label="Áreas" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <nav aria-label="Áreas" className="grid grid-cols-2 gap-2 sm:grid-cols-5 lg:gap-3">
         {AREAS_TABLERO.map((a) => {
           const lista = filas.filter((f) => f.ind.area === a.id);
           const c = cuenta(lista);
@@ -831,22 +833,23 @@ function Contenido() {
               type="button"
               aria-pressed={sel}
               onClick={() => setAreaSel(a.id)}
-              className={`flex min-w-0 flex-col gap-2.5 rounded-2xl border px-4 py-3 text-left transition ${ANCHO_AREA[a.id] ?? ''} ${sel ? 'border-slate-500 bg-slate-800/80 shadow-lg' : 'border-slate-800 bg-slate-900/50 hover:bg-slate-900'}`}
+              className={`flex min-w-0 flex-col gap-2.5 rounded-2xl border px-2 py-3 text-left transition lg:px-3 ${ANCHO_AREA[a.id] ?? ''} ${sel ? 'border-slate-500 bg-slate-800/80 shadow-lg' : 'border-slate-800 bg-slate-900/50 hover:bg-slate-900'}`}
             >
               <span className="flex w-full items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-base font-extrabold text-slate-100" title={a.nombre}>{a.nombre}</span>
+                <span className="min-w-0 truncate text-sm font-extrabold text-slate-100 sm:text-xs lg:text-base" title={a.nombre}>{a.nombre}</span>
                 <span className="shrink-0 text-xs font-extrabold tabular-nums" style={{ color: sel ? COL.amarillo : 'rgb(var(--slate-500))' }} title={`${lista.length} indicadores en ${a.nombre}`}>
                   {lista.length}
                 </span>
               </span>
-              <span className="flex items-center gap-4">
-                <Anillo cuenta={c} size={58} fuente={15} />
-                {/* Dos por fila: entra aunque la tarjeta sea angosta o los números tengan dos cifras. */}
-                <span className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs font-extrabold tabular-nums">
+              {/* Simétrico: el anillo contra el margen del nombre y la leyenda contra el de la cantidad; en pantallas más chicas, uno debajo del otro y centrados. */}
+              <span className="flex w-full flex-col items-center gap-2 xl:flex-row xl:justify-between">
+                <Anillo cuenta={c} size={72} fuente={18} />
+                <span className="flex flex-col gap-0.5 whitespace-nowrap text-xs font-bold tabular-nums">
                   {(['verde', 'amarillo', 'rojo', 'sinDato'] as const).map((k) => (
-                    <span key={k} className="flex items-center gap-1.5" style={{ color: k === 'sinDato' ? COL['sin-dato'] : COL[k] }} title={`${k === 'sinDato' ? 'Sin dato' : ETIQUETA[k]}: ${c[k]} de ${lista.length} indicadores`}>
+                    <span key={k} className="flex items-center gap-1.5" title={`${k === 'sinDato' ? 'Sin dato' : ETIQUETA[k]}: ${c[k]} de ${lista.length} indicadores`}>
                       <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: k === 'sinDato' ? COL['sin-dato'] : COL[k] }} />
-                      {c[k]}
+                      <b className="w-4 text-right text-[13px] text-slate-100">{c[k]}</b>
+                      <span className="text-slate-500">{{ verde: 'cumplen', amarillo: 'en alerta', rojo: 'no cumplen', sinDato: 'sin dato' }[k]}</span>
                     </span>
                   ))}
                 </span>
