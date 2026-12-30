@@ -402,7 +402,7 @@ function Contenido({ parte }: { parte: Parte }) {
       const nota = SIN_DIVIDIR.includes(serie)
         ? ''
         : serie === 'pagoP' || serie === 'presupuestoP'
-          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de ${serie === 'pagoP' ? 'las compras y OC' : 'el presupuesto'} del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\nLa cuenta de abajo es la ${serie === 'pagoP' ? 'del pago completo' : 'del presupuesto completo, sin IVA'}.\n\n`
+          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} ${serie === 'pagoP' ? 'de las compras y OC' : 'del presupuesto'} del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\nLa cuenta de abajo es la ${serie === 'pagoP' ? 'del pago completo' : 'del presupuesto completo, sin IVA'}.\n\n`
           : `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} del total de abajo (en menos redondeado para arriba a unidades enteras; en más, el resto). ${f.pctMenosDetalle}\n\n`;
       return exacto + nota + explicarCeldaSerie(f, serie, k, ctxExp);
     }
