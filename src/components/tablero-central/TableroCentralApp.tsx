@@ -119,6 +119,8 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 const MES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const nombreMes = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 const textoFecha = (iso: string) => `${Number(iso.slice(8, 10))} de ${MESES[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}`;
+/** Son 5 áreas: con dos columnas (tablet) General ocupa la fila entera, para que no quede una tarjeta suelta al final. */
+const ANCHO_AREA: Partial<Record<AreaTablero, string>> = { gen: 'sm:col-span-2 lg:col-span-1' };
 const CODIGO_AREA: Record<AreaTablero, string> = { gen: 'GEN', com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' };
 
 interface Cuenta {
@@ -190,7 +192,7 @@ function Linea({ puntos, color }: { puntos: (number | null)[] | undefined; color
     .filter((p): p is readonly [number, number] => p != null);
   const ult = pts[pts.length - 1]!;
   return (
-    <svg aria-hidden="true" width="110" height="40" viewBox="0 0 100 36" preserveAspectRatio="none" className="shrink-0 overflow-visible">
+    <svg aria-hidden="true" width="110" height="40" viewBox="0 0 100 36" preserveAspectRatio="none" className="min-w-0 shrink overflow-visible">
       <polyline points={pts.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')} fill="none" stroke={color} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       <circle cx={ult[0]} cy={ult[1]} r="3.5" fill={color} />
     </svg>
@@ -319,11 +321,11 @@ function Tile({ f, serie, volverA, areasPermitidas, mes, periodo, acciones }: { 
               className="mt-1 flex h-3.5 items-center gap-1 whitespace-nowrap text-[10px] text-slate-600"
               title={f.calculadoEn ? `Calculado el ${new Date(f.calculadoEn).toLocaleString('es-AR')}${f.refrescando ? ' (actualizando…)' : ''}` : undefined}
             >
-              {f.mesDato && <span className="mr-1 font-bold text-amber-500">Dato de {nombreMes(f.mesDato)} ·</span>}
-              {f.refrescando && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-brand-500" />}
-              {f.refrescando ? 'actualizando…' : f.calculadoEn ? `actualizado ${haceCuanto(f.calculadoEn)}` : ''}
+              {f.mesDato && <span className="shrink-0 font-bold text-amber-500" title={`Último dato disponible: ${nombreMes(f.mesDato)}`}>Dato de {MES_CORTO[Number(f.mesDato.slice(5, 7)) - 1]!.toLowerCase()} {f.mesDato.slice(0, 4)} ·</span>}
+              {f.refrescando && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-brand-500" />}
+              <span className="min-w-0 truncate">{f.refrescando ? 'actualizando…' : f.calculadoEn ? `${f.mesDato ? '' : 'actualizado '}${haceCuanto(f.calculadoEn)}` : ''}</span>
               {abiertas > 0 && (
-                <span className="ml-auto font-bold text-amber-500" title="Acciones del plan de acción sin terminar. Se editan en el detalle del indicador.">
+                <span className="ml-auto shrink-0 font-bold text-amber-500" title="Acciones del plan de acción sin terminar. Se editan en el detalle del indicador.">
                   {abiertas} {abiertas === 1 ? 'acción abierta' : 'acciones abiertas'}
                 </span>
               )}
@@ -388,11 +390,14 @@ function Esqueleto() {
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {AREAS_TABLERO.map((a) => (
-          <div key={a.id} className="flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-3">
-            <div className="h-[58px] w-[58px] rounded-full border-[7px] border-slate-800" />
-            <div className="space-y-2">
-              {bloque('h-5 w-28')}
-              {bloque('h-3 w-36')}
+          <div key={a.id} className={`rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-3 ${ANCHO_AREA[a.id] ?? ''}`}>
+            {bloque('h-5 w-28')}
+            <div className="mt-3 flex items-center gap-4">
+              <div className="h-[58px] w-[58px] shrink-0 rounded-full border-[7px] border-slate-800" />
+              <div className="space-y-2">
+                {bloque('h-3 w-20')}
+                {bloque('h-3 w-20')}
+              </div>
             </div>
           </div>
         ))}
@@ -826,21 +831,24 @@ function Contenido() {
               type="button"
               aria-pressed={sel}
               onClick={() => setAreaSel(a.id)}
-              className={`flex items-center gap-4 rounded-2xl border px-4 py-3 text-left transition ${sel ? 'border-slate-500 bg-slate-800/80 shadow-lg' : 'border-slate-800 bg-slate-900/50 hover:bg-slate-900'}`}
+              className={`flex min-w-0 flex-col gap-2.5 rounded-2xl border px-4 py-3 text-left transition ${ANCHO_AREA[a.id] ?? ''} ${sel ? 'border-slate-500 bg-slate-800/80 shadow-lg' : 'border-slate-800 bg-slate-900/50 hover:bg-slate-900'}`}
             >
-              <Anillo cuenta={c} size={58} fuente={15} />
-              <span className="flex min-w-0 flex-col gap-1">
-                <span className="text-lg font-extrabold text-slate-100">{a.nombre}</span>
-                <span className="flex items-center gap-3 text-[11px] font-extrabold tracking-widest" style={{ color: sel ? COL.amarillo : 'rgb(var(--slate-500))' }}>
-                  {lista.length} INDICADORES
-                  <span className="flex items-center gap-2 tracking-normal">
-                    {(['verde', 'amarillo', 'rojo', 'sinDato'] as const).map((k) => (
-                      <span key={k} className="flex items-center gap-1" style={{ color: k === 'sinDato' ? COL['sin-dato'] : COL[k] }} title={k === 'sinDato' ? 'Sin dato' : ETIQUETA[k]}>
-                        <i className="h-2 w-2 rounded-full" style={{ background: k === 'sinDato' ? COL['sin-dato'] : COL[k] }} />
-                        {c[k]}
-                      </span>
-                    ))}
-                  </span>
+              <span className="flex w-full items-baseline justify-between gap-2">
+                <span className="min-w-0 truncate text-base font-extrabold text-slate-100" title={a.nombre}>{a.nombre}</span>
+                <span className="shrink-0 text-xs font-extrabold tabular-nums" style={{ color: sel ? COL.amarillo : 'rgb(var(--slate-500))' }} title={`${lista.length} indicadores en ${a.nombre}`}>
+                  {lista.length}
+                </span>
+              </span>
+              <span className="flex items-center gap-4">
+                <Anillo cuenta={c} size={58} fuente={15} />
+                {/* Dos por fila: entra aunque la tarjeta sea angosta o los números tengan dos cifras. */}
+                <span className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs font-extrabold tabular-nums">
+                  {(['verde', 'amarillo', 'rojo', 'sinDato'] as const).map((k) => (
+                    <span key={k} className="flex items-center gap-1.5" style={{ color: k === 'sinDato' ? COL['sin-dato'] : COL[k] }} title={`${k === 'sinDato' ? 'Sin dato' : ETIQUETA[k]}: ${c[k]} de ${lista.length} indicadores`}>
+                      <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: k === 'sinDato' ? COL['sin-dato'] : COL[k] }} />
+                      {c[k]}
+                    </span>
+                  ))}
                 </span>
               </span>
             </button>
