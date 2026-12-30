@@ -57,6 +57,7 @@ interface Meta {
 }
 
 interface ValorIndicador {
+  periodos?: { trimestre: number | null; acumulado: number | null };
   valor: number | null;
   detalle?: string;
   objetivo?: number;
@@ -557,7 +558,12 @@ function Contenido() {
       let detalle = r?.detalle;
       let cargando = !!ind.resolver && !r && (!q || q.isLoading);
       // Trimestre / acumulado: se arman desde la serie mensual (esperan a que llegue la historia del indicador).
-      if (periodo !== 'mes' && ind.resolver && mes) {
+      if (periodo !== 'mes' && ind.periodoExacto && mes) {
+        // Presupuestos: gasto total ÷ presupuesto total, ya calculado con el valor del mes. Un guardado viejo sin esto espera al nuevo.
+        valor = r?.periodos?.[periodo] ?? null;
+        cargando = !r?.periodos && (!q || q.isFetching);
+        detalle = `${etiquetaPeriodo(periodo, mes)}: ${valor == null ? 'ningún mes cerrado con presupuesto' : 'gasto total ÷ presupuesto total de los meses cerrados'}`;
+      } else if (periodo !== 'mes' && ind.resolver && mes) {
         const sr = series[ind.id];
         cargando = sr === undefined;
         const p = valorDelPeriodo(ind, mesesDelPeriodo(periodo, mes), mesesSerie, sr, objetivosSerie[ind.id]);

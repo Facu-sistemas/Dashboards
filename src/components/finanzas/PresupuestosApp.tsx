@@ -5,7 +5,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme } from '@/components/shared/useChartTheme';
 import PeriodPicker, { anioActual, idxsForPeriodo } from '@/components/gerencia/PeriodPicker';
-import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
+import { leerPeriodoDeUrl, usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { AreaPresupuesto, PresupuestoAreas } from '@/lib/odoo/presupuesto-areas';
 import type { EmpresaFinanzas } from '@/lib/odoo/reference';
 import { GERENCIAS, agruparPorGerencia } from '@/lib/presupuesto-gerencias';
@@ -153,9 +153,15 @@ function Contenido() {
   const [abierta, setAbierta] = useState<string | null>(null);
   const t = useChartTheme();
   usePeriodoGerenciaDeUrl(setYear, setPeriodo);
+  // Si se llega en «Acumulado» desde un mes pasado del Tablero central, el acumulado termina en ese mes, como la tarjeta. Al tocar el período o el año vuelve al último mes cerrado.
+  const [topeAcum, setTopeAcum] = useState(12);
+  const elegirPeriodo = (p: string) => { setTopeAcum(12); setPeriodo(p); };
+  const elegirAnio = (y: number) => { setTopeAcum(12); setYear(y); };
   // El Tablero central entra con ?area=COMERCIAL,DISEÑO para mostrar las mismas áreas que su tarjeta.
   useEffect(() => {
     const q = new URLSearchParams(location.search);
+    const p = leerPeriodoDeUrl();
+    if (p?.tipo === 'acumulado') setTopeAcum(p.mesIdx + 1);
     const a = q.get('area');
     if (a) setElegidas(a.split(','));
     if (q.get('empresa') === 'ambas') setEmpresa('ambas');
@@ -179,7 +185,7 @@ function Contenido() {
   const transcurridos = d.year < Number(mesHoy.slice(0, 4)) ? 12 : d.year > Number(mesHoy.slice(0, 4)) ? 0 : Number(mesHoy.slice(5, 7));
   // El acumulado va a mes vencido, igual que GEN-03 del Tablero central: el mes en curso solo se ve eligiéndolo (o en su trimestre).
   const cerrados = mesesCerrados(d.year, d.hoy);
-  const idxs = idxsForPeriodo(periodo, periodo === 'ACU' ? cerrados : transcurridos);
+  const idxs = idxsForPeriodo(periodo, periodo === 'ACU' ? Math.min(cerrados, topeAcum) : transcurridos);
   const hasta = idxs.length ? Math.max(...idxs) : -1;
   const acumulado = Array.from({ length: Math.min(hasta + 1, cerrados) }, (_, i) => i);
   const rangoAcum = acumulado.length ? `de enero a ${MESES[acumulado.length - 1]!} ${d.year}` : 'sin meses cerrados todavía';
@@ -212,7 +218,7 @@ function Contenido() {
     <div className="flex flex-col gap-5">
       {controles}
       {errorSync && <p className="text-sm text-status-red">{errorSync}</p>}
-      <PeriodPicker nMeses={transcurridos} periodo={periodo} onChange={setPeriodo} anio={year} onAnioChange={setYear} />
+      <PeriodPicker nMeses={transcurridos} periodo={periodo} onChange={elegirPeriodo} anio={year} onAnioChange={elegirAnio} />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Área">
         <button type="button" aria-pressed={!elegidas.length} onClick={() => setElegidas([])} className={boton(!elegidas.length)}>
           Todas
@@ -252,7 +258,7 @@ function Contenido() {
       />
 
       <Grafico titulo={`Presupuesto contra gasto · ${titulo}`} ayuda="Mes a mes. Click en un mes para verlo solo." alto={340}>
-        <BarChart data={porMes} onClick={(s: any) => typeof s?.activeTooltipIndex === 'number' && s.activeTooltipIndex < transcurridos && setPeriodo(`M${s.activeTooltipIndex}`)}>
+        <BarChart data={porMes} onClick={(s: any) => typeof s?.activeTooltipIndex === 'number' && s.activeTooltipIndex < transcurridos && elegirPeriodo(`M${s.activeTooltipIndex}`)}>
           <CartesianGrid stroke={t.grid} vertical={false} />
           <XAxis dataKey="mes" tick={{ fill: t.axis, fontSize: 13 }} />
           <YAxis width={70} tick={{ fill: t.axis, fontSize: 13 }} tickFormatter={(v: number) => `${n0.format(v / 1e6)} M`} />

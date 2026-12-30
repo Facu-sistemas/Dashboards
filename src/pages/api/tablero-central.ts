@@ -41,7 +41,8 @@ async function valorDelMes(id: string, mes: string, actual: string, cierres: { m
   const foto = cierres.find((c) => c.mes === mes)?.datos[id];
   const ind = INDICADORES.find((i) => i.id === id);
   // Una foto guardada antes de que el indicador pasara a acumulado tiene el valor del mes suelto: se recalcula.
-  if (foto && mes !== actual && (!ind?.serieAcumulada || foto.serieAcumulada)) return foto;
+  // Lo mismo si le faltan el trimestre y el acumulado exactos (presupuestos por área: esas fotos además medían una sola empresa).
+  if (foto && mes !== actual && (!ind?.serieAcumulada || foto.serieAcumulada) && (!ind?.periodoExacto || foto.periodos)) return foto;
   const fn = ind?.resolver ? RESOLVERS[ind.resolver] : undefined;
   if (!fn) return { valor: null };
   return withTtlCache(`tablero-central:${id}:${mes}`, mes === actual ? 120_000 : 3_600_000, async () => {

@@ -1,6 +1,6 @@
 import { hoyArgentina, mesDe } from '@/lib/calidad-sgc-mes';
 import { datosPresupuesto } from '@/lib/odoo/presupuesto-areas';
-import { mesAMostrar, notaMesCerrado, utilizacionDeAreas } from './presupuestoAreasCalc';
+import { mesAMostrar, notaMesCerrado, periodosPresupuesto, utilizacionDeAreas } from './presupuestoAreasCalc';
 import type { Resolver } from './tipos';
 
 /**
@@ -18,12 +18,15 @@ const presupuestoDe =
     // Las dos empresas, como GEN-03 y como abre el detalle (Finanzas > Presupuestos con «Ambas empresas»).
     const datos = await datosPresupuesto(mes.slice(0, 4), 'ambas');
     if (!datos) return { valor: null, detalle: 'No hay presupuesto aprobado de ese año en Odoo' };
-    const u = utilizacionDeAreas(areas, mes, 1, datos.lineas, datos.apuntes, datos.posicionDeCuenta, datos.areaDe);
-    if (u.plan <= 0) return { valor: null, detalle: 'El área no tiene presupuesto cargado para el mes' };
+    const del = (m: string) => utilizacionDeAreas(areas, m, 1, datos.lineas, datos.apuntes, datos.posicionDeCuenta, datos.areaDe);
+    const u = del(mes);
+    const periodos = periodosPresupuesto(pedido, mes, del);
+    if (u.plan <= 0) return { periodos, valor: null, detalle: 'El área no tiene presupuesto cargado para el mes' };
     const M = (n: number) => `$${(n / 1e6).toFixed(1)} M`;
     const pasadas = u.desvios.slice(0, 3).map((d) => `${d.posicion} ${M(d.real)} de ${M(d.plan)}`);
     return {
       valor: (u.real / u.plan) * 100,
+      periodos,
       mesDato: mes === pedido ? undefined : mes,
       secundario: {
         etiqueta: 'Acumulado año',

@@ -28,6 +28,8 @@ export interface Indicador {
   acumulado: boolean;
   /** Cada punto mensual ya es el acumulado de enero a ese mes: trimestre y acumulado muestran el último, no el promedio. */
   serieAcumulada?: boolean;
+  /** El resolver trae `periodos` (trimestre y acumulado sobre el total): no se promedia la serie, y una foto que no los tenga se recalcula. */
+  periodoExacto?: boolean;
   formula: string;
   frecuencia: string;
   responsable: string;
@@ -118,7 +120,8 @@ export const INDICADORES: Indicador[] = [
     direccion: '-',
     tolerancia: 0.05,
     acumulado: false,
-    formula: 'Gasto contable del mes / presupuesto del mes × 100 (planes Comercial y Diseño), sumando las dos empresas. El mes en curso no se mide (faltan cargar gastos): muestra el último mes cerrado. Abajo, el acumulado del año',
+    periodoExacto: true,
+    formula: 'Gasto contable del mes / presupuesto del mes × 100 (planes Comercial y Diseño), sumando las dos empresas. El mes en curso no se mide (faltan cargar gastos): muestra el último mes cerrado. Abajo, el acumulado del año. En Trimestre y Acumulado: gasto total ÷ presupuesto total de los meses cerrados (no el promedio de los meses)',
     frecuencia: "Mensual",
     responsable: "Gerente Comercial",
     fuenteDato: 'Finanzas > Presupuestos con «Ambas empresas»: presupuesto del año en Odoo (Plan analítico de cada línea; el de la empresa Presupuesto está confirmado sin validar) y asientos contables con distribución analítica',
@@ -655,7 +658,8 @@ export const INDICADORES: Indicador[] = [
     direccion: '-',
     tolerancia: 0.05,
     acumulado: false,
-    formula: 'Gasto contable del mes / presupuesto del mes × 100 (plan Producción), sumando las dos empresas. El mes en curso no se mide (faltan cargar gastos): muestra el último mes cerrado. Abajo, el acumulado del año',
+    periodoExacto: true,
+    formula: 'Gasto contable del mes / presupuesto del mes × 100 (plan Producción), sumando las dos empresas. El mes en curso no se mide (faltan cargar gastos): muestra el último mes cerrado. Abajo, el acumulado del año. En Trimestre y Acumulado: gasto total ÷ presupuesto total de los meses cerrados (no el promedio de los meses)',
     frecuencia: "Mensual",
     responsable: "Jefe de Producción",
     fuenteDato: 'Finanzas > Presupuestos con «Ambas empresas»: presupuesto del año en Odoo (Plan analítico de cada línea; el de la empresa Presupuesto está confirmado sin validar) y asientos contables con distribución analítica',
@@ -715,7 +719,8 @@ export const INDICADORES: Indicador[] = [
     objetivo: 100,
     direccion: '-',
     tolerancia: 0.05,
-    acumulado: false,
+    acumulado: true,
+    serieAcumulada: true,
     formula: "Gasto real / presupuesto × 100, sumando las dos empresas, acumulado de enero al mes elegido; en el mes en curso, hasta el último mes cerrado",
     frecuencia: "Mensual",
     responsable: "Responsable de RRHH",
@@ -1049,7 +1054,8 @@ export const INDICADORES: Indicador[] = [
     direccion: '-',
     tolerancia: 0.05,
     acumulado: false,
-    formula: 'Gasto contable del mes / presupuesto del mes × 100 (plan Logística), sumando las dos empresas. El mes en curso no se mide (faltan cargar gastos): muestra el último mes cerrado. Abajo, el acumulado del año',
+    periodoExacto: true,
+    formula: 'Gasto contable del mes / presupuesto del mes × 100 (plan Logística), sumando las dos empresas. El mes en curso no se mide (faltan cargar gastos): muestra el último mes cerrado. Abajo, el acumulado del año. En Trimestre y Acumulado: gasto total ÷ presupuesto total de los meses cerrados (no el promedio de los meses)',
     frecuencia: 'Mensual',
     responsable: 'Jefe de Logística',
     fuenteDato: 'Finanzas > Presupuestos con «Ambas empresas»: presupuesto del año en Odoo (Plan analítico de cada línea; el de la empresa Presupuesto está confirmado sin validar) y asientos contables con distribución analítica',
@@ -1070,7 +1076,8 @@ export const INDICADORES: Indicador[] = [
     direccion: '-',
     tolerancia: 0.05,
     acumulado: false,
-    formula: 'Gasto contable del mes / presupuesto del mes × 100 (planes Administración y Compras; Administración ya incluye Recursos Humanos, Finanzas, Gastos generales y Directorio), sumando las dos empresas. El mes en curso no se mide (faltan cargar gastos): muestra el último mes cerrado. Abajo, el acumulado del año',
+    periodoExacto: true,
+    formula: 'Gasto contable del mes / presupuesto del mes × 100 (planes Administración y Compras; Administración ya incluye Recursos Humanos, Finanzas, Gastos generales y Directorio), sumando las dos empresas. El mes en curso no se mide (faltan cargar gastos): muestra el último mes cerrado. Abajo, el acumulado del año. En Trimestre y Acumulado: gasto total ÷ presupuesto total de los meses cerrados (no el promedio de los meses)',
     frecuencia: 'Mensual',
     responsable: 'Responsable de Administración',
     fuenteDato: 'Finanzas > Presupuestos con «Ambas empresas»: presupuesto del año en Odoo (Plan analítico de cada línea; el de la empresa Presupuesto está confirmado sin validar) y asientos contables con distribución analítica',

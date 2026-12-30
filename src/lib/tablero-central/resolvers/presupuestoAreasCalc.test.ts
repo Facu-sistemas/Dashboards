@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mesAMostrar, sacarManoObraDirecta, utilizacionDeAreas, type Apunte } from './presupuestoAreasCalc';
+import { mesAMostrar, periodosPresupuesto, sacarManoObraDirecta, utilizacionDeAreas, type Apunte } from './presupuestoAreasCalc';
 
 describe('utilizacionDeAreas', () => {
   it('suma plan y real del área, prorratea el mes elegido y acumula desde enero', () => {
@@ -34,6 +34,22 @@ describe('sacarManoObraDirecta', () => {
     const r = sacarManoObraDirecta(apuntes, new Set([10]), new Set([16]));
     expect(r.directa.reduce((s, d) => s + d.monto, 0)).toBe(1100);
     expect(r.apuntes).toEqual([{ ...apuntes[0], distribucion: { '20': 40 } }, apuntes[2], apuntes[3]]);
+  });
+});
+
+describe('periodosPresupuesto', () => {
+  const datos: Record<string, { plan: number; real: number }> = { '2026-09': { plan: 100, real: 100 }, '2026-10': { plan: 100, real: 200 }, '2026-11': { plan: 300, real: 300 }, '2026-12': { plan: 900, real: 0 } };
+  const del = (m: string) => datos[m] ?? { plan: 0, real: 0 };
+  it('divide el total (no promedia los meses) y deja afuera el mes en curso', () => {
+    // Promediar daría 150 en el trimestre; sobre el total es 500 / 400.
+    expect(periodosPresupuesto('2026-12', '2026-11', del)).toEqual({ trimestre: 125, acumulado: 120 });
+  });
+  it('un mes ya cerrado entra completo', () => {
+    expect(periodosPresupuesto('2026-10', '2026-10', del)).toEqual({ trimestre: 200, acumulado: 150 });
+  });
+  it('sin meses cerrados del período: null, aunque el anterior tenga datos', () => {
+    expect(periodosPresupuesto('2027-01', '2026-12', del)).toEqual({ trimestre: null, acumulado: null });
+    expect(periodosPresupuesto('2026-10', '2026-09', del)).toEqual({ trimestre: null, acumulado: 100 });
   });
 });
 
