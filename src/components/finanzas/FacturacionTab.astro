@@ -1,5 +1,6 @@
 ---
 import FacturacionApp from '@/components/facturacion/FacturacionApp';
+import OcEmitirCuadro from '@/components/comercial/OcEmitirCuadro';
 import { buildFacturacionDehydratedState } from '@/lib/facturacion-ssr';
 import { currentMonthKey } from '@/lib/date';
 
@@ -36,4 +37,10 @@ try {
   }
 
   <FacturacionApp client:load initialMonth={initialMonth} dehydratedState={dehydratedState} />
+
+  <section class="mt-8">
+    <h3 class="mb-1 text-sm font-semibold text-slate-200">OC a emitir por mes</h3>
+    <p class="mb-3 text-xs text-slate-400">Cuánto hay que pedir cada mes, a costo vigente, según el Plan de ventas y compras MP (todos los insumos).</p>
+    <OcEmitirCuadro client:only="react" />
+  </section>
 </div>

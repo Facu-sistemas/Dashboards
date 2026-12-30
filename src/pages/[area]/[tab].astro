@@ -110,12 +110,12 @@ if ((areaSlug === 'gerencia-general' || areaSlug === 'gestion-calidad') && tabSl
 if (tabSlug === 'productividad' && ['planta', 'gerencia-general', 'gestion-calidad'].includes(areaSlug ?? '')) {
   return Astro.redirect('/manufactura/productividad', 301);
 }
-// La URL vieja de Presupuesto y cumplimiento MP (links del Tablero central guardados) va a Compras > Resumen.
+// Las URL viejas de Presupuesto y cumplimiento MP y de Compras > Resumen (links guardados) van a Cumplimiento presupuesto.
 // Costos financieros se llamaba Números: la URL vieja (y los links del Tablero central guardados) redirigen.
 if (areaSlug === 'finanzas' && tabSlug === 'numeros') return Astro.redirect(`/finanzas/costos-financieros${Astro.url.search}`, 301);
 // Piezas sin orden pasó a Más Detalles (una sola pestaña): la URL vieja baja directo a esa sección.
 if (areaSlug === 'manufactura' && tabSlug === 'piezas-sin-orden') return Astro.redirect('/manufactura/mas-detalles#piezas', 301);
-if (areaSlug === 'compras' && tabSlug === 'compras-mp') return Astro.redirect(`/compras/resumen${Astro.url.search}`, 302);
+if (areaSlug === 'compras' && (tabSlug === 'compras-mp' || tabSlug === 'resumen')) return Astro.redirect(`/compras/cumplimiento-presupuesto${Astro.url.search}`, 302);
 // Descargas de Compras ya no se usa: pasó a Test > Pruebas (sin borrar). 302 por si vuelve.
 if (areaSlug === 'compras' && tabSlug === 'rotacion-gasto') return Astro.redirect('/test/rotacion-gasto', 302);
 const area = getArea(areaSlug!);
@@ -146,7 +146,7 @@ const bloqueada = mantenimiento !== undefined && Astro.locals.usuario!.rol !== '
   {area.slug === 'compras' && tabSlug === 'aviso-quiebre' && <AvisoQuiebreTab />}
   {area.slug === 'compras' && tabSlug === 'facturacion' && <FacturacionTab />}
   {area.slug === 'compras' && tabSlug === 'cumplimiento-proveedores' && <CumplimientoProveedoresTab />}
-  {area.slug === 'compras' && tabSlug === 'resumen' && <ResumenComprasTab />}
+  {area.slug === 'compras' && tabSlug === 'cumplimiento-presupuesto' && <ResumenComprasTab />}
   {area.slug === 'compras' && tabSlug === 'inventario-inmovilizado' && <InventarioInmovilizadoTab />}
   {area.slug === 'compras' && tabSlug === 'compras-urgentes' && <ComprasUrgentesTab />}
   {area.slug === 'comercial' && tabSlug === 'tendencia-precios' && <TendenciaPreciosTab />}

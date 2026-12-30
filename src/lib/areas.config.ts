@@ -87,7 +87,7 @@ export const AREAS: AreaConfig[] = [
     accent: 'brand',
     icon: ICONS.barChart,
     tabs: [
-      { slug: 'resumen', name: 'Resumen' },
+      { slug: 'cumplimiento-presupuesto', name: 'Cumplimiento presupuesto' },
       { slug: 'inventario-inmovilizado', name: 'Inventario inmovilizado' },
       { slug: 'aviso-quiebre', name: 'Aviso de quiebre' },
       { slug: 'facturacion', name: 'Facturación' },

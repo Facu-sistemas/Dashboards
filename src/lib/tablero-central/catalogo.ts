@@ -760,8 +760,8 @@ export const INDICADORES: Indicador[] = [
     formula: "Recibido de proveedores en el mes (remitos menos devoluciones, al precio del presupuesto) ÷ presupuesto de compras del mes (compra nueva + lo ya pedido) × 100. En el mes en curso, lo recibido hasta hoy",
     frecuencia: "Mensual",
     responsable: "Responsable de Compras",
-    fuenteDato: "Compras > Resumen: remitos de Odoo contra el Plan de compras fijado antes de empezar el mes (hasta diciembre 2026, el presupuesto aprobado de materia prima)",
-    destino: "/compras/resumen",
+    fuenteDato: "Compras > Cumplimiento presupuesto: remitos de Odoo contra el Plan de compras fijado antes de empezar el mes (hasta diciembre 2026, el presupuesto aprobado de materia prima)",
+    destino: "/compras/cumplimiento-presupuesto",
     resolver: "presupuestoCompras",
   },
   {

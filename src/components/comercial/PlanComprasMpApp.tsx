@@ -266,7 +266,8 @@ function Contenido() {
           <table className="w-full text-sm">
             <thead><tr className="border-b border-slate-800 bg-slate-900/60"><Th className="text-left">Concepto ($)</Th>{meses.map((m) => <Th key={m.mes} className="text-right">{m.etiqueta}</Th>)}<Th className="text-right">Total {anioFin}</Th></tr></thead>
             <tbody className="tabular-nums">
-              {(['compra', 'ocEmitir'] as const).map((campo) => (
+              {/* «OC a emitir» se mudó a Compras > Facturación (OcEmitirCuadro). */}
+              {(['compra'] as const).map((campo) => (
                 <Fragment key={campo}>
                   <tr className="border-b border-slate-800 bg-slate-900/40"><td colSpan={nm + 2} className="px-2 py-1.5 text-xs font-semibold text-slate-300"><Tip text={campo === 'compra' ? TIP.compra : TIP.ocEmitir} className="cursor-help border-b border-dotted border-slate-600">{campo === 'compra' ? 'Compra al llegar' : 'OC a emitir (mes en que se pide)'}</Tip></td></tr>
                   {TIPOS.map(([l, t]) => {

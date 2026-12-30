@@ -14,6 +14,6 @@ export const presupuestoCompras: Resolver = async ({ mes }) => {
   return {
     valor: pct,
     detalle: `Recibido ${M(real)} / presupuesto ${M(presupuesto)}. ${c.origen === 'libro' ? 'Solo materia prima (presupuesto aprobado en noviembre 2026).' : 'Materia prima y reventa (Plan de compras fijado antes de empezar el mes).'}`,
-    secundario: { etiqueta: 'Comprado', texto: `${M(real)} de ${M(presupuesto)}`, ayuda: 'Recibido de proveedores en el mes (remitos de Odoo menos devoluciones), al precio del presupuesto. Detalle por categoría en Compras > Resumen.' },
+    secundario: { etiqueta: 'Comprado', texto: `${M(real)} de ${M(presupuesto)}`, ayuda: 'Recibido de proveedores en el mes (remitos de Odoo menos devoluciones), al precio del presupuesto. Detalle por categoría en Compras > Cumplimiento presupuesto.' },
   };
 };
