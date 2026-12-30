@@ -43,3 +43,29 @@ describe('explicación de celdas', () => {
     expect(explicarPolitica(f, 'stockP', 3)).toContain('$500');
   });
 });
+
+describe('explicación del presupuesto', () => {
+  const fp = { ...f, multiplo: 25, presupuesto: [0, 0, 75], presupuestoCierre: [60, 10, 25], pctEmitir: 0.3, diasPago: -60, leadTimeDias: 90, condicionPago: 'Pago sobre la OC de Prov en Odoo.' } as unknown as FilaInsumo;
+  it('unidades: consumo − (cierre anterior + OC), al lote', () => {
+    const t = explicarCeldaSerie(fp, 'presupuestoU', 1, ctx);
+    expect(t).toContain('Consumo proyectado 50 − (stock al cierre del mes anterior 60 + OC que llegan 0) = sobran 10');
+    expect(t).toContain('Alcanza con lo que hay');
+    const t2 = explicarCeldaSerie(fp, 'presupuestoU', 2, ctx);
+    expect(t2).toContain('de a 25 (Planilla)');
+    expect(t2).toContain('Presupuesto = 75 u');
+  });
+  it('sin lote y por unidad: a enteros', () => {
+    const t = explicarCeldaSerie({ ...fp, multiplo: 0 } as FilaInsumo, 'presupuestoU', 2, ctx);
+    expect(t).toContain('redondeado para arriba a unidades enteras');
+  });
+  it('pesos: condición mixta en meses y de dónde sale', () => {
+    const t = explicarCeldaSerie(fp, 'presupuestoP', 0, ctx);
+    expect(t).toContain('30 % al emitir la OC (lead time 90 días = 3 meses antes de la llegada) y el resto 60 días antes de la llegada (2 meses antes)');
+    expect(t).toContain('De dónde sale: Pago sobre la OC de Prov en Odoo.');
+    expect(t).toContain('No incluye las OC ya emitidas');
+  });
+  it('pesos: todo al llegar no habla de anticipo', () => {
+    const t = explicarCeldaSerie({ ...fp, pctEmitir: 0, diasPago: 0 } as FilaInsumo, 'presupuestoP', 1, ctx);
+    expect(t).toContain('Condición del proveedor: todo al llegar.');
+  });
+});

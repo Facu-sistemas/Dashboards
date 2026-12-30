@@ -200,7 +200,7 @@ function presupuestoUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion)
   const falta = cons - (prev + oc);
   const v = f.presupuesto[k] ?? 0;
   const l = [`Presupuesto de ${mes}: lo que tiene que llegar para producir el mes`];
-  l.push(`Consumo proyectado ${u(cons)} − (stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} ${u(prev)} + OC que llegan ${u(oc)}) = ${u(falta)}.`);
+  l.push(`Consumo proyectado ${u(cons)} − (stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} ${u(prev)} + OC que llegan ${u(oc)}) = ${falta > 0 ? `faltan ${u(falta)}` : `sobran ${u(-falta)}`}.`);
   if (v <= 0) {
     l.push(falta > 0 ? 'Este insumo no se compra (discontinuado, consignado o «no se compra»): no se presupuesta.' : 'Alcanza con lo que hay y lo que ya viene: no hace falta comprar.');
   } else {
@@ -232,7 +232,11 @@ function presupuestoPesos(f: FilaInsumo, k: number, ctx: ContextoExplicacion): s
   const l = [`Presupuesto ($) de ${mes}: lo que se paga este mes por el presupuesto en unidades`];
   if (k >= n) l.push('Última columna: lo que se paga después de los 13 meses del horizonte.');
   l.push(`Costo del producto en Odoo: ${p2(f.costo)} por ${unidad(f)}, sin IVA.`);
-  l.push(`Condición del proveedor: ${fn(f.pctEmitir * 100, 0)} % al emitir la OC (lead time ${fn(f.leadTimeDias, 0)} días = ${leadMeses} mes antes de la llegada) y el resto ${f.diasPago < 0 ? `${fn(-f.diasPago, 0)} días antes de la llegada` : f.diasPago === 0 ? 'al llegar' : `a ${fn(f.diasPago, 0)} días de la llegada`}. Lo que ya tendría que estar pagado cae en el mes en curso.${f.condicionPago ? ` Condición: ${f.condicionPago}` : ''}`);
+  const meses = (m: number) => `${m} ${Math.abs(m) === 1 ? 'mes' : 'meses'}`;
+  const alEmitir = `al emitir la OC (lead time ${fn(f.leadTimeDias, 0)} días = ${meses(leadMeses)} antes de la llegada)`;
+  const saldo = f.diasPago < 0 ? `${fn(-f.diasPago, 0)} días antes de la llegada (${meses(-mesesPago)} antes)` : f.diasPago === 0 ? 'al llegar' : `a ${fn(f.diasPago, 0)} días de la llegada (${meses(mesesPago)} después)`;
+  const cond = f.pctEmitir >= 1 ? `todo ${alEmitir}` : f.pctEmitir <= 0 ? `todo ${saldo}` : `${fn(f.pctEmitir * 100, 0)} % ${alEmitir} y el resto ${saldo}`;
+  l.push(`Condición del proveedor: ${cond}. Lo que ya tendría que estar pagado cae en el mes en curso.${f.condicionPago ? ` De dónde sale: ${f.condicionPago}` : ''}`);
   if (aportes.length) l.push(`Paga este mes: ${aportes.join(' + ')} = ${p(base)} sin IVA.`);
   else l.push('Ningún presupuesto paga este mes.');
   l.push(`En + se suma el ${fn(IVA * 100, 0)} % de IVA (salvo importación); en − va sin IVA. No incluye las OC ya emitidas (eso está en «Pago»).`);
