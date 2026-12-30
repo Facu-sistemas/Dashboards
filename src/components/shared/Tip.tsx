@@ -19,6 +19,12 @@ export default function Tip({ text, children, className }: { text: string; child
           <span
             className="pointer-events-none fixed z-50 w-80 whitespace-pre-line rounded-md border border-slate-600 bg-slate-950 p-3 text-left text-xs font-normal normal-case leading-relaxed text-slate-200 shadow-xl"
             style={{ left: pos.x, top: pos.y }}
+            ref={(el) => {
+              // Si no entra abajo, se sube lo justo para quedar dentro de la pantalla.
+              if (!el) return;
+              const h = el.offsetHeight;
+              if (pos.y + h > window.innerHeight - 8) el.style.top = `${Math.max(8, window.innerHeight - h - 8)}px`;
+            }}
           >
             {text}
           </span>,

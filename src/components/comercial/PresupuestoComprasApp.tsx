@@ -39,6 +39,24 @@ const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
   { v: 'respaldoU', label: 'De eso, por respaldo (u)', pesos: false, tip: 'Parte de la compra que se cubre con el respaldo local o de Brasil, porque lo de China todavía no llega a tiempo.' },
 ];
 
+/** Resumen de cada serie de «Ver por mes» y si se divide entre + y − (hover del «?» al lado del selector). */
+const GUIA_SERIES = (parte: Parte) => [
+  `Qué muestra cada serie (pestaña ${parte === 'mas' ? '+, con factura' : '−, sin factura'}):`,
+  '',
+  '• OC a emitir (u): cuánto pedir cada mes = la compra al llegar adelantada el lead time del proveedor. Lo que ya no llega a tiempo se pide en el mes en curso. Se divide.',
+  '• OC a emitir ($): lo mismo × precio del proveedor, sin IVA. Se divide.',
+  '• Compra al llegar (u): lo que tiene que entrar cada mes para no bajar de la seguridad = consumo + seguridad − stock − OC en camino, al múltiplo y mínimo de compra. Se divide.',
+  '• Compra al llegar ($): lo mismo × precio, sin IVA. Se divide.',
+  '• OC por llegar (u): OC ya emitidas en Odoo que todavía no entraron, por mes de llegada prevista (sin las OC vencidas ignoradas). Se divide.',
+  '• OC por llegar ($): lo mismo al precio real de esas OC, sin IVA. Se divide.',
+  '• Consumo proyectado (u / $): coeficiente del insumo × plan del mes. NO se divide: es físico.',
+  '• Stock al cierre (u): stock + OC en camino + compras − consumo. NO se divide: es físico.',
+  `• Pago ($): anticipo al emitir y el resto a los días de pago del proveedor, más lo que falta de las OC en camino. ${parte === 'mas' ? 'En +: con IVA (salvo importación).' : 'En −: sin IVA.'} Con el % exacto.`,
+  '• De eso, por respaldo (u): parte de la compra que cubre el proveedor local cuando lo de China no llega. Se divide.',
+  '',
+  'Se divide = parte en − (el % del proveedor en Odoo, redondeado para arriba a unidades enteras) y parte en + (el resto).',
+].join('\n');
+
 const TIP = {
   respaldo: 'Respaldo: proveedor alternativo (local) para los insumos de China con respaldo, mientras la compra de China no puede llegar.',
   plazoPago: 'Plazo de pago promedio (días) según el proveedor y la condición de pago de la hoja Proveedores.',
@@ -453,8 +471,11 @@ function Contenido({ parte }: { parte: Parte }) {
           <h3 className="text-sm font-semibold text-slate-200">Compras y OC por mes</h3>
           <Tip text={def.tip} className="block w-64">
             <select className={`${SELECT} border-accent-amber/60`} value={serie} onChange={(e) => setSerie(e.target.value as Serie)}>
-              {SERIES.map((s) => <option key={s.v} value={s.v}>Ver por mes: {s.label}</option>)}
+              {SERIES.map((s) => <option key={s.v} value={s.v} title={SIN_DIVIDIR.includes(s.v) ? `${s.tip} No se divide en + y −.` : `${s.tip} ${tipParte(parte)}`}>Ver por mes: {s.label}</option>)}
             </select>
+          </Tip>
+          <Tip text={GUIA_SERIES(parte)} className="inline-block">
+            <span aria-label="Qué muestra cada serie" className="inline-flex h-6 w-6 cursor-help items-center justify-center rounded-full border border-slate-600 text-xs text-slate-300">?</span>
           </Tip>
           <label className="flex items-center gap-1.5 text-xs text-slate-400"><input type="checkbox" checked={soloConValor} onChange={(e) => setSoloConValor(e.target.checked)} />Solo insumos con «{def.label}» en algún mes</label>
           <span className="ml-auto text-xs text-slate-500">{N(filasOc.length)} insumos · dólar Odoo ${N(data.tipoCambioUsd)}</span>
