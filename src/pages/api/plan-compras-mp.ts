@@ -14,7 +14,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
   }
   return handleApiRoute(async () => {
     if (url.searchParams.get('refresh') === '1') forzarSincronizacion([CACHE_PREFIX_PLAN_COMPRAS, 'base-insumos', 'aviso-quiebre-ocs:', 'search_read::']);
-    // puedeEditar: la política y las excepciones las edita solo Marly o dev; los demás las ven en solo lectura.
+    // puedeEditar: la política y las excepciones las edita solo Marly, Jacqueline o dev; los demás las ven en solo lectura.
     return { ...(await getPlanComprasMp()), puedeEditar: editarPlanCompras(locals.usuario) };
   });
 };

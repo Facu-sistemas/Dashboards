@@ -2,11 +2,10 @@ import type { APIRoute } from 'astro';
 import { ApiValidationError, handleApiRoute, jsonResponse } from '@/lib/api-helpers';
 import { getBaseInsumos } from '@/lib/odoo/base-insumos';
 import { guardarEquivalenciaAviso } from '@/lib/supabase/aviso-quiebre';
+import { editarCompras } from '@/lib/compras-editores';
 
 export const prerender = false;
 
-type UsuarioMin = { username: string; rol: string; areasPermitidas: string[] } | undefined;
-const editarCompras = (u: UsuarioMin) => !!u && u.areasPermitidas.includes('compras') && (u.rol === 'dev' || u.username.trim().toLowerCase() === 'marly');
 
 // POST /api/aviso-quiebre-equivalencias  { sku, productId } — productId: número de Odoo, 0 = "ya no existe", null = borrar. Solo editores.
 export const POST: APIRoute = async ({ locals, request }) => {

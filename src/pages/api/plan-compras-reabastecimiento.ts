@@ -79,9 +79,9 @@ function fuenteConsumo(f: FilaInsumo, mes: PlanMes | undefined): Fuente {
 /** Después de escribir: la próxima lectura trae las reglas nuevas (y el plan, que usa el múltiplo de Odoo). */
 const limpiarCache = () => { invalidateByPrefix('search_read::'); invalidateByPrefix(CACHE_PREFIX_PLAN_COMPRAS); };
 
-// GET /api/plan-compras-reabastecimiento — mín/máx propuesto por el plan vs la regla de Odoo de hoy, y los últimos envíos. Solo Marly y dev.
+// GET /api/plan-compras-reabastecimiento — mín/máx propuesto por el plan vs la regla de Odoo de hoy, y los últimos envíos. Solo Marly, Jacqueline y dev.
 export const GET: APIRoute = async ({ locals }) => {
-  if (!editarPlanCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Solo Marly o dev' }, { status: 403 });
+  if (!editarPlanCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Solo Marly, Jacqueline o dev' }, { status: 403 });
   return handleApiRoute(async () => {
     const plan = await getPlanComprasMp();
     // Las reglas se leen en el momento (no las del cálculo del plan, que se guarda 10 min): lo que se ve es lo que hay hoy en Odoo.
@@ -130,11 +130,11 @@ export const GET: APIRoute = async ({ locals }) => {
   });
 };
 
-// POST /api/plan-compras-reabastecimiento — solo Marly y dev.
+// POST /api/plan-compras-reabastecimiento — solo Marly, Jacqueline y dev.
 //   { accion: 'aplicar', productIds: number[] }   → escribe en Odoo el mín/máx/múltiplo propuesto de esos productos (máx. 120 por envío)
 //   { accion: 'deshacer', lote: string }          → vuelve esas reglas al valor anterior (las que nadie tocó después)
 export const POST: APIRoute = async ({ locals, request }) => {
-  if (!editarPlanCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Solo Marly o dev pueden cambiar las reglas de Odoo' }, { status: 403 });
+  if (!editarPlanCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Solo Marly, Jacqueline o dev pueden cambiar las reglas de Odoo' }, { status: 403 });
   return handleApiRoute(async () => {
     const b = (await request.json().catch(() => null)) as { accion?: unknown; productIds?: unknown; lote?: unknown } | null;
     const usuario = locals.usuario!.username;

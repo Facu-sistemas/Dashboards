@@ -8,11 +8,11 @@ import { borrarPrecioEditado, guardarPrecioEditado } from '@/lib/supabase/plan-c
 
 export const prerender = false;
 
-// POST /api/plan-compras-precios — solo Marly y dev. Guarda en Supabase (no toca Odoo).
+// POST /api/plan-compras-precios — solo Marly, Jacqueline y dev. Guarda en Supabase (no toca Odoo).
 //   { accion: 'guardar', productId, rol: 'principal'|'respaldo', precio, moneda: 'ARS'|'USD', proveedor?, motivo? }
 //   { accion: 'borrar', productId, rol }   → vuelve al precio de Odoo
 export const POST: APIRoute = async ({ locals, request }) => {
-  if (!editarPlanCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Solo Marly o dev pueden editar los precios' }, { status: 403 });
+  if (!editarPlanCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Solo Marly, Jacqueline o dev pueden editar los precios' }, { status: 403 });
   return handleApiRoute(async () => {
     const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     const productId = Number(b?.productId);

@@ -33,12 +33,12 @@ function validarParametros(raw: unknown): ParametrosPolitica {
   return out;
 }
 
-// POST /api/plan-compras-politica — solo Marly y dev.
+// POST /api/plan-compras-politica — solo Marly, Jacqueline y dev.
 //   { accion: 'parametros', datos }                → guarda la política (lead time, seguridad, ABC, meses de historia)
 //   { accion: 'excepcion', excepcion }             → guarda la excepción de un insumo (motivo obligatorio)
 //   { accion: 'borrar-excepcion', productId }      → la borra (vuelve a la regla general)
 export const POST: APIRoute = async ({ locals, request }) => {
-  if (!editarPlanCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Solo Marly o dev pueden editar la política' }, { status: 403 });
+  if (!editarPlanCompras(locals.usuario)) return jsonResponse({ ok: false, error: 'Solo Marly, Jacqueline o dev pueden editar la política' }, { status: 403 });
   return handleApiRoute(async () => {
     const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     const usuario = locals.usuario!.username;

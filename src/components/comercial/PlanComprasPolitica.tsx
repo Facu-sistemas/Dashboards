@@ -209,7 +209,7 @@ export function ExcepcionForm({ fila, onCerrar, onGuardado }: { fila: FilaExcepc
   );
 }
 
-/** Sección «Política de inventario»: la ven todos; la editan Marly y dev. */
+/** Sección «Política de inventario»: la ven todos; la editan Marly, Jacqueline y dev. */
 export default function PlanComprasPolitica({ data, onGuardado }: { data: PlanComprasMp; onGuardado: () => void }) {
   const editor = !!data.puedeEditar && data.politicaOrigen.tablaDisponible;
   const [borrador, setP] = useState<ParametrosPolitica>(data.politica);
@@ -236,7 +236,7 @@ export default function PlanComprasPolitica({ data, onGuardado }: { data: PlanCo
         <h3 className="text-sm font-semibold text-slate-200"><Tip text={explicacionPolitica(data)} className="cursor-help border-b border-dotted border-slate-600">Política de inventario</Tip></h3>
         <span className="text-xs text-slate-500">
           {data.politicaOrigen.editada ? `Editada por ${data.politicaOrigen.actualizadoPor ?? '—'} el ${fecha(data.politicaOrigen.actualizadoEn)}` : 'Valores de la planilla Presupuesto_MP_Compras (todavía no se editó en la web)'}
-          {' · '}{editor ? 'Podés editarla.' : 'Solo lectura: la editan Marly y dev.'}
+          {' · '}{editor ? 'Podés editarla.' : 'Solo lectura: la editan Marly, Jacqueline y dev.'}
         </span>
         {editor && !editando && <button type="button" className={`${BTN} ml-auto`} onClick={() => { setP(data.politica); setEditando(true); }}>Editar política</button>}
         {editando && (

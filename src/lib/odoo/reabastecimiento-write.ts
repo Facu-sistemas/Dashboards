@@ -4,7 +4,7 @@ import { OdooError } from './types';
 /**
  * Tercer módulo del proyecto que escribe en Odoo, junto a `asistencia-write.ts` y `novedades-write.ts` — separado a propósito
  * de `client.ts`, que es de solo lectura. Autorizado por el usuario el 2026-12-23 SOLO para la pestaña Compras › «Mín/máx a
- * Odoo» (Marly y dev): actualizar el mínimo, el máximo y el múltiplo de reglas de reabastecimiento que YA existen.
+ * Odoo» (Marly, Jacqueline y dev): actualizar el mínimo, el máximo y el múltiplo de reglas de reabastecimiento que YA existen.
  *
  *  - Una sola operación: `write` sobre `stock.warehouse.orderpoint` con los campos product_min_qty, product_max_qty y qty_multiple.
  *  - No crea reglas, no borra nada, no cambia ubicación, ruta ni disparo (manual/automático).

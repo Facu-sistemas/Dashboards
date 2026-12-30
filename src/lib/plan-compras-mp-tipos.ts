@@ -19,7 +19,7 @@ export type CompraTipo = '+' | '−' | 'Importación';
 export type Abast = 'Local' | 'Brasil' | 'China' | 'China c/ respaldo local';
 export const ABASTECIMIENTOS: Abast[] = ['Local', 'Brasil', 'China', 'China c/ respaldo local'];
 
-/** Parámetros de la política de inventario. Los edita Marly o dev desde la web; los demás los ven en solo lectura. */
+/** Parámetros de la política de inventario. Los editan Marly, Jacqueline o dev desde la web; los demás los ven en solo lectura. */
 export interface ParametrosPolitica {
   leadTimeDias: Record<Abast, number>;
   seguridadSemanas: Record<Abast, Record<'A' | 'B' | 'C', number>>;
@@ -292,7 +292,7 @@ export interface PlanComprasMp {
   avisos: string[];
   /** Insumos de la planilla que no aparecen en Odoo (archivados sin stock o con otro nombre): quedan afuera del plan. */
   sinCruce: { nombre: string; categoria: string; origen: string; metodo: string; /** IDs de Odoo cuando hay varios productos con el mismo nombre (no se sabe cuál es). */ repetidoEnOdoo: number[] }[];
-  /** Lo agrega la API según quién mira: Marly o dev editan la política. */
+  /** Lo agrega la API según quién mira: Marly, Jacqueline o dev editan la política. */
   puedeEditar?: boolean;
 }
 

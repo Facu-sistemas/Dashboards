@@ -6,13 +6,13 @@ import { forzarSincronizacion } from '@/lib/odoo/forzar-sync';
 import snapshot from '@/data/aviso-quiebre.json';
 import { calcularAviso } from '@/lib/aviso-quiebre-calc';
 import { getArgentinaTodayIso } from '@/lib/odoo/oee';
+import { editarCompras } from '@/lib/compras-editores';
 
 export const prerender = false;
 
 type UsuarioMin = { username: string; rol: string; areasPermitidas: string[] } | undefined;
 const verCompras = (u: UsuarioMin) => !!u && u.areasPermitidas.includes('compras');
-// Mismo criterio que Presupuesto MP: sube la versión semanal solo el perfil de Compras (marly) y el rol dev.
-const editarCompras = (u: UsuarioMin) => verCompras(u) && (u!.rol === 'dev' || u!.username.trim().toLowerCase() === 'marly');
+// Mismo criterio que el resto de Compras: editan los usuarios de Compras (marly, jacqueline) y el rol dev.
 
 
 // GET /api/aviso-quiebre — lista y niveles calculados con Odoo hoy + capa en vivo (OC, stock) + estado de gestión compartido.
