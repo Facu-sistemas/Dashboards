@@ -4,6 +4,8 @@ import { leerGestion } from '@/lib/supabase/aviso-quiebre';
 import { getAvisoQuiebreVivo, getEstadoAvisoDinamico } from '@/lib/odoo/aviso-quiebre-vivo';
 import { forzarSincronizacion } from '@/lib/odoo/forzar-sync';
 import snapshot from '@/data/aviso-quiebre.json';
+import { calcularAviso } from '@/lib/aviso-quiebre-calc';
+import { getArgentinaTodayIso } from '@/lib/odoo/oee';
 
 export const prerender = false;
 
@@ -26,6 +28,22 @@ export const GET: APIRoute = async ({ locals, url }) => {
       dinamico = true;
     } catch (e) {
       console.error('[aviso-quiebre-dinamico]', e);
+    }
+    // ?resumen=1: solo cuántos insumos «Va a faltar», para el círculo del menú. Misma cuenta que hace la pantalla en el navegador (montar.ts).
+    if (url.searchParams.get('resumen') === '1') {
+      const v = await getAvisoQuiebreVivo(estado.alertas.map((a) => ({ sku: a.sku, cat: a.cat }))).catch(() => null);
+      const porSku = v?.porSku ?? null;
+      const hoy = getArgentinaTodayIso();
+      const ventanas = ((estado as { ventanas?: Record<string, number> }).ventanas) ?? {};
+      let rojo = 0;
+      for (const f of estado.alertas) {
+        const x = porSku ? porSku[f.sku] : null;
+        if (!x) { if (f.nivel === 'rojo') rojo++; continue; }
+        const lead = x.leadDias !== null && x.leadN >= 3 ? x.leadDias : f.lead_dias;
+        const r = calcularAviso({ hoy, stock: x.disp, consSem: x.consSem > 0 ? x.consSem : f.cons_sem, leadDias: lead, ventanaDias: ventanas[f.ori] || 28, ocs: x.ocs });
+        if (r.nivel === 'rojo') rojo++;
+      }
+      return { rojo };
     }
     const [vivo, vistos] = await Promise.all([
       getAvisoQuiebreVivo(estado.alertas.map((a) => ({ sku: a.sku, cat: a.cat }))).catch((e) => {

@@ -19,7 +19,8 @@ const estadoInicial = veSolicitudes ? await estadoSolicitudes().catch(() => ({ p
 const pendientesSolicitudes = estadoInicial.pendientes;
 // Círculos de alertas de planificación (Compras > Aviso de quiebre, Producción > Más Detalles, donde quedó Piezas sin orden). El conteo se pide desde el
 // navegador a /api/alertas-planificacion?resumen=1 para no sumar una lectura de Odoo al render de cada pestaña del área.
-const BADGE_ALERTAS: Record<string, 'insumos' | 'piezas'> = { 'compras/aviso-quiebre': 'insumos', 'manufactura/mas-detalles': 'piezas' };
+// Compras > Aviso de quiebre muestra cuántos insumos «Va a faltar» (rojo), pedido a /api/aviso-quiebre?resumen=1.
+const BADGE_ALERTAS: Record<string, 'rojo' | 'piezas'> = { 'compras/aviso-quiebre': 'rojo', 'manufactura/mas-detalles': 'piezas' };
 const conAlertas = tabs.some((t) => BADGE_ALERTAS[`${area.slug}/${t.slug}`]);
 // Desplegables (TabConfig.menu): las pestañas con el mismo menú se juntan en un botón, ubicado donde está la primera.
 type Item = { tab: (typeof tabs)[number] } | { menu: string; tabs: typeof tabs };
@@ -117,7 +118,7 @@ for (const t of tabs) {
             {BADGE_ALERTAS[`${area.slug}/${it.tab.slug}`] && (
               <span
                 data-alerta={BADGE_ALERTAS[`${area.slug}/${it.tab.slug}`]}
-                title={BADGE_ALERTAS[`${area.slug}/${it.tab.slug}`] === 'insumos' ? 'Insumos que el reabastecimiento no ve por consumo sin planificar' : 'Órdenes con piezas sin stock ni orden de fabricación'}
+                title={BADGE_ALERTAS[`${area.slug}/${it.tab.slug}`] === 'rojo' ? 'Insumos que «Va a faltar»: se quedan sin stock antes de que pueda llegar una compra nueva' : 'Órdenes con piezas sin stock ni orden de fabricación'}
                 class="ml-1.5 hidden rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] font-bold leading-none text-slate-950"
               />
             )}
@@ -135,19 +136,19 @@ for (const t of tabs) {
 {
   conAlertas && (
     <script is:inline>
-      fetch('/api/alertas-planificacion?resumen=1', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => {
-          if (!j || !j.ok) return;
-          document.querySelectorAll('[data-alerta]').forEach((el) => {
-            const n = j.data[el.getAttribute('data-alerta')];
-            if (typeof n === 'number' && n > 0) {
-              el.textContent = String(n);
-              el.classList.remove('hidden');
-            }
-          });
-        })
-        .catch(() => {});
+      const pintar = (j) => {
+        if (!j || !j.ok) return;
+        document.querySelectorAll('[data-alerta]').forEach((el) => {
+          const n = j.data[el.getAttribute('data-alerta')];
+          if (typeof n === 'number' && n > 0) {
+            el.textContent = String(n);
+            el.classList.remove('hidden');
+          }
+        });
+      };
+      const pedir = (u) => fetch(u, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).then((r) => (r.ok ? r.json() : null)).then(pintar).catch(() => {});
+      if (document.querySelector('[data-alerta="rojo"]')) pedir('/api/aviso-quiebre?resumen=1');
+      if (document.querySelector('[data-alerta="piezas"]')) pedir('/api/alertas-planificacion?resumen=1');
     </script>
   )
 }
