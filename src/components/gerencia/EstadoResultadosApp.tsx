@@ -1,40 +1,23 @@
 import { Fragment, useState } from 'react';
 import type { DocumentoExport } from '@/components/finanzas/exportar-objetivo';
-import type { DehydratedState } from '@tanstack/react-query';
+import { useQueryClient, type DehydratedState } from '@tanstack/react-query';
+import { MESES_LARGO, documentoResumen, estadoCierre, nombreMes, plataSigno, tituloDe, valorCelda } from './er-formato';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
-import { BotonSync, Explica, MESES, Objetivo, Ordenable, Plegable, Th, n0, n1, td, tdL, th, thL, useForzarSync } from '@/components/finanzas/objetivos-ui';
+import { BotonSync, Explica, Objetivo, Ordenable, Plegable, Th, n0, n1, td, tdL, th, thL, useForzarSync } from '@/components/finanzas/objetivos-ui';
 import { NOMBRE_UN, UNS, UNS4, mesesCerrados, type LineaEr, type Un } from '@/lib/estado-resultados-calc';
 import type { DetalleCosto, DetalleVenta, EstadoResultados } from '@/lib/odoo/estado-resultados';
 
 type Modo = 'mes' | 'acumulado';
 type Detalle = NonNullable<LineaEr['detalle']>;
 
-const MESES_LARGO = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const hoyIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
 const hoy = () => hoyIso().slice(0, 7);
-const nombreMes = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1]} ${p.slice(0, 4)}`;
 /** Meses del año que ya empezaron (12 si es un año pasado). */
 function mesesConDatos(anio: number): number {
   const [y, m] = hoy().split('-').map(Number) as [number, number];
   return anio < y ? 12 : anio > y ? 0 : m;
-}
-function tituloDe(d: Pick<EstadoResultados, 'anio' | 'clave' | 'meses'>): string {
-  if (d.clave.startsWith('M')) return `${MESES_LARGO[Number(d.clave.slice(1))]} ${d.anio}`;
-  const corto = (x: string) => MESES[Number(x.slice(5, 7)) - 1];
-  if (d.meses.length === 0) return `${d.clave === 'ACU' ? 'Acumulado' : d.clave} ${d.anio} (sin meses cerrados)`;
-  const rango = d.meses.length > 1 ? `${corto(d.meses[0]!)} a ${corto(d.meses.at(-1)!)}` : corto(d.meses[0]!);
-  return `${d.clave === 'ACU' ? 'Acumulado' : d.clave} ${d.anio} (${rango})`;
-}
-
-const plataSigno = (v: number) => (Math.round(v) === 0 ? '—' : `${v < 0 ? '−' : ''}$${n0.format(Math.abs(v))}`);
-function valorCelda(l: LineaEr, v: number | null): string {
-  if (v === null) return '';
-  if (l.tipo === 'pct') return `${n1.format(v)}%`;
-  if (l.tipo === 'unidades') return Math.round(v) === 0 ? '—' : n0.format(v);
-  if (l.tipo === 'ticket') return Math.round(v) === 0 ? '—' : `$${n0.format(v)}`;
-  return plataSigno(v);
 }
 const colorValor = (l: LineaEr, v: number | null) => (v !== null && l.resultado && v < 0 ? 'text-status-red' : '');
 
@@ -142,7 +125,8 @@ function exportar(d: EstadoResultados): DocumentoExport {
       {
         nombre: 'Estado de resultados',
         columnas: [{ titulo: 'Concepto' }, ...UNS.map((u) => ({ titulo: NOMBRE_UN[u], formato: 'num' as const })), { titulo: 'Total', formato: 'num' as const }],
-        filas: d.lineas.map((l) => [l.nombre, ...UNS.map((u) => l.valores[u]), l.valores.total]),
+        // Los % llevan un decimal: con el formato de la columna (sin decimales) 16,7 se leía 17.
+        filas: d.lineas.map((l) => [l.nombre, ...[...UNS.map((u) => l.valores[u]), l.valores.total].map((v) => (l.tipo === 'pct' && v !== null ? `${n1.format(v)}%` : v))]),
       },
       {
         nombre: 'Ventas por categoría',
@@ -281,7 +265,7 @@ const TRIMESTRES: [string, number[]][] = [
 
 interface Serie {
   anio: number;
-  meses: { mes: string; enCurso: boolean; ventas: number; pctContrib: number | null; ganancia: number; pctRent: number | null }[];
+  meses: { mes: string; enCurso: boolean; cerrado?: boolean; ventas: number; pctContrib: number | null; ganancia: number; pctRent: number | null }[];
   acumulado: { hasta: number; ventas: number; pctContrib: number | null; ganancia: number; pctRent: number | null };
 }
 
@@ -348,7 +332,7 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
             // El mes en curso no muestra %: con gastos sin cargar da una rentabilidad que no es real.
             const p = enCurso(i) ? null : (s?.pctRent ?? null);
             const col = colorRent(p);
-            const texto = `${m} ${anio}: ${enCurso(i) ? 'mes en curso, faltan gastos por cargar en Odoo' : p === null ? 'sin dato' : `rentabilidad ${txt(p)} · ganancia ${plataSigno(s!.ganancia)}`}`;
+            const texto = `${m} ${anio}: ${enCurso(i) ? 'mes en curso, faltan gastos por cargar en Odoo' : p === null ? 'sin dato' : `rentabilidad ${txt(p)} · ganancia ${plataSigno(s!.ganancia)}`}${enCurso(i) || p === null ? '' : s?.cerrado ? '. Mes cerrado: número fijo.' : '. Mes abierto: puede cambiar.'}`;
             return (
               <button
                 key={m}
@@ -406,7 +390,76 @@ function Cabecera({ anio, onAnio, periodo, onPeriodo, serie, cargando }: { anio:
   );
 }
 
-function Inner() {
+/** Descarga de una hoja con el cuadro resumido, para cruzarlo contra otro tablero. */
+function BotonResumen({ d }: { d: EstadoResultados }) {
+  const [haciendo, setHaciendo] = useState(false);
+  const [error, setError] = useState(false);
+  const descargar = async () => {
+    setHaciendo(true);
+    setError(false);
+    try {
+      const { exportarObjetivo } = await import('@/components/finanzas/exportar-objetivo');
+      await exportarObjetivo('pdf', documentoResumen(d));
+    } catch {
+      setError(true);
+    } finally {
+      setHaciendo(false);
+    }
+  };
+  return (
+    <button
+      type="button"
+      disabled={haciendo}
+      onClick={descargar}
+      title={'Una hoja con los renglones del cuadro por unidad de negocio, para cruzarla contra otro tablero.\nSon los mismos números que se ven en pantalla. Dice si el mes está cerrado o abierto, a qué hora se leyó Odoo y qué % de desperdicio se usó.'}
+      className="flex h-9 items-center whitespace-nowrap rounded border border-slate-700 px-3 text-sm text-slate-300 hover:border-brand-500 hover:text-brand-400 disabled:opacity-50"
+    >
+      {haciendo ? 'Generando…' : error ? 'No se pudo, reintentar' : 'PDF resumen'}
+    </button>
+  );
+}
+
+/** Estado del cierre del período y, para el dev, el botón de cerrar o reabrir el mes. */
+function Cierre({ d, enCurso, puedeCerrar }: { d: EstadoResultados; enCurso: boolean; puedeCerrar: boolean }) {
+  const qc = useQueryClient();
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!d.cierres || enCurso || d.meses.length === 0) return null;
+  const uno = d.meses.length === 1 ? d.meses[0]! : null;
+  const cierre = uno ? d.cierres[uno] : null;
+  const ayuda =
+    'Mes cerrado: sale de la foto guardada al cerrarlo (ventas, materia prima, desperdicio, mano de obra, costos y logística). No cambia aunque cambie Odoo.\n' +
+    'Mes abierto: se calcula en vivo. Materia prima = cantidad facturada × costo actual del producto en Odoo (campo Costo, standard_price); por eso cambia cuando se actualizan los costos. Desperdicio = materia prima × % de desperdicio del mes.';
+  const enviar = async (method: 'POST' | 'DELETE') => {
+    const pregunta = method === 'POST' ? `¿Cerrar ${nombreMes(uno!)}? Se guardan los números de Odoo de este momento y dejan de cambiar.` : `¿Reabrir ${nombreMes(uno!)}? Vuelve a calcularse con los costos de hoy. El cierre anterior queda en el historial.`;
+    if (!window.confirm(pregunta)) return;
+    setOcupado(true);
+    setError(null);
+    try {
+      const r = await fetch('/api/estado-resultados-cierre', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mes: uno }) });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j?.ok) throw new Error(j?.error ?? 'No se pudo guardar');
+      await Promise.all([qc.invalidateQueries({ queryKey: ['estado-resultados'] }), qc.invalidateQueries({ queryKey: ['estado-resultados-serie'] })]);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm text-slate-400">
+      <span title={ayuda} className="cursor-help underline decoration-dotted underline-offset-4">{estadoCierre(d)}</span>
+      {uno && puedeCerrar && (
+        <button type="button" disabled={ocupado} onClick={() => enviar(cierre ? 'DELETE' : 'POST')} className="rounded border border-slate-700 px-3 py-1 text-xs font-semibold text-slate-200 enabled:hover:bg-slate-800 disabled:opacity-50">
+          {ocupado ? 'Guardando…' : cierre ? 'Reabrir mes' : 'Cerrar mes'}
+        </button>
+      )}
+      {error && <span role="alert" className="text-red-300">{error}</span>}
+    </div>
+  );
+}
+
+function Inner({ puedeCerrar }: { puedeCerrar: boolean }) {
   const [y, m] = hoy().split('-').map(Number) as [number, number];
   // Abre en el último mes vencido (en enero, diciembre del año anterior).
   const [anio, setAnio] = useState(m === 1 ? y - 1 : y);
@@ -433,11 +486,16 @@ function Inner() {
           <p className="max-w-3xl text-sm text-slate-400">
             Mes en curso: muestra solo lo que ya está cargado en Odoo (sueldos, cargas y varios gastos se contabilizan a fin de mes). Para proyectar el cierre está el simulador.
           </p>
+        ) : d ? (
+          <Cierre key={`${anio}-${periodo}`} d={d} enCurso={enCurso} puedeCerrar={puedeCerrar} />
         ) : (
           <span />
         )}
         <div className="flex flex-col items-end gap-2">
-          <BotonSync sincronizando={sincronizando} onClick={forzarSync} title="Vuelve a leer de Odoo facturas, costos y líneas analíticas sin esperar la caché." />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {d && <BotonResumen d={d} />}
+            <BotonSync sincronizando={sincronizando} onClick={forzarSync} title="Vuelve a leer de Odoo facturas, costos y líneas analíticas sin esperar la caché. Los meses cerrados no cambian." />
+          </div>
           <LastUpdated dataUpdatedAt={q.dataUpdatedAt} actualizando={q.isFetching} />
         </div>
       </div>
@@ -464,10 +522,10 @@ function Inner() {
   );
 }
 
-export default function EstadoResultadosApp({ dehydratedState }: { dehydratedState?: DehydratedState }) {
+export default function EstadoResultadosApp({ dehydratedState, puedeCerrar = false }: { dehydratedState?: DehydratedState; puedeCerrar?: boolean }) {
   return (
     <QueryProvider dehydratedState={dehydratedState}>
-      <Inner />
+      <Inner puedeCerrar={puedeCerrar} />
     </QueryProvider>
   );
 }

@@ -26,9 +26,11 @@ import {
   type Un,
   type Un4,
 } from '@/lib/estado-resultados-calc';
+import { leerCierreEr, type InfoCierre } from '@/lib/supabase/er-cierres';
 
 /**
- * Gerencia General > Estado de resultados. SOLO LECTURA de Odoo, todo en vivo (reglas en `estado-resultados-calc.ts`).
+ * Gerencia General > Estado de resultados. SOLO LECTURA de Odoo, en vivo (reglas en `estado-resultados-calc.ts`), salvo los meses
+ * cerrados, que salen de la foto guardada: la materia prima usa el costo vigente del producto, así que en vivo un mes viejo cambia.
  *  - Ventas/MP/unidades/m³: `getFacturacionTest` (líneas de factura de ambas empresas con el costo de cada producto) + las
  *    ventas de Materia Prima, que esa pestaña no incluye.
  *  - Costos: `account.analytic.line` del mes agrupadas por cuenta, sector (planes analíticos) y empresa.
@@ -78,6 +80,8 @@ export interface MesEr {
   pctM3: Record<Un4, number>;
   pctDesperdicio: number;
   avisos: string[];
+  /** Quién y cuándo cerró el mes; ausente = abierto, se calcula en vivo. */
+  cierre?: InfoCierre;
 }
 
 export interface EstadoResultados {
@@ -91,6 +95,8 @@ export interface EstadoResultados {
   pctFacturacion: Record<Un4, number>;
   pctM3: Record<Un4, number>;
   avisos: string[];
+  /** Cierre de cada mes del período; null = abierto. */
+  cierres?: Record<string, InfoCierre | null>;
   generado: string;
 }
 
@@ -246,7 +252,8 @@ async function calcularMes(periodo: string, pctDesperdicio: number): Promise<Mes
 const TTL_PASADO = 10 * 60_000;
 const TTL_ACTUAL = 2 * 60_000;
 
-export function getMesEr(periodo: string): Promise<MesEr> {
+/** El mes calculado con los datos de Odoo de hoy, esté cerrado o no. */
+export function getMesErVivo(periodo: string): Promise<MesEr> {
   const actual = getArgentinaTodayIso().slice(0, 7);
   return withTtlCache(`estado-resultados:mes:${periodo}`, periodo >= actual ? TTL_ACTUAL : TTL_PASADO, async () => {
     const pct = PCT_DESPERDICIO[periodo];
@@ -254,6 +261,12 @@ export function getMesEr(periodo: string): Promise<MesEr> {
     if (pct === undefined) mes.avisos.push('Este mes no tiene % de desperdicio cargado: el desperdicio da 0.');
     return mes;
   });
+}
+
+/** El mes cerrado sale de su foto; el abierto, en vivo. */
+export async function getMesEr(periodo: string): Promise<MesEr> {
+  const foto = await withTtlCache(`er-cierre:${periodo}`, 30_000, () => leerCierreEr(periodo));
+  return foto ? { ...foto.datos, cierre: foto.cierre } : getMesErVivo(periodo);
 }
 
 function agruparCostos(costos: DetalleCosto[]): DetalleCosto[] {
@@ -331,6 +344,7 @@ export async function getEstadoResultados(anio: number, clave: ClavePeriodo): Pr
     pctFacturacion: uno ? datos[0]!.pctFacturacion : porcentajes4(sumas.ventas),
     pctM3: uno ? datos[0]!.pctM3 : porcentajes4(sumas.m3),
     avisos: [...new Set(datos.flatMap((d) => (uno ? d.avisos : d.avisos.map((a) => `${d.periodo}: ${a}`))))],
+    cierres: Object.fromEntries(datos.map((d) => [d.periodo, d.cierre ?? null])),
     generado: new Date().toISOString(),
   };
 }
@@ -338,6 +352,7 @@ export async function getEstadoResultados(anio: number, clave: ClavePeriodo): Pr
 export interface MesSerie {
   mes: string;
   enCurso: boolean;
+  cerrado?: boolean;
   ventas: number;
   pctContrib: number | null;
   ganancia: number;
@@ -345,7 +360,7 @@ export interface MesSerie {
 }
 
 /** Resumen de cada mes del año que ya empezó (para las barras de la cabecera) y el acumulado a mes vencido. */
-export async function getSerieEr(anio: number): Promise<{ anio: number; meses: MesSerie[]; acumulado: Omit<MesSerie, 'mes' | 'enCurso'> & { hasta: number } }> {
+export async function getSerieEr(anio: number): Promise<{ anio: number; meses: MesSerie[]; acumulado: Omit<MesSerie, 'mes' | 'enCurso' | 'cerrado'> & { hasta: number } }> {
   const n = mesesConDatos(anio);
   const hoy = getArgentinaTodayIso();
   const actual = hoy.slice(0, 7);
@@ -358,7 +373,7 @@ export async function getSerieEr(anio: number): Promise<{ anio: number; meses: M
   };
   return {
     anio,
-    meses: datos.map((d) => ({ mes: d.periodo, enCurso: d.periodo === actual, ...resumen(d.sumas) })),
+    meses: datos.map((d) => ({ mes: d.periodo, enCurso: d.periodo === actual, cerrado: !!d.cierre, ...resumen(d.sumas) })),
     acumulado: { hasta: cerrados - 1, ...resumen(datos.slice(0, cerrados).reduce((a, d) => sumarSumas(a, d.sumas), sumasVacias())) },
   };
 }

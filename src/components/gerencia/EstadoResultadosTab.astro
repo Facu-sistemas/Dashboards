@@ -18,10 +18,10 @@ const dehydratedState = await estadoGuardado([
     <h2 class="text-lg font-semibold text-slate-100">Estado de resultados</h2>
     <p class="mt-1 text-sm text-slate-400">
       Resultado del mes por unidad de negocio (Colchones, Living, Block, Reventa y Otros), con el dato real de Odoo: ventas de las facturas,
-      materia prima de cada producto vendido y gastos de las líneas analíticas. No usa previstos ni el simulador. Solo lectura de Odoo.
+      materia prima de cada producto vendido y gastos de las líneas analíticas. No usa previstos ni el simulador. Solo lectura de Odoo. Un mes cerrado queda fijo; uno abierto se recalcula.
       Tocá una fila con ▸ para ver de qué cuentas sale, y pasá el mouse por lo subrayado con puntos para ver cómo se calcula.
     </p>
   </header>
 
-  <EstadoResultadosApp client:load dehydratedState={dehydratedState} />
+  <EstadoResultadosApp client:load dehydratedState={dehydratedState} puedeCerrar={Astro.locals.usuario?.rol === 'dev'} />
 </div>

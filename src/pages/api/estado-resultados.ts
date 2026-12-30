@@ -16,7 +16,7 @@ const puedeVer = (l: App.Locals) => {
 // Solo el dato real de Odoo (nada de previstos). refresh=1 descarta la caché (una vez cada 10 s, forzar-sync.ts).
 export const GET: APIRoute = async ({ url, locals }) => {
   if (!puedeVer(locals)) return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
-  if (url.searchParams.get('refresh') === '1') forzarSincronizacion(['estado-resultados:', 'facturacion-test:', 'search_read::', 'read_group::']);
+  if (url.searchParams.get('refresh') === '1') forzarSincronizacion(['estado-resultados:', 'er-cierre:', 'facturacion-test:', 'search_read::', 'read_group::']);
   return handleApiRoute(async () => {
     const anio = Number(url.searchParams.get('anio'));
     if (!Number.isInteger(anio) || anio < 2024 || anio > 2100) throw new ApiValidationError('Año inválido');
