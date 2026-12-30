@@ -282,6 +282,8 @@ function DotacionInner() {
   const cambiandoRef = useRef(false);
   const [cambiando, setCambiando] = useState(false);
   const [errorGuardado, setErrorGuardado] = useState('');
+  const [haciendoPdf, setHaciendoPdf] = useState(false);
+  const [errorPdf, setErrorPdf] = useState(false);
 
   useEffect(() => {
     if (data && est === null) {
@@ -763,6 +765,29 @@ function DotacionInner() {
     );
   }
 
+  /** Una hoja A4 con el día que se está viendo, tal como está en pantalla. */
+  async function descargarPdf() {
+    setHaciendoPdf(true);
+    setErrorPdf(false);
+    try {
+      const { generarPdfDotacion } = await import('./dotacion-pdf');
+      const conPuesto = new Set(plan.slots.flatMap((s) => (s.titular ? [s.titular.id] : [])));
+      const ausentesSinPuesto = personas
+        .filter((p) => !conPuesto.has(p.id))
+        .flatMap((p) => {
+          const ausencia = ausDe(p.id, F);
+          return ausencia ? [{ nombre: p.nombre, ausencia }] : [];
+        })
+        .sort((a, b) => a.nombre.localeCompare(b.nombre));
+      generarPdfDotacion({ dia: F, lineas: est!.lineas, slots: plan.slots, libres: plan.libres, ausentesSinPuesto }).save(`lineas-y-dotacion-${F}.pdf`);
+    } catch (e) {
+      console.error('[dotacion-pdf]', e);
+      setErrorPdf(true);
+    } finally {
+      setHaciendoPdf(false);
+    }
+  }
+
   const Tablero = (
     <div className="flex flex-col gap-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -782,6 +807,15 @@ function DotacionInner() {
         </button>
         <button onClick={() => setEditando((v) => !v)} className="rounded border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:text-slate-100">
           {editando ? 'Listo' : 'Editar puestos'}
+        </button>
+        <button
+          type="button"
+          onClick={descargarPdf}
+          disabled={haciendoPdf}
+          className="rounded border border-slate-700 px-3 py-1.5 text-sm text-slate-300 hover:text-slate-100 disabled:opacity-50"
+          title={`Una hoja A4 apaisada con el día que estás viendo (${dia(F)}): quién trabaja en cada puesto, quién falta, quién cubre y quién queda libre.\nLíneas, titulares y coberturas: lo elegido en esta pantalla. Vacaciones y licencias: ausencias aprobadas en Odoo; la licencia médica sale solo como «Licencia».`}
+        >
+          {haciendoPdf ? 'Generando…' : errorPdf ? 'No se pudo, reintentar' : 'PDF para imprimir (A4)'}
         </button>
         <span className="text-xs text-slate-500">{estadoGuardado}</span>
       </div>
