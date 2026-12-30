@@ -5,7 +5,7 @@ import type { Resolver } from './tipos';
 
 /**
  * Utilización del presupuesto del área (%) en el mes: gasto contable ÷ presupuesto. El presupuesto son las líneas de Odoo del
- * presupuesto aprobado cuyo "Plan analítico" es el área; el real, los asientos de las cuentas de esas posiciones repartidos por su
+ * presupuesto (Frontera Living aprobado + Presupuesto confirmado) cuyo "Plan analítico" es el área; el real, los asientos de las cuentas de esas posiciones repartidos por su
  * distribución analítica (el "importe práctico" de Odoo no sirve: en las líneas sin cuenta analítica repite el total de la empresa).
  * El mes en curso no se mide (los sueldos y varias facturas se cargan al mes siguiente): muestra el último mes cerrado.
  */
@@ -15,8 +15,8 @@ const presupuestoDe =
     const actual = mesDe(hoyArgentina());
     if (pedido > actual) return { valor: null, detalle: 'El mes todavía no ocurrió' };
     const mes = mesAMostrar(pedido, actual);
-    // El tablero mide Frontera Living (presupuesto aprobado). La misma lectura que Finanzas > Presupuestos.
-    const datos = await datosPresupuesto(mes.slice(0, 4), 'frontera');
+    // Las dos empresas, como GEN-03 y como abre el detalle (Finanzas > Presupuestos con «Ambas empresas»).
+    const datos = await datosPresupuesto(mes.slice(0, 4), 'ambas');
     if (!datos) return { valor: null, detalle: 'No hay presupuesto aprobado de ese año en Odoo' };
     const u = utilizacionDeAreas(areas, mes, 1, datos.lineas, datos.apuntes, datos.posicionDeCuenta, datos.areaDe);
     if (u.plan <= 0) return { valor: null, detalle: 'El área no tiene presupuesto cargado para el mes' };
@@ -30,7 +30,7 @@ const presupuestoDe =
         texto: u.planAcum > 0 ? `${((u.realAcum / u.planAcum) * 100).toFixed(1)}%` : '—',
         ayuda: `Gasto ${M(u.realAcum)} de ${M(u.planAcum)} presupuestados de enero a ${mes.slice(5, 7)}/${mes.slice(0, 4)}.`,
       },
-      detalle: `${notaMesCerrado(pedido, mes)}Gasto ${M(u.real)} de ${M(u.plan)} presupuestados.${pasadas.length ? ` Más pasadas: ${pasadas.join('; ')}.` : ''}`,
+      detalle: `${notaMesCerrado(pedido, mes)}Gasto ${M(u.real)} de ${M(u.plan)} presupuestados, sumando las dos empresas.${pasadas.length ? ` Más pasadas: ${pasadas.join('; ')}.` : ''}`,
     };
   };
 

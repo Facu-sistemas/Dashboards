@@ -9,6 +9,7 @@ import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { AreaPresupuesto, PresupuestoAreas } from '@/lib/odoo/presupuesto-areas';
 import type { EmpresaFinanzas } from '@/lib/odoo/reference';
 import { GERENCIAS, agruparPorGerencia } from '@/lib/presupuesto-gerencias';
+import { mesesCerrados } from '@/lib/meses-cerrados';
 import {
   BotonSync,
   Explica,
@@ -97,7 +98,7 @@ function TablaGerencias({ areas, idxs, acumulado }: { areas: AreaPresupuesto[]; 
               <th className={th}><Explica text="Suma del gasto de las áreas de la gerencia, calculado igual que en la tabla de áreas.">Gasto</Explica></th>
               <th className={th}><Explica text="Presupuesto − gasto. En rojo, lo que se pasó.">Disponible</Explica></th>
               <th className={th}><Explica text="Gasto ÷ presupuesto del período. Verde hasta 100%, amarillo hasta 105%, rojo arriba.">% usado</Explica></th>
-              <th className={th}><Explica text="Gasto ÷ presupuesto de enero al último mes del período.">% acumulado</Explica></th>
+              <th className={th}><Explica text="Gasto ÷ presupuesto de enero al último mes del período, a mes vencido: el mes en curso no entra porque faltan gastos por cargar.">% acumulado</Explica></th>
             </tr>
           </thead>
           <tbody>
@@ -145,7 +146,7 @@ function AlquilerCamiones({ areas, idxs }: { areas: AreaPresupuesto[]; idxs: num
 
 function Contenido() {
   const [year, setYear] = useState(anioActual);
-  // Arranca en el acumulado: el mes en curso casi no tiene gasto contabilizado y mostraría un % engañosamente bajo.
+  // Arranca en el acumulado a mes vencido: el mes en curso todavía no tiene todo el gasto contabilizado y bajaría el %.
   const [periodo, setPeriodo] = useState('ACU');
   const [empresa, setEmpresa] = useState<EmpresaFinanzas>('frontera');
   const [elegidas, setElegidas] = useState<string[]>([]);
@@ -176,9 +177,12 @@ function Contenido() {
 
   const mesHoy = d.hoy.slice(0, 7);
   const transcurridos = d.year < Number(mesHoy.slice(0, 4)) ? 12 : d.year > Number(mesHoy.slice(0, 4)) ? 0 : Number(mesHoy.slice(5, 7));
-  const idxs = idxsForPeriodo(periodo, transcurridos);
+  // El acumulado va a mes vencido, igual que GEN-03 del Tablero central: el mes en curso solo se ve eligiéndolo (o en su trimestre).
+  const cerrados = mesesCerrados(d.year, d.hoy);
+  const idxs = idxsForPeriodo(periodo, periodo === 'ACU' ? cerrados : transcurridos);
   const hasta = idxs.length ? Math.max(...idxs) : -1;
-  const acumulado = Array.from({ length: hasta + 1 }, (_, i) => i);
+  const acumulado = Array.from({ length: Math.min(hasta + 1, cerrados) }, (_, i) => i);
+  const rangoAcum = acumulado.length ? `de enero a ${MESES[acumulado.length - 1]!} ${d.year}` : 'sin meses cerrados todavía';
   const principales = d.areas.filter((a) => !a.esSub);
   const vista = elegidas.length ? d.areas.filter((a) => elegidas.includes(a.clave)) : principales;
   const plan = suma(vista, idxs, 'plan');
@@ -187,7 +191,7 @@ function Contenido() {
   const realAcum = suma(vista, acumulado, 'real');
   const sinArea = idxs.reduce((a, i) => a + d.sinArea[i]!, 0);
   const titulo = elegidas.length ? vista.map((a) => nombre(a.clave)).join(' + ') : 'Todas las áreas';
-  const etiqueta = idxs.length === 0 ? 'sin meses transcurridos' : idxs.length === 1 ? `${MESES[idxs[0]!]} ${d.year}` : `${MESES[idxs[0]!]}–${MESES[hasta]} ${d.year}`;
+  const etiqueta = idxs.length === 0 ? (periodo === 'ACU' ? `${d.year} todavía no tiene meses cerrados` : 'sin meses transcurridos') : idxs.length === 1 ? `${MESES[idxs[0]!]} ${d.year}` : `${MESES[idxs[0]!]}–${MESES[hasta]} ${d.year}`;
 
   const porMes = MESES.map((mes, i) => {
     const p = suma(vista, [i], 'plan');
@@ -195,7 +199,7 @@ function Contenido() {
   });
   const corriente = MESES.map((mes, i) => {
     const hastaI = Array.from({ length: i + 1 }, (_, k) => k);
-    const u = i < transcurridos ? uso(suma(vista, hastaI, 'real'), suma(vista, hastaI, 'plan')) : null;
+    const u = i < cerrados ? uso(suma(vista, hastaI, 'real'), suma(vista, hastaI, 'plan')) : null;
     return { mes, Acumulado: u === null ? null : Math.round(u * 10) / 10, Mes: i < transcurridos ? Math.round((uso(suma(vista, [i], 'real'), suma(vista, [i], 'plan')) ?? 0) * 10) / 10 : null };
   });
   const porArea = principales.map((a) => ({ clave: a.clave, area: nombre(a.clave), pct: Math.round((uso(suma([a], idxs, 'real'), suma([a], idxs, 'plan')) ?? 0) * 10) / 10 }));
@@ -237,14 +241,14 @@ function Contenido() {
           );
         })}
       </div>
-      {empresa !== 'frontera' && <p className="text-sm text-status-yellow">El presupuesto de la empresa Presupuesto está confirmado en Odoo pero no validado. El Tablero central usa solo Frontera Living.</p>}
+      {empresa !== 'frontera' && <p className="text-sm text-status-yellow">El presupuesto de la empresa Presupuesto está confirmado en Odoo pero no validado. Las tarjetas de presupuesto del Tablero central suman las dos empresas.</p>}
 
       <Resumen
         valor={pct(uso(real, plan), 1)}
         referencia={`del presupuesto usado · ${titulo} · ${etiqueta}`}
         detalle={`Gasto ${plata(real)} de ${plata(plan)} presupuestados.`}
-        hint={'Gasto ÷ presupuesto × 100, en el período elegido.\nPresupuesto: líneas de presupuesto de Odoo cuyo "Plan analítico" es el área. Las cuentas con flecha (↳) se miden por su cuenta analítica y ya están dentro de Administración.\nGasto: asientos contables (debe − haber) de las cuentas de cada posición presupuestaria, repartidos por su distribución analítica. Sin el asiento de cierre de resultado.\nEl mes en curso presupuesta solo los días corridos.'}
-        lateral={{ valor: pct(uso(realAcum, planAcum), 1), etiqueta: 'acumulado del año', hint: `Gasto ${plata(realAcum)} de ${plata(planAcum)} presupuestados de enero al último mes del período.` }}
+        hint={'Gasto ÷ presupuesto × 100, en el período elegido.\nPresupuesto: líneas de presupuesto de Odoo cuyo "Plan analítico" es el área. Las cuentas con flecha (↳) se miden por su cuenta analítica y ya están dentro de Administración.\nGasto: asientos contables (debe − haber) de las cuentas de cada posición presupuestaria, repartidos por su distribución analítica. Sin el asiento de cierre de resultado.\n«Acumulado» va de enero al último mes cerrado: el mes en curso no entra porque faltan gastos por cargar. Es el mismo cálculo que «Presupuesto usado acumulado» del Tablero central.\nSi elegís el mes en curso, su presupuesto cuenta solo los días corridos.'}
+        lateral={{ valor: pct(uso(realAcum, planAcum), 1), etiqueta: 'acumulado del año', hint: `Gasto ${plata(realAcum)} de ${plata(planAcum)} presupuestados, ${rangoAcum}. A mes vencido: el mes en curso no entra porque faltan gastos por cargar.` }}
       />
 
       <Grafico titulo={`Presupuesto contra gasto · ${titulo}`} ayuda="Mes a mes. Click en un mes para verlo solo." alto={340}>
@@ -274,7 +278,7 @@ function Contenido() {
             </Bar>
           </BarChart>
         </Grafico>
-        <Grafico titulo={`% usado en el año · ${titulo}`} ayuda="Cada mes solo y acumulado desde enero." alto={320}>
+        <Grafico titulo={`% usado en el año · ${titulo}`} ayuda="Cada mes solo y acumulado desde enero hasta el último mes cerrado." alto={320}>
           <LineChart data={corriente}>
             <CartesianGrid stroke={t.grid} vertical={false} />
             <XAxis dataKey="mes" tick={{ fill: t.axis, fontSize: 13 }} />
@@ -306,7 +310,7 @@ function Contenido() {
               <Th k="real" className={th}><Explica text="Asientos de las cuentas de las posiciones del área, según su distribución analítica.">Gasto</Explica></Th>
               <Th k="disp" className={th}><Explica text="Presupuesto − gasto. En rojo, lo que se pasó.">Disponible</Explica></Th>
               <Th k="uso" className={th}><Explica text="Gasto ÷ presupuesto del período. Verde hasta 100%, amarillo hasta 105%, rojo arriba.">% usado</Explica></Th>
-              <Th k="acum" className={th}><Explica text="Gasto ÷ presupuesto de enero al último mes del período.">% acumulado</Explica></Th>
+              <Th k="acum" className={th}><Explica text="Gasto ÷ presupuesto de enero al último mes del período, a mes vencido: el mes en curso no entra porque faltan gastos por cargar.">% acumulado</Explica></Th>
             </tr>
           </thead>
           <tbody>
