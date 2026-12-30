@@ -34,12 +34,18 @@ export interface ReglaSemaforo {
 export interface ValoresConLimite {
   limite: number;
   meses: { valor: number | null; detalle: string }[];
+  /** Semáforo propio (p. ej. con amarillo); sin esto es verde hasta el límite y rojo si lo pasa. */
+  estado?: (valor: number) => EstadoSemaforo;
+  leyenda?: string;
+  decimales?: number;
+  /** Anillo y trimestres ya calculados por la pestaña (ponderados); sin esto es el promedio de los meses. */
+  resumen?: { acumulado: number | null; trimestres: (number | null)[]; etiqueta: string; ayuda: string };
 }
 
 /** Se compara redondeado a un decimal, como se lee: un "1,5%" no puede quedar en rojo contra un límite de 1,5%. */
 export const dentroDelLimite = (valor: number, limite: number) => Math.round(valor * 10) / 10 <= limite;
 
-const texto1 = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
+const textoValor = (v: number | null, d = 1) => (v === null ? '—' : `${v.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d })}%`);
 const promedio = (vs: (number | null)[]) => {
   const con = vs.filter((v): v is number => v !== null);
   return con.length ? con.reduce((a, v) => a + v, 0) / con.length : null;
@@ -82,14 +88,18 @@ export default function CabeceraPeriodo({ titulo, anio, onAnioChange, aniosExtra
     `px-2.5 py-1 text-xs font-bold disabled:opacity-40 ${activo ? 'bg-brand-500 text-white' : 'bg-slate-900 text-slate-300 enabled:hover:text-slate-100'}`;
   const grados = Math.min(acumulado.pct ?? 0, 100) * 3.6;
 
-  const colorValor = (v: number | null) => COLOR[v === null ? 'sin-dato' : dentroDelLimite(v, valores!.limite) ? 'cumple' : 'no-cumple'];
+  const colorValor = (v: number | null) => COLOR[v === null ? 'sin-dato' : valores!.estado ? valores!.estado(v) : dentroDelLimite(v, valores!.limite) ? 'cumple' : 'no-cumple'];
+  const texto1 = (v: number | null) => textoValor(v, valores?.decimales);
   const ALTO = 64;
   const tope = valores ? Math.max(valores.limite * 2, ...valores.meses.map((m) => m.valor ?? 0)) : 1;
   const altoDe = (v: number) => (v / tope) * ALTO;
   // Con valores, el resumen de la derecha es el promedio de los meses: así se compara con el mismo límite mensual.
   const promedios = valores && {
-    acumulado: promedio(valores.meses.slice(0, acumulado.hasta + 1).map((m) => m.valor)),
-    trimestres: TRIMESTRES.map(([, idxs], n) => ({ label: `Q${n + 1}`, valor: promedio(idxs.filter((i) => i <= acumulado.hasta).map((i) => valores.meses[i]?.valor ?? null)) })),
+    acumulado: valores.resumen ? valores.resumen.acumulado : promedio(valores.meses.slice(0, acumulado.hasta + 1).map((m) => m.valor)),
+    trimestres: TRIMESTRES.map(([, idxs], n) => ({
+      label: `Q${n + 1}`,
+      valor: valores.resumen ? (valores.resumen.trimestres[n] ?? null) : promedio(idxs.filter((i) => i <= acumulado.hasta).map((i) => valores.meses[i]?.valor ?? null)),
+    })),
   };
 
   return (
@@ -142,7 +152,7 @@ export default function CabeceraPeriodo({ titulo, anio, onAnioChange, aniosExtra
                 {valores.meses.map((m, i) => {
                   const enCurso = !!meses[i]?.enCurso;
                   const col = colorValor(m.valor);
-                  const texto = `${MESES[i]} ${anio}: ${m.valor === null ? 'sin dato' : `${texto1(m.valor)} (${m.detalle}). ${dentroDelLimite(m.valor, valores.limite) ? 'Dentro del' : 'Supera el'} objetivo de hasta ${texto1(valores.limite)}`}${enCurso ? '. Mes en curso.' : ''}`;
+                  const texto = `${MESES[i]} ${anio}: ${m.valor === null ? 'sin dato' : `${texto1(m.valor)} (${m.detalle}). ${(valores.estado ? valores.estado(m.valor) === 'cumple' : dentroDelLimite(m.valor, valores.limite)) ? 'Dentro del' : 'Supera el'} objetivo de hasta ${texto1(valores.limite)}`}${enCurso ? '. Mes en curso.' : ''}`;
                   return (
                     <button
                       key={i}
@@ -151,7 +161,7 @@ export default function CabeceraPeriodo({ titulo, anio, onAnioChange, aniosExtra
                       onClick={() => onChange(`M${i}`)}
                       title={texto}
                       aria-label={texto}
-                      className={`flex w-9 shrink-0 flex-col items-center rounded-md pt-0.5 ${periodo === `M${i}` ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
+                      className={`flex shrink-0 flex-col items-center rounded-md pt-0.5 ${valores.decimales === 2 ? 'w-10' : 'w-9'} ${periodo === `M${i}` ? 'bg-slate-800' : 'enabled:hover:bg-slate-800/60'}`}
                     >
                       <span className="mb-1 text-[10px] font-bold leading-none tabular-nums text-slate-300">{texto1(m.valor)}</span>
                       <span className="flex items-end" style={{ height: ALTO }}>
@@ -173,24 +183,24 @@ export default function CabeceraPeriodo({ titulo, anio, onAnioChange, aniosExtra
               </div>
             </div>
             <span className="text-[10px] text-slate-500">
-              Verde = hasta {texto1(valores.limite)} · rojo = más de {texto1(valores.limite)} · línea = objetivo · rayado = mes en curso
+              {valores.leyenda ?? `Verde = hasta ${texto1(valores.limite)} · rojo = más de ${texto1(valores.limite)}`} · línea = objetivo · rayado = mes en curso
             </span>
           </div>
 
-          <div className="flex items-center justify-start gap-4 xl:justify-end" title={`Promedio de los índices mensuales, para compararlo con el objetivo de hasta ${texto1(valores.limite)} por mes. No es el índice acumulado del año.`}>
+          <div className="flex items-center justify-start gap-4 xl:justify-end" title={valores.resumen?.ayuda ?? `Promedio de los índices mensuales, para compararlo con el objetivo de hasta ${texto1(valores.limite)} por mes. No es el índice acumulado del año.`}>
             <div className="flex flex-col items-center gap-1">
-              <span className="inline-flex h-[96px] w-[96px] shrink-0 items-center justify-center rounded-full border-[11px] text-2xl font-extrabold tabular-nums text-slate-100" style={{ borderColor: colorValor(promedios.acumulado) }}>
+              <span className={`inline-flex h-[96px] w-[96px] shrink-0 items-center justify-center rounded-full border-[11px] font-extrabold tabular-nums text-slate-100 ${valores.decimales === 2 ? 'text-xl' : 'text-2xl'}`} style={{ borderColor: colorValor(promedios.acumulado) }}>
                 {texto1(promedios.acumulado)}
               </span>
               <span className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
-                Prom. mensual {acumulado.hasta > 0 ? `Ene–${CORTO[acumulado.hasta]}` : CORTO[0]}
+                {valores.resumen?.etiqueta ?? `Prom. mensual ${acumulado.hasta > 0 ? `Ene–${CORTO[acumulado.hasta]}` : CORTO[0]}`}
               </span>
             </div>
             <div className="flex flex-col gap-1 text-[13px] font-bold">
               {promedios.trimestres.map((t) => (
                 <span key={t.label} className="flex items-center gap-2">
                   <i className="h-2.5 w-2.5 rounded-full" style={{ background: colorValor(t.valor) }} />
-                  <b className="w-11 text-right text-base tabular-nums text-slate-100">{texto1(t.valor)}</b>
+                  <b className={`text-right text-base tabular-nums text-slate-100 ${valores.decimales === 2 ? 'w-14' : 'w-11'}`}>{texto1(t.valor)}</b>
                   <span className="text-slate-500">{t.label}</span>
                 </span>
               ))}

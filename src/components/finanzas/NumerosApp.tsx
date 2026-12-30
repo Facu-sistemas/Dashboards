@@ -5,7 +5,8 @@ import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
-import PeriodPicker, { idxsForPeriodo } from '@/components/gerencia/PeriodPicker';
+import CabeceraPeriodo from '@/components/gerencia/CabeceraPeriodo';
+import { idxsForPeriodo, TRIMESTRES } from '@/components/gerencia/PeriodPicker';
 import { usePeriodoGerenciaDeUrl } from '@/lib/mes-desde-url';
 import type { ClienteDso, MesNumeros, NumerosFinanzas, ContadoProveedor } from '@/lib/odoo/finanzas-numeros';
 import type { EmpresaFinanzas } from '@/lib/odoo/reference';
@@ -98,6 +99,52 @@ function agregar(meses: MesNumeros[], year: number): Periodo {
   };
 }
 
+
+/* ───────────────────────────── Cabecera ───────────────────────────── */
+
+/** Evolutivo mensual, anillo del acumulado y trimestres del costo financiero sobre facturación (objetivo 1). */
+function CabeceraCosto({ d, year, nMeses, per, idxs, onYear, onPer }: { d: NumerosFinanzas | undefined; year: number; nMeses: number; per: string; idxs: number[]; onYear: (y: number) => void; onPer: (p: string) => void }) {
+  const meta = d?.metaCostoFinanciero ?? 3.5;
+  const meses = Array.from({ length: 12 }, (_, i) => (i < nMeses ? d?.meses[i] : undefined));
+  // El acumulado corta en el último mes cerrado, igual que las tarjetas de abajo.
+  const ultimoCerrado = meses.reduce((u, m, i) => (m && !m.futuro && !m.enCurso ? i : u), 0);
+  const hasta = per === 'ACU' ? ultimoCerrado : Math.min(idxs.length ? idxs[idxs.length - 1]! : ultimoCerrado, ultimoCerrado);
+  // Ponderado (costo total ÷ facturación total), no promedio de porcentajes.
+  const ponderado = (is: number[]) => {
+    const ms = is.map((i) => meses[i]).filter((m): m is MesNumeros => !!m && !m.futuro);
+    return ms.length ? agregar(ms, year).pctCosto : null;
+  };
+  const rango = hasta > 0 ? `Ene–${etiquetaMes(d?.meses[hasta]?.mes ?? `${year}-01`)}` : 'Ene';
+  return (
+    <CabeceraPeriodo
+      titulo="Costo financiero"
+      anio={year}
+      onAnioChange={onYear}
+      nMeses={nMeses}
+      periodo={per}
+      onChange={onPer}
+      indicador="% de la facturación mensual"
+      meses={meses.map((m) => ({ pct: null, enCurso: !!m?.enCurso }))}
+      acumulado={{ hasta, pct: null, detalle: [] }}
+      valores={{
+        limite: meta,
+        decimales: 2,
+        estado: (v) => {
+          const e = estadoCumplimiento((meta / Math.max(v, 0.0001)) * 100);
+          return e === 'verde' ? 'cumple' : e === 'amarillo' ? 'alerta' : 'no-cumple';
+        },
+        leyenda: `Verde = hasta ${pct(meta, 2)} · amarillo = hasta ${pct(meta / 0.9, 2)} · rojo = más`,
+        meses: meses.map((m) => ({ valor: !m || m.futuro ? null : m.pctCosto, detalle: m ? `${plata(m.costo.total)} de costo ÷ ${plata(m.ventas)} facturados` : '' })),
+        resumen: {
+          acumulado: ponderado(Array.from({ length: hasta + 1 }, (_, i) => i)),
+          trimestres: TRIMESTRES.map(([, is]) => ponderado(is)),
+          etiqueta: `Acum. ${rango}`,
+          ayuda: 'Costo financiero total ÷ facturación total del período × 100. El acumulado llega hasta el último mes cerrado; cada trimestre incluye todos sus meses con datos.',
+        },
+      }}
+    />
+  );
+}
 
 /* ───────────────────────────── 1. Costo financiero ───────────────────────────── */
 
@@ -762,9 +809,9 @@ function Inner() {
   return (
     <div className="flex flex-col gap-6">
       <SelectorEmpresa empresa={empresa} onChange={setEmpresa} />
+      <CabeceraCosto d={d} year={year} nMeses={nMeses} per={per} idxs={idxs} onYear={setYear} onPer={setPer} />
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <PeriodPicker nMeses={nMeses} periodo={per} onChange={setPer} anio={year} onAnioChange={setYear} />
-        <div className="flex flex-col items-end gap-2">
+        <div className="ml-auto flex flex-col items-end gap-2">
           <BotonSync
             sincronizando={sincronizando}
             onClick={forzarSync}
