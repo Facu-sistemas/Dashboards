@@ -19,6 +19,9 @@ import {
   type NovedadTipo,
 } from './rrhh-novedades';
 import { cargarBaseFichaje } from './rrhh-fichaje-base';
+import { leerHorarios } from '@/lib/supabase/rrhh-horarios';
+import { turnoDelDia } from '@/lib/rrhh-horario';
+import type { Turno } from '@/lib/rrhh-horas-extra';
 import { getEstadosResumen } from '@/lib/supabase/rrhh-resumen-estado';
 import { listNovedadesDescartadas } from '@/lib/supabase/rrhh-novedades-descartadas';
 
@@ -46,6 +49,8 @@ export interface DiaHistorial {
   estado: EstadoDia;
   entrada: string | null;
   salida: string | null;
+  /** Horario que le corresponde ese día. */
+  turno: Turno;
   fichadoHs: number;
   /** Horas que faltan o sobran (solo en los estados de novedad). */
   horasAResolver: number;
@@ -114,7 +119,7 @@ export async function getRrhhHistorial(desde: string, hasta: string, empleadoId?
   const evaluadoHasta = hasta < hoy ? hasta : addDaysIso(hoy, -1);
   const soloEmpleado: OdooDomainLeaf[] = empleadoId ? [['employee_id', '=', empleadoId]] : [];
 
-  const [employees, attendance, leaves, globalLeaves, acreditaciones, descartes, baseFichaje, estadosResumen] = await Promise.all([
+  const [employees, attendance, leaves, globalLeaves, acreditaciones, descartes, baseFichaje, estadosResumen, horarios] = await Promise.all([
     searchReadAll<EmployeeRow>({
       model: 'hr.employee',
       domain: EMPLEADOS_ACTIVOS_FL,
@@ -145,6 +150,7 @@ export async function getRrhhHistorial(desde: string, hasta: string, empleadoId?
     listNovedadesDescartadas(desde, hasta),
     cargarBaseFichaje(),
     getEstadosResumen(),
+    leerHorarios(),
   ]);
 
   const acreditado = new Set<string>();
@@ -214,8 +220,10 @@ export async function getRrhhHistorial(desde: string, hasta: string, empleadoId?
       const extraAprobada = delDia.some((l) => l.tipo === TIPO_HORAS_EXTRA && l.estado === 'validate');
       const cubiertoHs = delDia.filter((l) => l.estado === 'validate' && l.tipo !== TIPO_HORAS_EXTRA).reduce((s, l) => s + l.horas, 0);
 
+      const turno = turnoDelDia(horarios.porEmpleado.get(e.id), d);
       const dia: DiaHistorial = {
         fecha: d,
+        turno,
         estado: 'ok',
         entrada,
         salida,
@@ -252,12 +260,12 @@ export async function getRrhhHistorial(desde: string, hasta: string, empleadoId?
         if (faltan > TOLERANCIA_FALTANTE_HS) {
           tipo = 'horas-faltantes';
           dia.horasAResolver = round2(faltan);
-        } else if (cubiertoHs === 0 && !extraAprobada && !acreditado.has(`${e.id}|${d}`) && extraRedondeadaHs(fichadoHs, ultimaSalida) > 0) {
+        } else if (cubiertoHs === 0 && !extraAprobada && !acreditado.has(`${e.id}|${d}`) && extraRedondeadaHs(fichadoHs, ultimaSalida, turno.salida) > 0) {
           tipo = 'horas-extra';
-          dia.horasAResolver = extraRedondeadaHs(fichadoHs, ultimaSalida);
-        } else if (cubiertoHs === 0 && entrada && salida && cambioDeHorarioMin(entrada, salida) !== null) {
+          dia.horasAResolver = extraRedondeadaHs(fichadoHs, ultimaSalida, turno.salida);
+        } else if (cubiertoHs === 0 && entrada && salida && cambioDeHorarioMin(entrada, salida, turno) !== null) {
           // Un día tiene un solo estado en el historial; la bandeja puede mostrar además el cambio de horario junto a las horas extra.
-          const corrido = cambioDeHorarioMin(entrada, salida)!;
+          const corrido = cambioDeHorarioMin(entrada, salida, turno)!;
           llegadaTarde = corrido > 0;
           tipo = llegadaTarde ? 'horas-faltantes' : 'cambio-horario';
           dia.horasAResolver = round2(Math.abs(corrido) / 60);

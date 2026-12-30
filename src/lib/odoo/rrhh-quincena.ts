@@ -6,6 +6,8 @@ import { ApiValidationError } from '@/lib/api-helpers';
 import { getEstadosResumen } from '@/lib/supabase/rrhh-resumen-estado';
 import { extraRedondeadaHs } from '@/lib/rrhh-horas-extra';
 import { evaluarDia, type LicenciaParcialDia } from '@/lib/rrhh-jornada';
+import { turnoDelDia } from '@/lib/rrhh-horario';
+import { leerHorarios } from '@/lib/supabase/rrhh-horarios';
 
 /** `hr.leave.type` id de "Banco de horas" — fijo, mismo criterio que VACACIONES_TYPE_ID en rrhh-vacaciones.ts. */
 export const BANCO_HORAS_TYPE_ID = 6;
@@ -226,7 +228,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
   // "Ignorar" en RRHH > Administración: la pestaña Horas no los muestra (la Planilla los trata aparte, por eso es opcional).
   const estadosAdmin = opciones?.sinIgnorados ? await getEstadosResumen() : null;
 
-  const [employees, leaves, bancoAsignaciones, bancoLicencias, attendance] = await Promise.all([
+  const [employees, leaves, bancoAsignaciones, bancoLicencias, attendance, horarios] = await Promise.all([
     searchReadAll<EmployeeRow>({
       model: 'hr.employee',
       domain: EMPLEADOS_ACTIVOS_FL,
@@ -288,6 +290,7 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
       ],
       fields: ['employee_id', 'worked_hours', 'check_in', 'check_out'],
     }),
+    leerHorarios(),
   ]);
 
   // Feriados por calendario: una licencia que cruza la quincena se recorta con ellos, por eso se piden desde el inicio de la licencia más vieja.
@@ -477,17 +480,18 @@ export async function getRrhhQuincena(desde: string, hasta: string, opciones?: {
         continue;
       }
       fichadasTotalHs += horas;
+      const turno = turnoDelDia(horarios.porEmpleado.get(e.id), d);
       if (!esFinDeSemana(d)) fichados.add(d);
       if (d >= inicio && d <= hasta && !esFinDeSemana(d) && !feriados.has(d)) {
         const k = `${e.id}|${d}`;
-        const dia = evaluarDia(primeraEntradaPorDia.get(k) ?? null, ultimaSalidaPorDia.get(k) ?? null, parcialesPorDia.get(d) ?? []);
+        const dia = evaluarDia(primeraEntradaPorDia.get(k) ?? null, ultimaSalidaPorDia.get(k) ?? null, parcialesPorDia.get(d) ?? [], turno);
         tardanzaHs += dia.tardeHs;
         tardanzaSinCargarHs += dia.descontarHs;
         if (dia.incompleta) diasIncompletos.push(`${d}: ${dia.incompleta}`);
         if (dia.salidaTempranoHs > 0) diasSalidaTemprano.push(`${d} (${Math.round(dia.salidaTempranoHs * 60)} min antes)`);
       }
       if (d >= desde && d <= hasta && !esFinDeSemana(d) && !feriados.has(d) && !conLicencia(d) && !acreditadoDia.has(`${e.id}|${d}`)) {
-        extrasBaseHs += extraRedondeadaHs(horas, ultimaSalidaPorDia.get(`${e.id}|${d}`) ?? null);
+        extrasBaseHs += extraRedondeadaHs(horas, ultimaSalidaPorDia.get(`${e.id}|${d}`) ?? null, turno.salida);
       }
     }
 

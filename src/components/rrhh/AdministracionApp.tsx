@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import QueryProvider from '@/components/QueryProvider';
 import { useApiQuery } from '@/components/dashboard/useApiQuery';
+import HorarioEmpleado from './HorarioEmpleado';
+import type { HorarioCargado } from '@/lib/rrhh-horario';
 import { ESTADOS_RESUMEN, type EstadoResumen } from '@/lib/rrhh-resumen-estado';
 
 type HorasExtras = 'no_cobra' | 'solo_sabados' | null;
@@ -15,6 +17,8 @@ interface Empleado {
   /** Excepción de horas extras del legajo (misma tabla que RRHH > Horas extras). null = cobra normalmente. */
   horasExtras: HorasExtras;
   horasExtrasPor: { por: string; en: string } | null;
+  /** Horarios distintos al de planta, con la fecha desde la que valen. */
+  horarios: HorarioCargado[];
 }
 
 interface Respuesta {
@@ -22,6 +26,9 @@ interface Respuesta {
   errorTabla: string | null;
   /** false: falta correr docs/rrhh-horas-extras.sql en Supabase. */
   tablaHorasExtrasLista: boolean;
+  /** false: falta crear la tabla rrhh_horarios en Supabase. */
+  tablaHorariosLista: boolean;
+  hoy: string;
   empleados: Empleado[];
 }
 
@@ -42,6 +49,16 @@ async function guardarHorasExtras(emp: Empleado, tipo: HorasExtras): Promise<voi
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ empleadoId: emp.id, tipo, motivo: null }),
+  });
+  const json = (await res.json()) as { ok: boolean; error?: string };
+  if (!res.ok || !json.ok) throw new Error(json.error ?? 'No se pudo guardar el cambio.');
+}
+
+async function guardarHorario(emp: Empleado, desde: string, entrada: string | null): Promise<void> {
+  const res = await fetch('/api/rrhh-horarios', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ empleadoId: emp.id, empleadoNombre: emp.nombre, desde, entrada }),
   });
   const json = (await res.json()) as { ok: boolean; error?: string };
   if (!res.ok || !json.ok) throw new Error(json.error ?? 'No se pudo guardar el cambio.');
@@ -80,7 +97,7 @@ function AdministracionInner() {
   const queryClient = useQueryClient();
   const query = useApiQuery<Respuesta>(QUERY_KEY, '/api/rrhh-resumen-estados');
   const [busqueda, setBusqueda] = useState('');
-  const [filtro, setFiltro] = useState<'todos' | EstadoResumen | 'he_no_cobra' | 'he_solo_sabados'>('todos');
+  const [filtro, setFiltro] = useState<'todos' | EstadoResumen | 'he_no_cobra' | 'he_solo_sabados' | 'horario'>('todos');
   const [guardando, setGuardando] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
@@ -97,7 +114,8 @@ function AdministracionInner() {
     return empleados.filter((e) => {
       if (filtro === 'he_no_cobra' && e.horasExtras !== 'no_cobra') return false;
       if (filtro === 'he_solo_sabados' && e.horasExtras !== 'solo_sabados') return false;
-      if (filtro !== 'todos' && !filtro.startsWith('he_') && e.estado !== filtro) return false;
+      if (filtro === 'horario' && e.horarios.length === 0) return false;
+      if (filtro !== 'todos' && filtro !== 'horario' && !filtro.startsWith('he_') && e.estado !== filtro) return false;
       if (!q) return true;
       return e.nombre.toLowerCase().includes(q) || (e.departamento ?? '').toLowerCase().includes(q) || (e.puesto ?? '').toLowerCase().includes(q);
     });
@@ -130,6 +148,19 @@ function AdministracionInner() {
         next.delete(emp.id);
         return next;
       });
+    }
+  }
+
+  async function cambiarHorario(emp: Empleado, desde: string, entrada: string | null): Promise<boolean> {
+    setError(null);
+    try {
+      await guardarHorario(emp, desde, entrada);
+      const horarios = [...emp.horarios.filter((h) => h.desde !== desde), ...(entrada === null ? [] : [{ desde, entrada }])].sort((a, b) => a.desde.localeCompare(b.desde));
+      queryClient.setQueryData<Respuesta>(QUERY_KEY, (d) => (d ? { ...d, empleados: d.empleados.map((e) => (e.id === emp.id ? { ...e, horarios } : e)) } : d));
+      return true;
+    } catch (err) {
+      setError(`${emp.nombre}: ${err instanceof Error ? err.message : 'No se pudo guardar el cambio.'}`);
+      return false;
     }
   }
 
@@ -175,6 +206,12 @@ function AdministracionInner() {
         </p>
       )}
 
+      {query.data && !query.data.tablaHorariosLista && (
+        <p className="rounded border border-amber-700/50 bg-amber-500/10 p-3 text-sm text-amber-200">
+          El horario de cada persona todavía no se puede guardar: falta crear la tabla <code>rrhh_horarios</code> en Supabase. Mientras tanto todos se miden de 06:00 a 14:18.
+        </p>
+      )}
+
       {query.isError && (
         <p className="rounded border border-red-900 bg-red-950/50 p-3 text-sm text-red-300">
           No se pudieron cargar los empleados: {(query.error as Error).message}
@@ -214,6 +251,7 @@ function AdministracionInner() {
             ))}
             <option value="he_no_cobra">No cobra horas extras</option>
             <option value="he_solo_sabados">Horas extras solo sábados</option>
+            <option value="horario">Con otro horario</option>
           </select>
         </label>
         <p className="ml-auto text-xs text-slate-500">
@@ -265,6 +303,13 @@ function AdministracionInner() {
                     </option>
                   ))}
                 </select>
+                <HorarioEmpleado
+                  nombre={e.nombre}
+                  horarios={e.horarios}
+                  hoy={query.data!.hoy}
+                  deshabilitado={!query.data!.tablaHorariosLista}
+                  onGuardar={(desde, entrada) => cambiarHorario(e, desde, entrada)}
+                />
               </div>
             </li>
           ))}

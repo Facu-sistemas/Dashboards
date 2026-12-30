@@ -5,6 +5,7 @@ import { getArgentinaTodayIso } from './oee';
 import { ApiValidationError } from '@/lib/api-helpers';
 import { withTtlCache, cacheKey } from '@/lib/cache';
 import { getEstadosResumen } from '@/lib/supabase/rrhh-resumen-estado';
+import { leerHorarios } from '@/lib/supabase/rrhh-horarios';
 import { fechaArgentina } from './rrhh-quincena';
 import { cargarBaseFichaje, CONVENIOS_QUE_FICHAN } from './rrhh-fichaje-base';
 import { leerNominaOdoo } from './rrhh-nomina';
@@ -120,7 +121,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
   };
   if (desde > cierre) return { ...vacio, desde: desdePedido > cierre ? desdePedido : desde };
 
-  const [empleados, leaves, asistencias, feriadosRows, base, estados, nomina] = await Promise.all([
+  const [empleados, leaves, asistencias, feriadosRows, base, estados, nomina, horarios] = await Promise.all([
     searchReadAll<EmpleadoRow>({
       model: 'hr.employee',
       domain: EMPLEADOS_ACTIVOS_FL,
@@ -158,6 +159,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
     cargarBaseFichaje(),
     getEstadosResumen(),
     leerNominaOdoo().catch(() => null),
+    leerHorarios(),
   ]);
 
   // Los mismos feriados para todos: los de los calendarios que usan los empleados. Alguno tiene asignado un calendario de Odoo sin feriados
@@ -223,6 +225,7 @@ async function calcular(desdePedido: string, hasta: string): Promise<RrhhAusenti
       ingreso: e.x_studio_fecha_ingreso || '',
       inicio,
       turnoSeis,
+      horarios: horarios.porEmpleado.get(e.id),
       feriados,
       licencias: licenciasPorEmpleado.get(e.id) ?? [],
       fichadas: fichadasPorEmpleado.get(e.id) ?? new Map<string, DiaFichado>(),

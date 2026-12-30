@@ -50,8 +50,8 @@ const hs = (v: number) => `${formatDias(v)} hs`;
  * Las horas extra se redondean al cuarto de hora; si el tiempo exacto es otro, lo devuelve ("59 min") para mostrarlo entre
  * paréntesis. El exacto se cuenta desde el cierre del turno (14:18), igual que en el servidor (ver horasExtraCrudasHs).
  */
-function exactoExtra(fichadoHs: number, salida: string | null, redondeadaHs: number): string | null {
-  const min = Math.round(horasExtraCrudasHs(fichadoHs, salida) * 60);
+function exactoExtra(fichadoHs: number, salida: string | null, redondeadaHs: number, cierre: string): string | null {
+  const min = Math.round(horasExtraCrudasHs(fichadoHs, salida, cierre) * 60);
   if (min === Math.round(redondeadaHs * 60)) return null;
   return min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`;
 }
@@ -228,8 +228,8 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
       nota: '',
       // En una marca incompleta la hora que se ve es la de la única marca: RRHH corrige la que falta.
       // Jornada habitual (6:00 a 14:18) como punto de partida para una fichada nueva; RRHH la ajusta.
-      entrada: nuevoModo === 'nueva-fichada' ? '06:00' : r.tipo === 'sin-salida' ? (r.entrada ?? '') : '',
-      salida: nuevoModo === 'nueva-fichada' ? '14:18' : '',
+      entrada: nuevoModo === 'nueva-fichada' ? r.turno.entrada : r.tipo === 'sin-salida' ? (r.entrada ?? '') : '',
+      salida: nuevoModo === 'nueva-fichada' ? r.turno.salida : '',
     });
     setErrorCarga(null);
   }
@@ -864,9 +864,9 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-300">{r.tipo === 'sin-fichada' ? '—' : hs(r.fichadoHs)}</td>
                     <td className={`px-3 py-2 text-right tabular-nums ${r.tipo === 'horas-extra' ? 'text-sky-300' : 'text-amber-300'}`}>
-                      {r.tipo === 'sin-salida' ? '—' : r.tipo === 'cambio-horario' ? <span className="text-teal-300" title="Cuánto se corrió la entrada respecto de las 6:00">{hs(r.horasAResolver)} corrido</span> : `${r.tipo === 'horas-extra' ? '+' : '−'}${hs(r.horasAResolver)}`}
-                      {r.tipo === 'horas-extra' && exactoExtra(r.fichadoHs, r.salida, r.horasAResolver) && (
-                        <span className="block text-xs text-slate-500">({exactoExtra(r.fichadoHs, r.salida, r.horasAResolver)})</span>
+                      {r.tipo === 'sin-salida' ? '—' : r.tipo === 'cambio-horario' ? <span className="text-teal-300" title={`Cuánto se corrió la entrada respecto de las ${r.turno.entrada}`}>{hs(r.horasAResolver)} corrido</span> : `${r.tipo === 'horas-extra' ? '+' : '−'}${hs(r.horasAResolver)}`}
+                      {r.tipo === 'horas-extra' && exactoExtra(r.fichadoHs, r.salida, r.horasAResolver, r.turno.salida) && (
+                        <span className="block text-xs text-slate-500">({exactoExtra(r.fichadoHs, r.salida, r.horasAResolver, r.turno.salida)})</span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-xs">
@@ -966,7 +966,8 @@ function NovedadesInner({ hoy, rangoInicial, onRango, puedeCargar, onVerHistoria
                   entrada: d.entrada,
                   salida: d.salida,
                   fichadoHs: d.fichadoHs,
-                  horasAResolver: Math.round(horasExtraCrudasHs(d.fichadoHs, d.salida) * 100) / 100,
+                  turno: d.turno,
+                  horasAResolver: Math.round(horasExtraCrudasHs(d.fichadoHs, d.salida, d.turno.salida) * 100) / 100,
                   cubiertoHs: 0,
                   pendienteHs: 0,
                   licencias: d.licencias,

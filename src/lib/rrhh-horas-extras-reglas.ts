@@ -10,6 +10,11 @@
  * de la coma flotante. Las horas son de Argentina (UTC−3, sin horario de verano).
  */
 
+import { horaDelDiaHs, type Turno } from './rrhh-horas-extra';
+
+/** Entrada y salida del turno de una persona, en segundos (ver rrhh-horario.ts). */
+export const segundosTurno = (t: Turno) => ({ entrada: Math.round(horaDelDiaHs(t.entrada) * 3600), cierre: Math.round(horaDelDiaHs(t.salida) * 3600) });
+
 /** Cierre del turno (14:18 hora argentina), en segundos desde la medianoche. R1: el tiempo extra de un día hábil se cuenta desde acá. */
 export const CIERRE_SEG = 14 * 3600 + 18 * 60;
 /** Entrada del turno (6:00). Para las llegadas tarde (aviso) y, si se activa, para los sábados (pregunta 66). */
@@ -91,13 +96,13 @@ const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /**
  * B.2. Tiempo extra de un día, con todos los registros de ese día.
- *  - Hábil (R1): `max(0, última salida − 14:18)`. Llegar antes no suma. NO se descuenta la llegada tarde (se avisa aparte).
+ *  - Hábil (R1): `max(0, última salida − 14:18)` (o la salida de su `turno`, si tiene otro horario cargado). Llegar antes no suma. NO se descuenta la llegada tarde (se avisa aparte).
  *  - Sábado, domingo o feriado (R2): la suma de los tramos `salida − entrada` (ver `FINDE_DESDE_LAS_6`).
  *  - Un registro sin salida, o que cierra en otra fecha: el día da 0 con error.
  *  - Sábado, domingo o feriado con una salida a las 14:18:00 exactas: 0 con error que bloquea (pregunta 67: no parece
  *    fichada real; en la 1Q nov el sábado 07/11 tenía seis así).
  */
-export function tiempoExtraDia(fecha: string, fichadas: FichadaArg[], tipo: TipoDia): TiempoExtraDia {
+export function tiempoExtraDia(fecha: string, fichadas: FichadaArg[], tipo: TipoDia, turno?: Turno): TiempoExtraDia {
   if (fichadas.length === 0) return { segundos: 0, error: null };
   if (fichadas.some((f) => f.salida === null)) {
     return { segundos: 0, error: { codigo: 'sin_salida', nivel: 'error', detalle: `Fichada sin salida el ${ddmm(fecha)}. Cargala en Horas antes de liquidar.` } };
@@ -108,7 +113,7 @@ export function tiempoExtraDia(fecha: string, fichadas: FichadaArg[], tipo: Tipo
   }
   if (tipo === 'habil') {
     const ultima = Math.max(...fichadas.map((f) => f.salida!.seg));
-    return { segundos: Math.max(0, ultima - CIERRE_SEG), error: null };
+    return { segundos: Math.max(0, ultima - (turno ? segundosTurno(turno).cierre : CIERRE_SEG)), error: null };
   }
   if (fichadas.some((f) => f.salida!.seg === CIERRE_SEG)) {
     const nombre = tipo === 'sabado' ? 'del sábado' : tipo === 'domingo' ? 'del domingo' : 'del feriado';

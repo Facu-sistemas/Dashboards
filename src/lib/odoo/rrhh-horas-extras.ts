@@ -4,9 +4,10 @@ import { BANCO_HORAS_TYPE_ID, getRrhhQuincena, TIPO_HORAS_EXTRA } from './rrhh-q
 import { leerNominaOdoo } from './rrhh-nomina';
 import { legajoNumero } from '@/lib/rrhh-sheet';
 import { TIPO_SIN_GOCE } from '@/lib/rrhh-jornada';
+import { turnoDelDia } from '@/lib/rrhh-horario';
+import { leerHorarios } from '@/lib/supabase/rrhh-horarios';
 import { leerExcepciones, leerPagos, type AjustePago, type Excepcion } from '@/lib/supabase/rrhh-horas-extras';
 import {
-  ENTRADA_SEG,
   aHoras,
   alertasPersona,
   aPagar,
@@ -14,6 +15,7 @@ import {
   cuentaDia,
   fichadaDesdeOdoo,
   hms,
+  segundosTurno,
   tiempoExtraDia,
   tipoDia,
   totalQuincena,
@@ -109,7 +111,7 @@ export async function getRrhhHorasExtras(desde: string, hasta: string): Promise<
   const quincena = await getRrhhQuincena(desde, hasta, { sinIgnorados: true });
 
   // Mismas consultas (mismos parámetros) que getRrhhQuincena: salen del cache corto, no vuelven a pegarle a Odoo.
-  const [attendance, asignacionesBanco, nomina, excepciones, pagos] = await Promise.all([
+  const [attendance, asignacionesBanco, nomina, excepciones, pagos, horarios] = await Promise.all([
     searchReadAll<AttendanceRow>({
       model: 'hr.attendance',
       domain: [
@@ -129,6 +131,7 @@ export async function getRrhhHorasExtras(desde: string, hasta: string): Promise<
     leerNominaOdoo(),
     leerExcepciones(),
     leerPagos(desde, hasta),
+    leerHorarios(),
   ]);
 
   const fechas: string[] = [];
@@ -169,7 +172,9 @@ export async function getRrhhHorasExtras(desde: string, hasta: string): Promise<
     const dias: HorasExtrasDia[] = fechas.map((fecha) => {
       const fichadas = (porDia.get(fecha) ?? []).sort((a, b) => a.entrada.seg - b.entrada.seg);
       const tipo = tipoDia(fecha, feriados);
-      const { segundos, error } = tiempoExtraDia(fecha, fichadas, tipo);
+      const turno = turnoDelDia(horarios.porEmpleado.get(e.id), fecha);
+      const entradaTurno = segundosTurno(turno).entrada;
+      const { segundos, error } = tiempoExtraDia(fecha, fichadas, tipo, turno);
       const licencia = licenciaDia.get(fecha) ?? null;
       const banco = bancoDia.has(`${e.id}|${fecha}`);
       const pasaMinimo = cuentaDia(segundos);
@@ -177,14 +182,14 @@ export async function getRrhhHorasExtras(desde: string, hasta: string): Promise<
       const salidas = fichadas.map((f) => f.salida?.seg).filter((s): s is number => s !== undefined);
       const salidaSeg = salidas.length ? Math.max(...salidas) : null;
       const entradaSeg = fichadas.length ? fichadas[0]!.entrada.seg : null;
-      const tardeSeg = tipo === 'habil' && entradaSeg !== null && entradaSeg > ENTRADA_SEG ? entradaSeg - ENTRADA_SEG : 0;
+      const tardeSeg = tipo === 'habil' && entradaSeg !== null && entradaSeg > entradaTurno ? entradaSeg - entradaTurno : 0;
 
       let motivo: string | null = null;
       if (error) motivo = error.detalle;
       else if (fichadas.length > 0 && segundos > 0 && !cuenta) {
         motivo = licencia ? `Licencia (${licencia})` : banco ? 'Horas ya acreditadas al banco' : 'Menos de 30 min';
       } else if (fichadas.length > 0 && segundos === 0 && tipo === 'habil' && salidaSeg !== null) {
-        motivo = 'Salida antes de las 14:18 (o a las 14:18)';
+        motivo = `Salida antes de las ${turno.salida} (o a las ${turno.salida})`;
       }
 
       diasAlertas.push({ fecha, tipo, segundos, cuenta, error, tardeSeg, salidaSeg, licencia, fichado: fichadas.length > 0 });

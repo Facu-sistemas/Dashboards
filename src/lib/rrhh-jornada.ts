@@ -3,7 +3,7 @@
  * jornada incompleta y presentismo de SOIVA y Madereros. Sin imports de servidor: lo usan odoo/rrhh-quincena.ts, la Planilla y
  * los tests.
  */
-import { CIERRE_TURNO, ENTRADA_TURNO, horaDelDiaHs } from './rrhh-horas-extra';
+import { CIERRE_TURNO, ENTRADA_TURNO, horaDelDiaHs, type Turno } from './rrhh-horas-extra';
 
 /** Tipo de ausencia de Odoo de las faltas y descuentos sin goce ("diferencia de horas" en la planilla). */
 export const TIPO_SIN_GOCE = 'Permisos sin pagar';
@@ -36,17 +36,17 @@ export interface DiaEvaluado {
  * Horas que llegó tarde respecto de las 6:00, sin tolerancia, con los segundos truncados día por día (RRHH, 07/12: 06:00:59 = 0 min,
  * 06:14:59 = 14 min). La quincena suma esos minutos enteros. `entrada`: "HH:MM" o datetime UTC de Odoo.
  */
-export function llegadaTardeCrudaHs(entrada: string | null | false): number {
+export function llegadaTardeCrudaHs(entrada: string | null | false, desde = ENTRADA_TURNO): number {
   if (!entrada) return 0;
-  const h = horaDelDiaHs(entrada) - horaDelDiaHs(ENTRADA_TURNO);
+  const h = horaDelDiaHs(entrada) - horaDelDiaHs(desde);
   if (!Number.isFinite(h) || h <= 0) return 0;
   return Math.floor(Math.round(h * 3600) / 60) / 60;
 }
 
 /** Horas que se fue antes del cierre del turno (14:18). Sin salida cerrada: 0 (eso es la novedad "sin salida"). */
-export function salidaTempranoHs(salida: string | null | false): number {
+export function salidaTempranoHs(salida: string | null | false, cierre = CIERRE_TURNO): number {
   if (!salida) return 0;
-  const h = horaDelDiaHs(CIERRE_TURNO) - horaDelDiaHs(salida);
+  const h = horaDelDiaHs(cierre) - horaDelDiaHs(salida);
   return Number.isFinite(h) && h > 0 ? h : 0;
 }
 
@@ -58,9 +58,10 @@ export function salidaTempranoHs(salida: string | null | false): number {
  *  - Jornada incompleta: una licencia parcial justificada (salvo banco de horas, que no afecta el presentismo) o un sin goce que
  *    pasa la tardanza (permiso intermedio).
  *  - Salida antes de las 14:18 sin licencia (más de 2 min): no resta sola; se informa para que RRHH la clasifique.
+ * `turno`: si la persona tiene otro horario cargado, sus horas reemplazan a las 6:00 y las 14:18.
  */
-export function evaluarDia(entrada: string | null | false, salida: string | null | false, parciales: LicenciaParcialDia[]): DiaEvaluado {
-  const cruda = llegadaTardeCrudaHs(entrada);
+export function evaluarDia(entrada: string | null | false, salida: string | null | false, parciales: LicenciaParcialDia[], turno: Turno = { entrada: ENTRADA_TURNO, salida: CIERRE_TURNO }): DiaEvaluado {
+  const cruda = llegadaTardeCrudaHs(entrada, turno.entrada);
   const justificadas = parciales.filter((p) => p.tipo !== TIPO_SIN_GOCE).reduce((s, p) => s + p.horas, 0);
   const sinGoce = parciales.filter((p) => p.tipo === TIPO_SIN_GOCE).reduce((s, p) => s + p.horas, 0);
   const tardeHs = Math.max(0, cruda - justificadas);
@@ -71,7 +72,7 @@ export function evaluarDia(entrada: string | null | false, salida: string | null
   let incompleta: string | null = null;
   if (licenciasQueRestan.length > 0) incompleta = `licencia parcial (${licenciasQueRestan.map((p) => p.tipo).join(', ')})`;
   else if (sinGoce > tardeHs + MARGEN_SIN_GOCE_HS) incompleta = 'permiso sin goce parcial';
-  const temprano = parciales.length === 0 ? salidaTempranoHs(salida) : 0;
+  const temprano = parciales.length === 0 ? salidaTempranoHs(salida, turno.salida) : 0;
   return { tardeHs, descontarHs, incompleta, salidaTempranoHs: temprano > TOLERANCIA_SALIDA_TEMPRANO_HS ? temprano : 0 };
 }
 

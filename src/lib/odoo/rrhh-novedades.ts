@@ -7,7 +7,9 @@ import { BANCO_HORAS_TYPE_ID, esFinDeSemana, fechaArgentina, HORAS_DIA, OFFSET_A
 import { cargarBaseFichaje } from './rrhh-fichaje-base';
 import { getEstadosResumen } from '@/lib/supabase/rrhh-resumen-estado';
 import { listNovedadesDescartadas, type NovedadDescartada } from '@/lib/supabase/rrhh-novedades-descartadas';
-import { extraRedondeadaHs, horasExtraCrudasHs, JORNADA_FICHADA_HS } from '@/lib/rrhh-horas-extra';
+import { leerHorarios } from '@/lib/supabase/rrhh-horarios';
+import { TURNO_PLANTA, turnoDelDia } from '@/lib/rrhh-horario';
+import { extraRedondeadaHs, horasExtraCrudasHs, JORNADA_FICHADA_HS, type Turno } from '@/lib/rrhh-horas-extra';
 import { salidaTempranoHs, TOLERANCIA_SALIDA_TEMPRANO_HS } from '@/lib/rrhh-jornada';
 
 /**
@@ -48,9 +50,6 @@ export const JORNADA_MAXIMA_HS = 16;
 /** Una entrada que llega a menos de esto de una salida del mismo empleado es un rebote del kiosco, no una nueva jornada. */
 const REBOTE_KIOSCO_MS = 3 * 60 * 1000;
 
-/** Horario habitual de planta, en minutos desde las 00:00 (6:00 a 14:18). */
-const ENTRADA_HABITUAL_MIN = 6 * 60;
-const SALIDA_HABITUAL_MIN = 14 * 60 + 18;
 /** Margen antes de marcar un cambio de horario: el mismo que se tolera en las horas faltantes. */
 const TOLERANCIA_HORARIO_MIN = Math.round(TOLERANCIA_FALTANTE_HS * 60);
 
@@ -59,11 +58,12 @@ const aMinutos = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.s
 /**
  * Minutos que se corrió la entrada respecto de las 6:00 si es un cambio de horario (positivo: llegó tarde; negativo: entró antes
  * y se fue antes de las 14:18); null si está dentro del horario habitual. Entrar antes y quedarse hasta el final no cuenta.
+ * Quien tiene otro horario cargado en Administración se compara con el suyo (`turno`).
  */
-export function cambioDeHorarioMin(entrada: string, salida: string): number | null {
-  const tarde = aMinutos(entrada) - ENTRADA_HABITUAL_MIN;
+export function cambioDeHorarioMin(entrada: string, salida: string, turno: Turno = TURNO_PLANTA): number | null {
+  const tarde = aMinutos(entrada) - aMinutos(turno.entrada);
   if (tarde > TOLERANCIA_HORARIO_MIN) return tarde;
-  if (-tarde > TOLERANCIA_HORARIO_MIN && SALIDA_HABITUAL_MIN - aMinutos(salida) > TOLERANCIA_HORARIO_MIN) return tarde;
+  if (-tarde > TOLERANCIA_HORARIO_MIN && aMinutos(turno.salida) - aMinutos(salida) > TOLERANCIA_HORARIO_MIN) return tarde;
   return null;
 }
 
@@ -93,6 +93,8 @@ export interface NovedadRow {
   /** Hora de la primera entrada y de la última salida del día (hora argentina, "HH:MM"). */
   entrada: string | null;
   salida: string | null;
+  /** Horario que le corresponde ese día (6:00 a 14:18 salvo que tenga otro cargado en Administración). */
+  turno: Turno;
   fichadoHs: number;
   /** Horas que quedan sin explicar: faltan (horas-faltantes, sin-fichada) o sobran (horas-extra). */
   horasAResolver: number;
@@ -191,7 +193,7 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
   const hoy = getArgentinaTodayIso();
   const evaluadoHasta = hasta < hoy ? hasta : addDaysIso(hoy, -1);
 
-  const [employees, attendance, leaves, globalLeaves, acreditaciones, baseFichaje, estadosResumen] = await Promise.all([
+  const [employees, attendance, leaves, globalLeaves, acreditaciones, baseFichaje, estadosResumen, horarios] = await Promise.all([
     searchReadAll<EmployeeRow>({
       model: 'hr.employee',
       domain: EMPLEADOS_ACTIVOS_FL,
@@ -248,6 +250,7 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
     }),
     cargarBaseFichaje(),
     getEstadosResumen(),
+    leerHorarios(),
   ]);
 
   const acreditado = new Set<string>();
@@ -341,7 +344,9 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
       if (cubiertoHs >= HORAS_DIA - TOLERANCIA_FALTANTE_HS) continue;
 
       const marcas = porDia.get(d) ?? [];
+      const turno = turnoDelDia(horarios.porEmpleado.get(e.id), d);
       const base = {
+        turno,
         empleadoId: e.id,
         empleado: e.name,
         legajo: e.barcode || null,
@@ -408,7 +413,7 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
       // Llegada tarde compensada con salida posterior (o jornada corrida antes): no aparece como horas faltantes ni extra, pero
       // RRHH la tiene que ver. Solo en días sin licencias, cuando las horas están completas.
       if (faltan <= TOLERANCIA_FALTANTE_HS && cubiertoHs === 0 && salida) {
-        const tarde = cambioDeHorarioMin(entrada, salida);
+        const tarde = cambioDeHorarioMin(entrada, salida, turno);
         if (tarde !== null && tarde > 0) {
           // Llegar tarde son horas faltantes aunque después se haya quedado: no se compensa solo (criterio de RRHH, 16/12).
           detectadas.push({
@@ -431,14 +436,14 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
             salida,
             fichadoHs,
             horasAResolver: round2(Math.abs(tarde) / 60),
-            detalle: `Trabajó de ${entrada} a ${salida}: entró ${minutosTxt(-tarde / 60)} antes y se fue antes de las 14:18. No se compensa solo; RRHH decide.`,
+            detalle: `Trabajó de ${entrada} a ${salida}: entró ${minutosTxt(-tarde / 60)} antes y se fue antes de las ${turno.salida}. No se compensa solo; RRHH decide.`,
           });
         }
       }
 
       // Salida antes de las 14:18 sin licencia ese día (más de 2 min): no se pueden ir sin justificación, así que RRHH la tiene que
       // clasificar aunque las horas del día estén casi completas (criterio de RRHH, 30/11).
-      const tempranoHs = cubiertoHs === 0 ? salidaTempranoHs(salida) : 0;
+      const tempranoHs = cubiertoHs === 0 ? salidaTempranoHs(salida, turno.salida) : 0;
       const yaDetectada = detectadas.some((x) => x.clave === `${e.id}|${d}|cambio-horario` || x.clave === `${e.id}|${d}|horas-faltantes`);
       if (faltan <= TOLERANCIA_FALTANTE_HS && tempranoHs > TOLERANCIA_SALIDA_TEMPRANO_HS && !yaDetectada) {
         detectadas.push({
@@ -449,7 +454,7 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
           salida,
           fichadoHs,
           horasAResolver: round2(tempranoHs),
-          detalle: `Se fue a las ${salida}, ${minutosTxt(tempranoHs)} antes de las 14:18, sin licencia. No se puede ir sin justificación: RRHH lo clasifica (trámite, banco, sin goce…).`,
+          detalle: `Se fue a las ${salida}, ${minutosTxt(tempranoHs)} antes de las ${turno.salida}, sin licencia. No se puede ir sin justificación: RRHH lo clasifica (trámite, banco, sin goce…).`,
         });
       }
 
@@ -464,9 +469,9 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
           horasAResolver: round2(faltan),
           detalle: `Trabajó de ${entrada} a ${salida} (${fichadoHs} hs) y le faltan ${round2(faltan)} hs para completar la jornada.`,
         });
-      } else if (cubiertoHs === 0 && !extraAprobada && !acreditado.has(`${e.id}|${d}`) && extraRedondeadaHs(fichadoHs, ultimaSalida) > 0) {
+      } else if (cubiertoHs === 0 && !extraAprobada && !acreditado.has(`${e.id}|${d}`) && extraRedondeadaHs(fichadoHs, ultimaSalida, turno.salida) > 0) {
         // Se cuentan desde el cierre del turno (14:18): llegar antes no suma (ver horasExtraCrudasHs).
-        const sobran = extraRedondeadaHs(fichadoHs, ultimaSalida);
+        const sobran = extraRedondeadaHs(fichadoHs, ultimaSalida, turno.salida);
         detectadas.push({
           ...base,
           clave: `${e.id}|${d}|horas-extra`,
@@ -475,7 +480,7 @@ export async function getRrhhNovedades(desde: string, hasta: string): Promise<Rr
           salida,
           fichadoHs,
           horasAResolver: round2(sobran),
-          detalle: `Trabajó de ${entrada} a ${salida} (${fichadoHs} hs): ${round2(sobran)} hs extra desde las 14:18 (tiempo exacto: ${minutosTxt(horasExtraCrudasHs(fichadoHs, ultimaSalida))}).`,
+          detalle: `Trabajó de ${entrada} a ${salida} (${fichadoHs} hs): ${round2(sobran)} hs extra desde las ${turno.salida} (tiempo exacto: ${minutosTxt(horasExtraCrudasHs(fichadoHs, ultimaSalida, turno.salida))}).`,
         });
       }
     }

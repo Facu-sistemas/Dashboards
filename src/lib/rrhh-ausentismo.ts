@@ -7,11 +7,12 @@
  *  - Base (horas disponibles): días hábiles sin feriados × 8,30 hs × empleados. Las vacaciones NO se restan: quien está de vacaciones suma
  *    horas disponibles y no suma ausencia. Quien no se controla por fichada (dueños, gerentes, viajantes) también suma, con ausencia cero.
  *  - Cuenta como ausente: enfermedad, accidente, maternidad y permisos sin goce (de día completo o por horas), el día hábil sin fichada
- *    ni licencia aprobada, la llegada tarde y la salida antes de las 14:18 que no cubre ninguna licencia.
+ *    ni licencia aprobada, la llegada tarde y la salida antes de las 14:18 (o de su horario, si tiene otro cargado) que no cubre ninguna licencia.
  *  - NO cuenta: vacaciones, banco de horas, trámites y demás licencias aprobadas. El banco de horas queda afuera a
  *    propósito (criterio de la reunión del 15/12): esas horas se pagan y se devuelven; si cambia el criterio se toca `TIPO_A_MOTIVO`.
  */
 import { evaluarDia, TIPO_SIN_GOCE, type LicenciaParcialDia } from './rrhh-jornada';
+import { turnoDelDia, type HorarioCargado } from './rrhh-horario';
 import { addDaysIso } from './date';
 
 /** Jornada de 6:00 a 14:18, la misma que usa Odoo para las licencias. No es `HORAS_DIA` (8,80) de la liquidación, que suma la media hora paga de descanso. */
@@ -102,6 +103,8 @@ export interface EmpleadoAus {
    * esas reglas son de ese turno y a la gente de oficina le darían falsos atrasos. Los demás cuentan por licencias y días sin fichar.
    */
   turnoSeis: boolean;
+  /** Horarios distintos al de 6:00 a 14:18 cargados en RRHH > Administración. */
+  horarios?: HorarioCargado[];
   feriados: Set<string>;
   /** Solo licencias aprobadas. */
   licencias: LicenciaAus[];
@@ -229,9 +232,10 @@ export function evaluarEmpleadoAusentismo(emp: EmpleadoAus, desde: string, hasta
 
     if (!emp.turnoSeis) continue;
     const parcialesDia: LicenciaParcialDia[] = parciales.map((p) => ({ tipo: p.tipo, horas: p.horas }));
-    const dia = evaluarDia(ficho.entrada, ficho.salida, parcialesDia);
+    const turno = turnoDelDia(emp.horarios, d);
+    const dia = evaluarDia(ficho.entrada, ficho.salida, parcialesDia, turno);
     if (dia.descontarHs > 0) evento(MOTIVO_TARDE, dia.descontarHs, `Llegó ${Math.round(dia.descontarHs * 60)} min tarde sin licencia que lo cubra`);
-    if (dia.salidaTempranoHs > 0) evento(MOTIVO_TEMPRANO, dia.salidaTempranoHs, `Se fue ${Math.round(dia.salidaTempranoHs * 60)} min antes de las 14:18 sin licencia`);
+    if (dia.salidaTempranoHs > 0) evento(MOTIVO_TEMPRANO, dia.salidaTempranoHs, `Se fue ${Math.round(dia.salidaTempranoHs * 60)} min antes de las ${turno.salida} sin licencia`);
   }
   return { base, eventos };
 }
