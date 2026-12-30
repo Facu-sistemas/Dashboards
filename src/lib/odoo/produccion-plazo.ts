@@ -3,7 +3,8 @@ import { conCachePersistente } from '@/lib/cache-persistente';
 import { getArgentinaTodayIso } from './oee';
 import { familiasDeCategorias } from './logistica-rotacion-politica';
 import { BLOCK_ESPUMA_CATEG_ID } from './logistica-demora-remito';
-import { diasEntre, pedidosDeOrigen, type OrdenPlazo } from '@/lib/produccion-plazo';
+import { getPedidoRemitoAnio } from './logistica-pedido-remito';
+import { calcularLimites, diasEntre, pedidosDeOrigen, type LimitesPlazo, type OrdenPlazo } from '@/lib/produccion-plazo';
 
 /**
  * Órdenes de producción terminadas en el mes y fabricadas para un pedido de venta, con los días desde el pedido
@@ -62,4 +63,15 @@ async function calcularMes(mes: string): Promise<OrdenPlazo[]> {
 export function getProduccionPlazoMes(mes: string): Promise<OrdenPlazo[]> {
   if (mes > getArgentinaTodayIso().slice(0, 7)) return Promise.resolve([]);
   return conCachePersistente('prodplazo1', mes, mes < getArgentinaTodayIso().slice(0, 7) ? TTL_CERRADO_MS : TTL_ABIERTO_MS, () => calcularMes(mes));
+}
+
+/** Límite de días de cada mes: el promedio ponderado de pedido a remito de Producción > Entrega producción + el margen de la familia. */
+export async function getLimitesPlazo(meses: string[]): Promise<LimitesPlazo> {
+  const anios = [...new Set(meses.map((m) => Number(m.slice(0, 4))))];
+  const entregas = (await Promise.all(anios.map(getPedidoRemitoAnio))).flatMap((a) => a.meses);
+  const limites = calcularLimites(meses, entregas);
+  // A principio de enero puede no haber remitos todavía: se usa el último mes del año anterior.
+  if (!Object.values(limites).some((l) => !l.sillones || !l.colchones)) return limites;
+  const previo = await getPedidoRemitoAnio(Math.min(...anios) - 1);
+  return calcularLimites(meses, [...previo.meses, ...entregas]);
 }
