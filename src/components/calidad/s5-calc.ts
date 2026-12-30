@@ -467,6 +467,32 @@ export function objetivo5s(mes: string, claves: ClaveObjetivo5s[], objetivos?: O
   return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : objetivo5sDelMes(mes);
 }
 
+/** Las tres partes del global 5S: la Línea 3S como una sola y cada área de la Línea 4S que tiene objetivo en Odoo. */
+export const PARTES_GLOBAL_5S: { nombre: string; linea: Linea; area?: string; clave: ClaveObjetivo5s }[] = [
+  { nombre: 'Línea 3S', linea: '3s', clave: 'l3s' },
+  { nombre: 'Almacén', linea: '4s', area: 'Almacén', clave: 'almacen4s' },
+  { nombre: 'Depósito producto terminado', linea: '4s', area: 'Depósito producto terminado', clave: 'pt4s' },
+];
+
+/**
+ * Global 5S de un mes: las tres partes pesan lo mismo (un tercio cada una), en el % y en el objetivo. Una parte sin auditar
+ * no entra en ninguno de los dos, para comparar siempre contra lo mismo que se midió.
+ */
+export function global5s(seg: Seguimiento, mes: string, objetivos?: Objetivos5s) {
+  const partes = PARTES_GLOBAL_5S.map((p) => ({
+    ...p,
+    pct: p.area ? (seg.filas.find((f) => f.area === p.area && f.linea === p.linea)?.meses[mes]?.pct ?? null) : (porLinea(seg, p.linea).promedios[mes] ?? null),
+  }));
+  const conDato = partes.filter((p) => p.pct !== null);
+  const media = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  return {
+    pct: conDato.length ? media(conDato.map((p) => p.pct!)) : null,
+    objetivo: Math.round(media((conDato.length ? conDato : partes).map((p) => objetivo5s(mes, [p.clave], objetivos))) * 100) / 100,
+    incluidas: conDato.map((p) => p.nombre),
+    faltan: partes.filter((p) => p.pct === null).map((p) => p.nombre),
+  };
+}
+
 /** Mismo semáforo que el SGC ISO 9001: rojo hasta 84%, amarillo 85–89%, verde desde 90%. */
 export const semaforo = semaforoSgc;
 export type { Semaforo };

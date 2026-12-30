@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, Res
 import { useChartTheme, type ChartTheme } from '@/components/shared/useChartTheme';
 import { fmtFecha, SGC_UMBRAL_AMARILLO as UMBRAL_AMARILLO, SGC_UMBRAL_VERDE as UMBRAL_VERDE } from './sgc-calc';
 import {
-  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, itemsDe, nombreMes, NOMBRE_S, CLAVES_LINEA, objetivo5s, ponderado, porLinea, semaforo,
+  AREAS_4S, calcAuditoria, fmtPct2 as fmtPct, global5s, itemsDe, nombreMes, NOMBRE_S, CLAVES_LINEA, objetivo5s, ponderado, porLinea, semaforo,
   type ItemS5, type NumS, type Objetivos5s, type Seguimiento,
 } from './s5-calc';
 import { Chip, Kpi, Section, SEM_TEXT } from './sgc-ui';
@@ -295,6 +295,10 @@ export default function S5Resumen({ seguimiento, onCargar, objetivos }: { seguim
   const d4 = datosLinea(seg4, mes);
   const prev3 = previo ? (seg3.promedios[previo] ?? null) : null;
   const prev4 = previo ? (seg4.promedios[previo] ?? null) : null;
+  const global = global5s(seguimiento, mes, objetivos);
+  const globalPrevio = previo ? global5s(seguimiento, previo, objetivos) : null;
+  // La variación solo se muestra si los dos meses miden las mismas partes.
+  const globalComparable = globalPrevio !== null && globalPrevio.incluidas.join() === global.incluidas.join();
   const detalle = areaSel ? filas.find((f) => f.area === areaSel)?.meses[mes] : undefined;
 
   if (!meses.length)
@@ -323,7 +327,14 @@ export default function S5Resumen({ seguimiento, onCargar, objetivos }: { seguim
       </div>
 
       {/* Todos los títulos arrancan a la misma altura y reservan dos renglones: el largo crece hacia abajo y los números quedan alineados. */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6 [&>*>p:first-child]:min-h-8 [&>*>p:first-child]:items-start [&>*>p:first-child>span]:mt-1">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7 [&>*>p:first-child]:min-h-8 [&>*>p:first-child]:items-start [&>*>p:first-child>span]:mt-1">
+        <Kpi
+          label="Global 5S"
+          value={fmtPct(global.pct)}
+          sem={semaforo(global.pct)}
+          hint={`Promedio de Línea 3S, Almacén y Depósito producto terminado, un tercio cada una. El objetivo es el mismo promedio de sus objetivos. Lo que no se auditó en el mes no entra ni en el % ni en el objetivo.${global.faltan.length ? ` Sin auditar: ${global.faltan.join(', ')}.` : ''}`}
+          sub={<>Objetivo {fmtPct(global.objetivo)} · {global.incluidas.length} de 3 auditadas{globalComparable && previo && global.pct !== null && globalPrevio.pct !== null && <> · vs {nombreMes(previo)}: <Delta actual={global.pct} previo={globalPrevio.pct} /></>}</>}
+        />
         <Kpi
           label="Línea 3S"
           value={fmtPct(d3.prom)}
