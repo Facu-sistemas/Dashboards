@@ -114,13 +114,15 @@ export interface SalidaInsumo {
   /** El mismo pago separado por el % en menos del proveedor: la parte en más (con IVA salvo importación) y la parte en menos (sin IVA). */
   pagoMas: number[];
   pagoMenos: number[];
-  /** 16 meses: presupuesto en unidades = consumo − stock al cierre del mes anterior (con las OC que llegan), al lote y mínimo de compra, sin seguridad. */
+  /** 16 meses: presupuesto en unidades = OC ya emitidas que llegan + compra nueva (consumo − stock al cierre del mes anterior − esas OC, al lote y mínimo de compra), sin seguridad. */
   presupuesto: number[];
   /** 16 meses: stock al cierre con ese presupuesto. */
   presupuestoCierre: number[];
-  /** 14 meses: presupuesto × costo, en el mes en que se paga según la condición del proveedor; parte en más (con IVA salvo importación) y en menos (sin IVA). */
+  /** 14 meses: pago del presupuesto (OC ya emitidas a su precio y término, como en «Pago», + compra nueva × costo según la condición del proveedor); parte en más (con IVA salvo importación) y en menos (sin IVA). */
   presupuestoPagoMas: number[];
   presupuestoPagoMenos: number[];
+  /** 14 meses: de eso, lo que es pago de OC ya emitidas (todo el insumo, sin IVA), para el hover. */
+  presupuestoPagoOc: number[];
   consumoSemanal: number;
   seguridadU: number;
   puntoPedidoU: number;
@@ -369,12 +371,25 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
       meses: N_COMPRA,
     });
     const condPresu = { precio: e.costo, leadMeses, mesesPago, pctEmitir, mesesHorizonte: N_PAGO - 1 };
-    const presupuestoPagoMas = pagoPresupuesto(presu.unidades, { ...condPresu, factorIva: compraTipo === 'Importación' ? 1 : 1 + iva, fraccion: 1 - pm });
-    const presupuestoPagoMenos = pagoPresupuesto(presu.unidades, { ...condPresu, factorIva: 1, fraccion: pm });
+    // Las OC ya emitidas son parte de lo que llega: se pagan como en «Pago» (precio real de la OC, término de Odoo, lo ya pagado descontado).
+    const pagoOcPresu = (fr: number, conIva: boolean): number[] => {
+      const out = Array.from({ length: N_PAGO }, () => 0);
+      for (let i = 0; i < N_OC_LLEGAN; i++) {
+        const m = i + mesesPagoOc;
+        const col = m <= 0 ? 0 : m >= N_PAGO - 1 ? N_PAGO - 1 : m;
+        out[col] = (out[col] ?? 0) + fr * faltaPagar * (conIva ? factorIvaOc : 1) * pOc * e.ocLlegan[i]!;
+      }
+      return out;
+    };
+    const sumar = (a: number[], b: number[]) => a.map((v, j) => v + (b[j] ?? 0));
+    const presupuestoPagoMas = sumar(pagoPresupuesto(presu.unidades, { ...condPresu, factorIva: compraTipo === 'Importación' ? 1 : 1 + iva, fraccion: 1 - pm }), pagoOcPresu(1 - pm, true));
+    const presupuestoPagoMenos = sumar(pagoPresupuesto(presu.unidades, { ...condPresu, factorIva: 1, fraccion: pm }), pagoOcPresu(pm, false));
+    const presupuestoPagoOc = pagoOcPresu(1, false);
+    const presupuestoU = presu.unidades.map((u, k) => u + (k < N_OC_LLEGAN ? e.ocLlegan[k]! : 0));
 
     return {
       compraTipo, diasPago, pctEmitir, pago, pagoMas, pagoMenos,
-      presupuesto: presu.unidades, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos,
+      presupuesto: presupuestoU, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos, presupuestoPagoOc,
       abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,
       consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,
     };

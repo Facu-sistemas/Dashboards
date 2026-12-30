@@ -198,9 +198,11 @@ function presupuestoUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion)
   const oc = f.ocLlegan[k] ?? 0;
   const cons = f.consumo[k] ?? 0;
   const falta = cons - (prev + oc);
-  const v = f.presupuesto[k] ?? 0;
-  const l = [`Presupuesto de ${mes}: lo que tiene que llegar para producir el mes`];
-  l.push(`Consumo proyectado ${u(cons)} − (stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} ${u(prev)} + OC que llegan ${u(oc)}) = ${falta > 0 ? `faltan ${u(falta)}` : `sobran ${u(-falta)}`}.`);
+  const total = f.presupuesto[k] ?? 0;
+  const v = Math.max(0, total - oc);
+  const l = [`Presupuesto de ${mes}: todo lo que tiene que llegar en el mes (OC ya emitidas + compra nueva)`];
+  l.push(`OC ya emitidas que llegan en ${mes}: ${u(oc)} ${unidad(f)}${oc > 0 ? ' (entran al presupuesto y se pagan con su término de Odoo)' : ''}.`);
+  l.push(`Compra nueva: consumo proyectado ${u(cons)} − (stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} ${u(prev)} + OC que llegan ${u(oc)}) = ${falta > 0 ? `faltan ${u(falta)}` : `sobran ${u(-falta)}`}.`);
   if (v <= 0) {
     l.push(falta > 0 ? 'Este insumo no se compra (discontinuado, consignado o «no se compra»): no se presupuesta.' : 'Alcanza con lo que hay y lo que ya viene: no hace falta comprar.');
   } else {
@@ -208,8 +210,9 @@ function presupuestoUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion)
     else if (esUnidadDiscreta(f.unidad ?? '')) l.push('Sin lote de compra cargado: redondeado para arriba a unidades enteras.');
     else l.push('Sin lote de compra cargado: va la cantidad exacta.');
     if (f.minimoCompra > 0) l.push(`Mínimo por compra: ${u(f.minimoCompra)} (${f.fuentes.minimoCompra.de}).`);
-    l.push(`Presupuesto = ${u(v)} ${unidad(f)}. Lo que sobra por el lote queda en stock para el mes siguiente.`);
+    l.push(`Compra nueva = ${u(v)} ${unidad(f)}. Lo que sobra por el lote queda en stock para el mes siguiente.`);
   }
+  l.push(`Presupuesto = OC ${u(oc)} + compra nueva ${u(v)} = ${u(total)} ${unidad(f)}.`);
   l.push(`Stock al cierre con el presupuesto: ${u(prev)} + ${u(oc)} + ${u(v)} − ${u(cons)} = ${u(f.presupuestoCierre[k] ?? 0)}. Sin stock de seguridad.`);
   return l.join('\n');
 }
@@ -223,13 +226,15 @@ function presupuestoPesos(f: FilaInsumo, k: number, ctx: ContextoExplicacion): s
   const aportes: string[] = [];
   let base = 0;
   for (let j = 0; j < Math.min(n, f.presupuesto.length); j++) {
-    const valor = (f.presupuesto[j] ?? 0) * f.costo;
+    const nueva = Math.max(0, (f.presupuesto[j] ?? 0) - (f.ocLlegan[j] ?? 0));
+    const valor = nueva * f.costo;
     if (Math.abs(valor) < 0.5) continue;
     const et = ctx.meses[j]?.etiqueta ?? `mes ${j + 1}`;
-    if (f.pctEmitir > 0 && columna(j - leadMeses) === k) { base += f.pctEmitir * valor; aportes.push(`${fn(f.pctEmitir * 100, 0)} % al emitir la OC del presupuesto de ${et} (${u(f.presupuesto[j] ?? 0)} × ${p2(f.costo)})`); }
-    if (f.pctEmitir < 1 && columna(j + mesesPago) === k) { base += (1 - f.pctEmitir) * valor; aportes.push(`${fn((1 - f.pctEmitir) * 100, 0)} % del presupuesto de ${et} (${u(f.presupuesto[j] ?? 0)} × ${p2(f.costo)})`); }
+    if (f.pctEmitir > 0 && columna(j - leadMeses) === k) { base += f.pctEmitir * valor; aportes.push(`${fn(f.pctEmitir * 100, 0)} % al emitir la OC de la compra nueva de ${et} (${u(nueva)} × ${p2(f.costo)})`); }
+    if (f.pctEmitir < 1 && columna(j + mesesPago) === k) { base += (1 - f.pctEmitir) * valor; aportes.push(`${fn((1 - f.pctEmitir) * 100, 0)} % de la compra nueva de ${et} (${u(nueva)} × ${p2(f.costo)})`); }
   }
-  const l = [`Presupuesto ($) de ${mes}: lo que se paga este mes por el presupuesto en unidades`];
+  const pagoOc = f.presupuestoPagoOc?.[k] ?? 0;
+  const l = [`Presupuesto ($) de ${mes}: lo que se paga este mes por todo lo que llega (OC ya emitidas + compra nueva)`];
   if (k >= n) l.push('Última columna: lo que se paga después de los 13 meses del horizonte.');
   l.push(`Costo del producto en Odoo: ${p2(f.costo)} por ${unidad(f)}, sin IVA.`);
   const meses = (m: number) => `${m} ${Math.abs(m) === 1 ? 'mes' : 'meses'}`;
@@ -237,9 +242,10 @@ function presupuestoPesos(f: FilaInsumo, k: number, ctx: ContextoExplicacion): s
   const saldo = f.diasPago < 0 ? `${fn(-f.diasPago, 0)} días antes de la llegada (${meses(-mesesPago)} antes)` : f.diasPago === 0 ? 'al llegar' : `a ${fn(f.diasPago, 0)} días de la llegada (${meses(mesesPago)} después)`;
   const cond = f.pctEmitir >= 1 ? `todo ${alEmitir}` : f.pctEmitir <= 0 ? `todo ${saldo}` : `${fn(f.pctEmitir * 100, 0)} % ${alEmitir} y el resto ${saldo}`;
   l.push(`Condición del proveedor: ${cond}. Lo que ya tendría que estar pagado cae en el mes en curso.${f.condicionPago ? ` De dónde sale: ${f.condicionPago}` : ''}`);
-  if (aportes.length) l.push(`Paga este mes: ${aportes.join(' + ')} = ${p(base)} sin IVA.`);
-  else l.push('Ningún presupuesto paga este mes.');
-  l.push(`En + se suma el ${fn(IVA * 100, 0)} % de IVA (salvo importación); en − va sin IVA. No incluye las OC ya emitidas (eso está en «Pago»).`);
+  l.push(`OC ya emitidas que se pagan este mes: ${p(pagoOc)} sin IVA (precio real de cada OC, en el mes en que llega más los días de su término de pago en Odoo; lo ya pagado al emitirla se descuenta). Es lo mismo que cuenta «Pago».`);
+  if (aportes.length) l.push(`Compra nueva que paga este mes (costo de Odoo): ${aportes.join(' + ')} = ${p(base)} sin IVA.`);
+  else l.push('Ninguna compra nueva paga este mes.');
+  l.push(`Total sin IVA = ${p(pagoOc)} + ${p(base)} = ${p(pagoOc + base)}. En + se suma el IVA (salvo importación); en − va sin IVA.`);
   return l.join('\n');
 }
 

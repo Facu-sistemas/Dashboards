@@ -26,8 +26,8 @@ const sum = <T,>(xs: T[], fn: (x: T) => number) => xs.reduce((a, x) => a + fn(x)
 
 type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'presupuestoU' | 'presupuestoP';
 const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
-  { v: 'presupuestoU', label: 'Presupuesto (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para producir: consumo proyectado − stock al cierre del mes anterior (con las OC que llegan ese mes), redondeado para arriba al lote de compra y al mínimo del proveedor. Sin stock de seguridad. Lo que sobra por el lote pasa al mes siguiente.' },
-  { v: 'presupuestoP', label: 'Presupuesto ($)', pesos: true, tip: 'Presupuesto (u) × costo del producto en Odoo, en el mes en que se paga según la condición del proveedor: anticipado, a X días, o «Pago sobre la OC» (% al emitir y el saldo antes de llegar). En + con IVA salvo importación; en − sin IVA. No incluye las OC ya emitidas.' },
+  { v: 'presupuestoU', label: 'Presupuesto (u)', pesos: false, tip: 'Todo lo que tiene que llegar cada mes para producir: las OC ya emitidas que llegan ese mes + la compra nueva que haga falta (consumo proyectado − stock al cierre del mes anterior − esas OC, redondeado para arriba al lote de compra y al mínimo del proveedor). Sin stock de seguridad. Lo que sobra por el lote pasa al mes siguiente.' },
+  { v: 'presupuestoP', label: 'Presupuesto ($)', pesos: true, tip: 'Lo que se paga cada mes por el presupuesto: las OC ya emitidas a su precio real y con su término de pago de Odoo (como en «Pago»), y la compra nueva × costo del producto en Odoo según la condición del proveedor: anticipado, a X días, o «Pago sobre la OC» (% al emitir y el saldo antes de llegar). En + con IVA salvo importación; en − sin IVA.' },
   { v: 'ocEmitirU', label: 'OC a emitir (u)', pesos: false, tip: 'Cantidad a pedir en cada mes: la compra corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el mes en curso.' },
   { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × precio de su proveedor: la parte del principal a su precio (el de la pestaña Compra de Odoo si cotiza en dólares, o el editado) y la del respaldo local a su precio. Sin IVA ni arancel.' },
   { v: 'compraU', label: 'Compra al llegar (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para no bajar de la seguridad: consumo hasta la próxima revisión + seguridad − lo que hay, redondeado al múltiplo y al mínimo por compra.' },
@@ -44,8 +44,8 @@ const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
 const GUIA_SERIES = (parte: Parte) => [
   `Qué muestra cada serie (pestaña ${parte === 'mas' ? '+, con factura' : '−, sin factura'}):`,
   '',
-  '• Presupuesto (u): lo que tiene que llegar cada mes para producir = consumo proyectado − stock al cierre del mes anterior (con las OC que llegan), al lote de compra (para arriba; sin lote, a unidades enteras si se cuenta por unidad) y al mínimo. Sin seguridad. Se divide.',
-  '• Presupuesto ($): el presupuesto (u) × costo del producto, en el mes en que se paga según la condición del proveedor (anticipado, a X días o sobre la OC). Sin las OC ya emitidas. Con el % exacto.',
+  '• Presupuesto (u): todo lo que tiene que llegar cada mes = OC ya emitidas que llegan + compra nueva (consumo proyectado − stock al cierre del mes anterior − esas OC, al lote de compra para arriba —sin lote, a unidades enteras si se cuenta por unidad— y al mínimo). Sin seguridad. Se divide.',
+  '• Presupuesto ($): lo que se paga cada mes por eso: las OC ya emitidas con su precio y término de Odoo, y la compra nueva × costo del producto según la condición del proveedor (anticipado, a X días o sobre la OC). Con el % exacto.',
   '• OC a emitir (u): cuánto pedir cada mes = la compra al llegar adelantada el lead time del proveedor. Lo que ya no llega a tiempo se pide en el mes en curso. Se divide.',
   '• OC a emitir ($): lo mismo × precio del proveedor, sin IVA. Se divide.',
   '• Compra al llegar (u): lo que tiene que entrar cada mes para no bajar de la seguridad = consumo + seguridad − stock − OC en camino, al múltiplo y mínimo de compra. Se divide.',

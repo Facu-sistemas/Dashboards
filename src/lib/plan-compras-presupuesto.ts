@@ -1,6 +1,7 @@
 // Presupuesto de compras (pedido de Compras, 30/12/2026):
-//   unidades[mes] = consumo proyectado del mes − stock al cierre del mes anterior (con las OC que llegan ese mes),
+//   unidades[mes] = compra nueva: consumo proyectado del mes − stock al cierre del mes anterior − OC que llegan ese mes,
 //                   llevado al lote de compra (múltiplo, para arriba) y al mínimo por compra del proveedor. Sin stock de seguridad.
+//                   (El motor le suma las OC ya emitidas: el presupuesto es todo lo que llega.)
 //   pesos         = esas unidades × costo del producto, en el mes en que se pagan según la condición del proveedor
 //                   (% al emitir la OC = lead time antes de la llegada; el resto a los días de pago desde la llegada; negativo = antes de llegar).
 // Función pura: la usa el motor (plan-compras-motor.ts).

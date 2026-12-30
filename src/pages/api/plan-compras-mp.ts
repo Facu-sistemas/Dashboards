@@ -13,7 +13,7 @@ export const GET: APIRoute = async ({ url, locals }) => {
     return jsonResponse({ ok: false, error: 'No autorizado' }, { status: 403 });
   }
   return handleApiRoute(async () => {
-    if (url.searchParams.get('refresh') === '1') forzarSincronizacion([CACHE_PREFIX_PLAN_COMPRAS, 'base-insumos', 'aviso-quiebre-ocs:', 'search_read::']);
+    if (url.searchParams.get('refresh') === '1') forzarSincronizacion([CACHE_PREFIX_PLAN_COMPRAS, 'base-insumos', 'aviso-quiebre-ocs:', 'search_read::', 'rotacion-gasto-detalle:oc-pendientes:']);
     // puedeEditar: la política y las excepciones las edita solo Marly, Jacqueline o dev; los demás las ven en solo lectura.
     return { ...(await getPlanComprasMp()), puedeEditar: editarPlanCompras(locals.usuario) };
   });
