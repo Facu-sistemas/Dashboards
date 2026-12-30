@@ -154,8 +154,10 @@ function Contenido() {
   usePeriodoGerenciaDeUrl(setYear, setPeriodo);
   // El Tablero central entra con ?area=COMERCIAL,DISEÑO para mostrar las mismas áreas que su tarjeta.
   useEffect(() => {
-    const a = new URLSearchParams(location.search).get('area');
+    const q = new URLSearchParams(location.search);
+    const a = q.get('area');
     if (a) setElegidas(a.split(','));
+    if (q.get('empresa') === 'ambas') setEmpresa('ambas');
   }, []);
 
   const queryKey = ['finanzas-presupuestos', year, empresa];

@@ -36,12 +36,16 @@ import { plazoProduccionColchones, plazoProduccionSillones } from './plazoProduc
 import { prevVsCorrectivo } from './prevVsCorrectivo';
 import { ncAbiertasDe } from './ncAbiertas';
 import { ahorroDesarrollo, productosNuevos } from './desarrolloProducto';
+import { rentabilidadAcumulada } from './rentabilidadAcumulada';
+import { presupuestoTotalAcumulado } from './presupuestoTotal';
 
 /**
  * Registro de resolvers por clave (la del campo `resolver` del catálogo). Los indicadores cuya clave no está acá se
  * muestran como "Sin dato". Cada resolver es solo lectura.
  */
 export const RESOLVERS: Record<string, Resolver> = {
+  rentabilidadAcumulada,
+  presupuestoTotalAcumulado,
   costoNoCalidad,
   costoNoCalidadComercial,
   costoNoCalidadProduccion,

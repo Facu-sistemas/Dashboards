@@ -16,7 +16,7 @@ export interface ResultadoImportacion {
   errores: string[];
 }
 
-const CODIGO_AREA = { com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' } as const;
+const CODIGO_AREA = { gen: 'GEN', com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' } as const;
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
 const ESTADOS: Record<string, EstadoAccion> = { pendiente: 'pendiente', 'en curso': 'en_curso', encurso: 'en_curso', terminada: 'terminada', terminado: 'terminada', cancelada: 'cancelada', cancelado: 'cancelada' };
 

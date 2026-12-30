@@ -1,7 +1,7 @@
 import { AREAS_TABLERO, INDICADORES } from './catalogo';
 import type { Accion, EstadoAccion } from '@/lib/supabase/tablero-central-acciones';
 
-const CODIGO_AREA = { com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' } as const;
+const CODIGO_AREA = { gen: 'GEN', com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' } as const;
 export const NOMBRE_ESTADO: Record<EstadoAccion, string> = { pendiente: 'Pendiente', en_curso: 'En curso', terminada: 'Terminada', cancelada: 'Cancelada' };
 
 export const COLUMNAS = ['Código', 'Indicador', 'Área', 'Acción', 'Responsable', 'Estado', 'Fecha', 'Cargada por', 'Última actualización'] as const;

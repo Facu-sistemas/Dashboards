@@ -118,7 +118,7 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 const MES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const nombreMes = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 const textoFecha = (iso: string) => `${Number(iso.slice(8, 10))} de ${MESES[Number(iso.slice(5, 7)) - 1]} de ${iso.slice(0, 4)}`;
-const CODIGO_AREA: Record<AreaTablero, string> = { com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' };
+const CODIGO_AREA: Record<AreaTablero, string> = { gen: 'GEN', com: 'COM', log: 'LOG', prod: 'PRO', adm: 'ADM' };
 
 interface Cuenta {
   verde: number;
@@ -385,7 +385,7 @@ function Esqueleto() {
           </div>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {AREAS_TABLERO.map((a) => (
           <div key={a.id} className="flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-900/50 px-4 py-3">
             <div className="h-[58px] w-[58px] rounded-full border-[7px] border-slate-800" />
@@ -814,7 +814,7 @@ function Contenido() {
       </div>
 
       {/* Selector de área con su anillo */}
-      <nav aria-label="Áreas" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <nav aria-label="Áreas" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {AREAS_TABLERO.map((a) => {
           const lista = filas.filter((f) => f.ind.area === a.id);
           const c = cuenta(lista);

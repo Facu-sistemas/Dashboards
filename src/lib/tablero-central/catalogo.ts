@@ -7,7 +7,7 @@ import { TOLERANCIA_INDICE_MIX } from './resolvers/calculos-comercial';
  * (ver ./resolvers) con los datos que ya tiene la web. Sin resolver = "Sin dato" hasta que se conecte.
  */
 export type TipoIndicador = 'q' | 'c' | 'd';
-export type AreaTablero = 'com' | 'log' | 'prod' | 'adm';
+export type AreaTablero = 'gen' | 'com' | 'log' | 'prod' | 'adm';
 
 export interface Indicador {
   id: string;
@@ -51,6 +51,7 @@ export interface Indicador {
 }
 
 export const AREAS_TABLERO: { id: AreaTablero; nombre: string }[] = [
+  { id: 'gen', nombre: 'General' },
   { id: 'com', nombre: 'Comercial' },
   { id: 'prod', nombre: 'Producción' },
   { id: 'adm', nombre: 'Administración' },
@@ -58,6 +59,29 @@ export const AREAS_TABLERO: { id: AreaTablero; nombre: string }[] = [
 ];
 
 export const INDICADORES: Indicador[] = [
+  {
+    id: 'rentabilidad-acumulada',
+    area: 'gen',
+    sector: 'Resultados',
+    tipo: 'c',
+    nombre: '% de rentabilidad acumulada',
+    descripcion: 'Estado de resultados de enero al último mes cerrado',
+    unidad: '%',
+    decimales: 1,
+    // Los mismos umbrales de Estado de resultados: verde desde 10%, amarillo desde 5%.
+    objetivo: 10,
+    direccion: '+',
+    tolerancia: 0.5,
+    acumulado: true,
+    serieAcumulada: true,
+    formula: 'Ganancia acumulada / (ventas netas + flete) acumuladas × 100. A mes vencido: el mes en curso no entra porque faltan gastos por cargar',
+    frecuencia: 'Mensual',
+    responsable: 'Gerente General',
+    fuenteDato: 'Gerencia General > Estado de resultados (dato real de Odoo)',
+    destino: '/gerencia-general/estado-resultados',
+    origenObjetivo: 'Estado de resultados',
+    resolver: 'rentabilidadAcumulada',
+  },
   {
     // COM-01: el mismo número que Planta > Calidad (CNC) filtrado por Comercial (tarjeta "Comercial" del semáforo).
     id: 'costo-no-calidad-comercial',
@@ -802,7 +826,7 @@ export const INDICADORES: Indicador[] = [
   },
   {
     id: 'avance-sgc',
-    area: 'adm',
+    area: 'gen',
     sector: "Calidad (SGC ISO 9001)",
     tipo: 'q',
     nombre: "Avance del SGC ISO 9001",
@@ -819,6 +843,29 @@ export const INDICADORES: Indicador[] = [
     fuenteDato: "Gestión de Calidad > SGC ISO 9001 (lo carga Laura; meses anteriores: cierres mensuales)",
     destino: "/gestion-calidad/sgc-iso",
     resolver: "avanceSgc",
+  },
+  {
+    id: 'presupuesto-total-acumulado',
+    area: 'gen',
+    sector: 'Resultados',
+    tipo: 'c',
+    nombre: 'Presupuesto usado acumulado',
+    descripcion: 'Todas las áreas y ambas empresas, de enero al último mes cerrado',
+    unidad: '%',
+    decimales: 1,
+    objetivo: 100,
+    direccion: '-',
+    tolerancia: 0.05,
+    acumulado: true,
+    serieAcumulada: true,
+    formula: 'Gasto contable acumulado / presupuesto acumulado × 100, sumando todas las áreas de las dos empresas. A mes vencido: el mes en curso no entra porque faltan gastos por cargar',
+    frecuencia: 'Mensual',
+    responsable: 'Gerente General',
+    fuenteDato: 'Finanzas > Presupuestos con «Ambas empresas» y «Todas» (incluye la empresa Presupuesto, confirmado pero sin validar en Odoo)',
+    destino: '/finanzas/presupuestos',
+    filtro: { empresa: 'ambas' },
+    origenObjetivo: 'el tablero',
+    resolver: 'presupuestoTotalAcumulado',
   },
   {
     id: 'costo-no-calidad-produccion',
