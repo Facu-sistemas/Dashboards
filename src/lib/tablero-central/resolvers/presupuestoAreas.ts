@@ -36,3 +36,5 @@ const presupuestoDe =
 
 export const presupuestoComercial = presupuestoDe('COMERCIAL', 'DISEÑO');
 export const presupuestoProduccion = presupuestoDe('PRODUCCION');
+export const presupuestoLogistica = presupuestoDe('LOGISTICA');
+export const presupuestoAdministracion = presupuestoDe('ADMINISTRACION', 'COMPRAS');

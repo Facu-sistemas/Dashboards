@@ -12,7 +12,7 @@ import { califProveedores } from './califProveedores';
 import { comprasUrgentes } from './comprasUrgentes';
 import { inventarioInmovilizado } from './inventarioInmovilizado';
 import { costoFinanciero } from './costoFinanciero';
-import { presupuestoComercial, presupuestoProduccion } from './presupuestoAreas';
+import { presupuestoAdministracion, presupuestoComercial, presupuestoLogistica, presupuestoProduccion } from './presupuestoAreas';
 import { presupuestoCompras } from './presupuestoCompras';
 import { rotacionPersonal } from './rotacionPersonal';
 import { desvioEntrega } from './desvioEntrega';
@@ -64,6 +64,8 @@ export const RESOLVERS: Record<string, Resolver> = {
   costoFinanciero,
   presupuestoComercial,
   presupuestoProduccion,
+  presupuestoLogistica,
+  presupuestoAdministracion,
   presupuestoCompras,
   rotacionPersonal,
   presupuestoRrhh,
