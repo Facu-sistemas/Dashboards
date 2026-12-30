@@ -10,7 +10,6 @@ import { COLOR_ESTADO, Th } from './PlanComprasMpApp';
 import PlanComprasPolitica, { ConFuente } from './PlanComprasPolitica';
 import type { ExportPresupuesto } from './presupuesto-compras-export';
 import OcIgnoradasPlegable from './OcIgnoradasPlegable';
-import CondicionesPagoProveedores from './CondicionesPagoProveedores';
 import TbodyTip from './TbodyTip';
 import { explicarCeldaSerie, explicarPolitica, explicarTotalFila } from '@/lib/plan-compras-explicacion';
 
@@ -25,8 +24,10 @@ const SELECT = 'w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 
 const unidadCorta = (u: string) => (u === 'Unidades' ? 'u' : u === 'Unidad de Mil' ? 'mil u' : u === 'Par' ? 'pares' : u);
 const sum = <T,>(xs: T[], fn: (x: T) => number) => xs.reduce((a, x) => a + fn(x), 0);
 
-type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'respaldoU';
+type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'presupuestoU' | 'presupuestoP';
 const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
+  { v: 'presupuestoU', label: 'Presupuesto (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para producir: consumo proyectado − stock al cierre del mes anterior (con las OC que llegan ese mes), redondeado para arriba al lote de compra y al mínimo del proveedor. Sin stock de seguridad. Lo que sobra por el lote pasa al mes siguiente.' },
+  { v: 'presupuestoP', label: 'Presupuesto ($)', pesos: true, tip: 'Presupuesto (u) × costo del producto en Odoo, en el mes en que se paga según la condición del proveedor: anticipado, a X días, o «Pago sobre la OC» (% al emitir y el saldo antes de llegar). En + con IVA salvo importación; en − sin IVA. No incluye las OC ya emitidas.' },
   { v: 'ocEmitirU', label: 'OC a emitir (u)', pesos: false, tip: 'Cantidad a pedir en cada mes: la compra corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el mes en curso.' },
   { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × precio de su proveedor: la parte del principal a su precio (el de la pestaña Compra de Odoo si cotiza en dólares, o el editado) y la del respaldo local a su precio. Sin IVA ni arancel.' },
   { v: 'compraU', label: 'Compra al llegar (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para no bajar de la seguridad: consumo hasta la próxima revisión + seguridad − lo que hay, redondeado al múltiplo y al mínimo por compra.' },
@@ -37,13 +38,14 @@ const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
   { v: 'consumoP', label: 'Consumo proyectado ($)', pesos: true, tip: 'Consumo proyectado (u) × costo vigente del insumo (el de Odoo o el fijado en la política). Sin IVA.' },
   { v: 'stockCierreU', label: 'Stock al cierre (u)', pesos: false, tip: 'Stock de hoy + OC en camino + compras − consumo, al cierre de cada mes.' },
   { v: 'pagoP', label: 'Pago ($)', pesos: true, tip: 'Cuándo sale la plata: anticipo al emitir (ej. 30 % China) y el resto a los días de la condición desde la llegada; compras en «+» con 21 % de IVA. Incluye las OC en camino.' },
-  { v: 'respaldoU', label: 'De eso, por respaldo (u)', pesos: false, tip: 'Parte de la compra que se cubre con el respaldo local o de Brasil, porque lo de China todavía no llega a tiempo.' },
 ];
 
 /** Resumen de cada serie de «Ver por mes» y si se divide entre + y − (hover del «?» al lado del selector). */
 const GUIA_SERIES = (parte: Parte) => [
   `Qué muestra cada serie (pestaña ${parte === 'mas' ? '+, con factura' : '−, sin factura'}):`,
   '',
+  '• Presupuesto (u): lo que tiene que llegar cada mes para producir = consumo proyectado − stock al cierre del mes anterior (con las OC que llegan), al lote de compra (para arriba; sin lote, a unidades enteras si se cuenta por unidad) y al mínimo. Sin seguridad. Se divide.',
+  '• Presupuesto ($): el presupuesto (u) × costo del producto, en el mes en que se paga según la condición del proveedor (anticipado, a X días o sobre la OC). Sin las OC ya emitidas. Con el % exacto.',
   '• OC a emitir (u): cuánto pedir cada mes = la compra al llegar adelantada el lead time del proveedor. Lo que ya no llega a tiempo se pide en el mes en curso. Se divide.',
   '• OC a emitir ($): lo mismo × precio del proveedor, sin IVA. Se divide.',
   '• Compra al llegar (u): lo que tiene que entrar cada mes para no bajar de la seguridad = consumo + seguridad − stock − OC en camino, al múltiplo y mínimo de compra. Se divide.',
@@ -53,7 +55,6 @@ const GUIA_SERIES = (parte: Parte) => [
   '• Consumo proyectado (u / $): coeficiente del insumo × plan del mes. NO se divide: es físico.',
   '• Stock al cierre (u): stock + OC en camino + compras − consumo. NO se divide: es físico.',
   `• Pago ($): anticipo al emitir y el resto a los días de pago del proveedor, más lo que falta de las OC en camino. ${parte === 'mas' ? 'En +: con IVA (salvo importación).' : 'En −: sin IVA.'} Con el % exacto.`,
-  '• De eso, por respaldo (u): parte de la compra que cubre el proveedor local cuando lo de China no llega. Se divide.',
   '',
   'Se divide = parte en − (el % del proveedor en Odoo, redondeado para arriba a unidades enteras) y parte en + (el resto).',
 ].join('\n');
@@ -124,7 +125,8 @@ function serieDe(f: FilaInsumo, s: Serie, nm: number, parte: Parte): number[] {
     case 'consumoP': return f.consumo.slice(0, nm).map((c) => c * f.costo);
     case 'stockCierreU': return f.stockCierre.slice(0, nm);
     case 'pagoP': return (parte === 'menos' ? f.pagoMenos : f.pagoMas).slice(0, nm);
-    case 'respaldoU': return xu(f.respaldo.slice(0, nm));
+    case 'presupuestoU': return xu(f.presupuesto.slice(0, nm));
+    case 'presupuestoP': return (parte === 'menos' ? f.presupuestoPagoMenos : f.presupuestoPagoMas).slice(0, nm);
   }
 }
 
@@ -399,8 +401,8 @@ function Contenido({ parte }: { parte: Parte }) {
       const fr = fraccion(f, parte);
       const nota = SIN_DIVIDIR.includes(serie)
         ? ''
-        : serie === 'pagoP'
-          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de las compras y OC del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\nLa cuenta de abajo es la del pago completo.\n\n`
+        : serie === 'pagoP' || serie === 'presupuestoP'
+          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de ${serie === 'pagoP' ? 'las compras y OC' : 'el presupuesto'} del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\nLa cuenta de abajo es la ${serie === 'pagoP' ? 'del pago completo' : 'del presupuesto completo, sin IVA'}.\n\n`
           : `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} del total de abajo (en menos redondeado para arriba a unidades enteras; en más, el resto). ${f.pctMenosDetalle}\n\n`;
       return exacto + nota + explicarCeldaSerie(f, serie, k, ctxExp);
     }
@@ -594,7 +596,6 @@ function Contenido({ parte }: { parte: Parte }) {
 
       <OcIgnoradasPlegable datos={data.ocIgnoradas} />
 
-      <CondicionesPagoProveedores data={data} alGuardar={alGuardarPolitica} />
 
       <details className="group rounded-lg border border-slate-800">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-slate-200">

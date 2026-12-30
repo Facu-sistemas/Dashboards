@@ -3,8 +3,9 @@
 // cada paso con sus valores. Funciones puras, sin Odoo ni React.
 
 import type { FilaInsumo, PlanMes } from '@/lib/plan-compras-mp-tipos';
+import { esUnidadDiscreta } from '@/lib/minmax-odoo';
 
-export type SerieExplicable = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'respaldoU';
+export type SerieExplicable = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'presupuestoU' | 'presupuestoP';
 
 export interface ContextoExplicacion {
   meses: PlanMes[];
@@ -191,13 +192,50 @@ function stockCierre(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string
   ].join('\n');
 }
 
-function respaldo(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+function presupuestoUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
   const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
-  const c = f.compra[k] ?? 0;
-  const r = f.respaldo[k] ?? 0;
-  const l = [`Parte de la compra de ${mes} que se cubre con el respaldo`];
-  l.push(`Compra al llegar: ${u(c)} ${unidad(f)}. Por respaldo: ${u(r)} (${c > 0 ? fn((r / c) * 100, 0) : '0'} %).`);
-  l.push('Es la compra «de urgencia»: la compra de China (lead time más largo) todavía no llega a tiempo, así que esa parte se compra al respaldo local o de Brasil. Pasado el lead time de China, se compra al principal (con el % de respaldo de la política).');
+  const prev = k === 0 ? f.stock : (f.presupuestoCierre[k - 1] ?? 0);
+  const oc = f.ocLlegan[k] ?? 0;
+  const cons = f.consumo[k] ?? 0;
+  const falta = cons - (prev + oc);
+  const v = f.presupuesto[k] ?? 0;
+  const l = [`Presupuesto de ${mes}: lo que tiene que llegar para producir el mes`];
+  l.push(`Consumo proyectado ${u(cons)} − (stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} ${u(prev)} + OC que llegan ${u(oc)}) = ${u(falta)}.`);
+  if (v <= 0) {
+    l.push(falta > 0 ? 'Este insumo no se compra (discontinuado, consignado o «no se compra»): no se presupuesta.' : 'Alcanza con lo que hay y lo que ya viene: no hace falta comprar.');
+  } else {
+    if (f.multiplo > 0) l.push(`Llevado al lote de compra: de a ${u(f.multiplo)} (${f.fuentes.multiplo.de}), redondeado para arriba.`);
+    else if (esUnidadDiscreta(f.unidad ?? '')) l.push('Sin lote de compra cargado: redondeado para arriba a unidades enteras.');
+    else l.push('Sin lote de compra cargado: va la cantidad exacta.');
+    if (f.minimoCompra > 0) l.push(`Mínimo por compra: ${u(f.minimoCompra)} (${f.fuentes.minimoCompra.de}).`);
+    l.push(`Presupuesto = ${u(v)} ${unidad(f)}. Lo que sobra por el lote queda en stock para el mes siguiente.`);
+  }
+  l.push(`Stock al cierre con el presupuesto: ${u(prev)} + ${u(oc)} + ${u(v)} − ${u(cons)} = ${u(f.presupuestoCierre[k] ?? 0)}. Sin stock de seguridad.`);
+  return l.join('\n');
+}
+
+function presupuestoPesos(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
+  const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
+  const leadMeses = redondear(f.leadTimeDias / 30);
+  const mesesPago = redondear(f.diasPago / 30);
+  const n = 13;
+  const columna = (x: number) => (x <= 0 ? 0 : x >= n ? n : x);
+  const aportes: string[] = [];
+  let base = 0;
+  for (let j = 0; j < Math.min(n, f.presupuesto.length); j++) {
+    const valor = (f.presupuesto[j] ?? 0) * f.costo;
+    if (Math.abs(valor) < 0.5) continue;
+    const et = ctx.meses[j]?.etiqueta ?? `mes ${j + 1}`;
+    if (f.pctEmitir > 0 && columna(j - leadMeses) === k) { base += f.pctEmitir * valor; aportes.push(`${fn(f.pctEmitir * 100, 0)} % al emitir la OC del presupuesto de ${et} (${u(f.presupuesto[j] ?? 0)} × ${p2(f.costo)})`); }
+    if (f.pctEmitir < 1 && columna(j + mesesPago) === k) { base += (1 - f.pctEmitir) * valor; aportes.push(`${fn((1 - f.pctEmitir) * 100, 0)} % del presupuesto de ${et} (${u(f.presupuesto[j] ?? 0)} × ${p2(f.costo)})`); }
+  }
+  const l = [`Presupuesto ($) de ${mes}: lo que se paga este mes por el presupuesto en unidades`];
+  if (k >= n) l.push('Última columna: lo que se paga después de los 13 meses del horizonte.');
+  l.push(`Costo del producto en Odoo: ${p2(f.costo)} por ${unidad(f)}, sin IVA.`);
+  l.push(`Condición del proveedor: ${fn(f.pctEmitir * 100, 0)} % al emitir la OC (lead time ${fn(f.leadTimeDias, 0)} días = ${leadMeses} mes antes de la llegada) y el resto ${f.diasPago < 0 ? `${fn(-f.diasPago, 0)} días antes de la llegada` : f.diasPago === 0 ? 'al llegar' : `a ${fn(f.diasPago, 0)} días de la llegada`}. Lo que ya tendría que estar pagado cae en el mes en curso.${f.condicionPago ? ` Condición: ${f.condicionPago}` : ''}`);
+  if (aportes.length) l.push(`Paga este mes: ${aportes.join(' + ')} = ${p(base)} sin IVA.`);
+  else l.push('Ningún presupuesto paga este mes.');
+  l.push(`En + se suma el ${fn(IVA * 100, 0)} % de IVA (salvo importación); en − va sin IVA. No incluye las OC ya emitidas (eso está en «Pago»).`);
   return l.join('\n');
 }
 
@@ -246,7 +284,8 @@ export function explicarCeldaSerie(f: FilaInsumo, serie: SerieExplicable, k: num
     case 'ocLleganP': return ocLlegan(f, k, ctx, true);
     case 'stockCierreU': return stockCierre(f, k, ctx);
     case 'pagoP': return pago(f, k, ctx);
-    case 'respaldoU': return respaldo(f, k, ctx);
+    case 'presupuestoU': return presupuestoUnidades(f, k, ctx);
+    case 'presupuestoP': return presupuestoPesos(f, k, ctx);
   }
 }
 

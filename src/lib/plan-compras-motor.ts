@@ -6,6 +6,8 @@
 //   OC a emitir   = la compra corrida un lead time hacia atrás (lo que llega en el mes m + lead se pide en m; lo que no llega a tiempo, hoy)
 // No toca Odoo: recibe los datos ya leídos (ver plan-compras-mp.ts) y la política cargada por Compras (src/data/plan-compras-politica.json).
 
+import { pagoPresupuesto, presupuestoUnidades } from './plan-compras-presupuesto';
+
 export type Abastecimiento = 'Local' | 'Brasil' | 'China' | 'China c/ respaldo local';
 export type ClaseAbc = 'A' | 'B' | 'C' | 'Sin consumo';
 
@@ -63,6 +65,8 @@ export interface EntradaInsumo {
   precioOc?: number;
   /** Parte de la compra que va «en menos» (sin factura), de 0 a 1: % de la ficha del proveedor en Odoo. Sin dato = 0 (todo en más). */
   pctMenos?: number;
+  /** true si el insumo se cuenta (unidades, pares…): sin lote, el presupuesto se redondea para arriba al entero. */
+  unidadEntera?: boolean;
 }
 
 export interface ParametrosMotor {
@@ -110,6 +114,13 @@ export interface SalidaInsumo {
   /** El mismo pago separado por el % en menos del proveedor: la parte en más (con IVA salvo importación) y la parte en menos (sin IVA). */
   pagoMas: number[];
   pagoMenos: number[];
+  /** 16 meses: presupuesto en unidades = consumo − stock al cierre del mes anterior (con las OC que llegan), al lote y mínimo de compra, sin seguridad. */
+  presupuesto: number[];
+  /** 16 meses: stock al cierre con ese presupuesto. */
+  presupuestoCierre: number[];
+  /** 14 meses: presupuesto × costo, en el mes en que se paga según la condición del proveedor; parte en más (con IVA salvo importación) y en menos (sin IVA). */
+  presupuestoPagoMas: number[];
+  presupuestoPagoMenos: number[];
   consumoSemanal: number;
   seguridadU: number;
   puntoPedidoU: number;
@@ -347,8 +358,23 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const pagoMas = calcPago(1 - pm, 'si');
     const pagoMenos = calcPago(pm, 'no');
 
+    // 6) Presupuesto (pedido de Compras 30/12): consumo − stock al cierre anterior, al lote de compra; en pesos al costo y según la condición de pago.
+    const presu = presupuestoUnidades({
+      stock: e.stock,
+      ocLlegan: e.ocLlegan,
+      consumo: cons,
+      multiplo: mu > 0 ? mu : e.unidadEntera ? 1 : 0,
+      minimo: mi,
+      seCompra: pol.h !== 'No' && metodo !== 'Discontinuado' && metodo !== 'Consignado',
+      meses: N_COMPRA,
+    });
+    const condPresu = { precio: e.costo, leadMeses, mesesPago, pctEmitir, mesesHorizonte: N_PAGO - 1 };
+    const presupuestoPagoMas = pagoPresupuesto(presu.unidades, { ...condPresu, factorIva: compraTipo === 'Importación' ? 1 : 1 + iva, fraccion: 1 - pm });
+    const presupuestoPagoMenos = pagoPresupuesto(presu.unidades, { ...condPresu, factorIva: 1, fraccion: pm });
+
     return {
       compraTipo, diasPago, pctEmitir, pago, pagoMas, pagoMenos,
+      presupuesto: presu.unidades, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos,
       abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,
       consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,
     };

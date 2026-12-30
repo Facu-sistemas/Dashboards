@@ -31,14 +31,14 @@ import { abastecimientoDe, calcularMotor, type EntradaInsumo, type PagoOcEnCamin
 import { POLITICA, type Clase, type CompraTipo, type Estado, type FilaInsumo, type Fuente, type OcIgnoradaLinea, type OcImportacion, type OcPendienteInsumo, type Origen, type PrecioCompra, type ProveedorOdoo, type PlanComprasMp, type PlanMes } from '@/lib/plan-compras-mp-tipos';
 import { leerPolitica, type PoliticaGuardada } from '@/lib/supabase/plan-compras-politica';
 import { leerReglasOdoo } from './reglas-reabastecimiento';
-import { minMaxParaOdoo } from '@/lib/minmax-odoo';
+import { esUnidadDiscreta, minMaxParaOdoo } from '@/lib/minmax-odoo';
 import { getCumplimientoProveedores } from './cumplimiento-proveedores';
 import { addDaysIso } from '@/lib/date';
 import type { LeadTimeReal } from '@/lib/plan-compras-mp-tipos';
 import politicaJson from '@/data/plan-compras-politica.json';
 import ocIgnoradasJson from '@/data/plan-compras-oc-ignoradas.json';
 import { leerTerminoPago } from '@/lib/termino-pago';
-import { claveProveedor, leerCondicionesOc } from '@/lib/supabase/plan-compras-condicion-oc';
+import { claveProveedor, leerCondicionesOc, type CondicionOc } from './condicion-oc';
 
 export type { Clase, Estado, FilaInsumo, Origen, PlanComprasMp, PlanMes } from '@/lib/plan-compras-mp-tipos';
 
@@ -306,9 +306,11 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const conSaldo = new Set(lineasIgnoradas.map((l) => l.orden.trim()));
   const sinSaldo = [...listaIgnorar].filter((o) => !conSaldo.has(o));
 
-  // Condición «sobre la OC» cargada en la web (importadores: un % al emitir la OC y el resto antes de la llegada). Manda sobre el término de Odoo.
-  const condOc = await leerCondicionesOc();
-  const condOcDe = new Map(condOc.condiciones.filter((c) => c.sobreOc).map((c) => [claveProveedor(c.proveedor), c]));
+  // Condición «sobre la OC» de la ficha del proveedor en Odoo (importadores: un % al emitir la OC y el resto antes de la llegada). Manda sobre el término de pago.
+  const condOcDe = await leerCondicionesOc().catch((e: unknown) => {
+    avisos.push(`No se pudo leer «Pago sobre la OC» de los proveedores en Odoo: ${e instanceof Error ? e.message : e}. Se usa el término de pago.`);
+    return new Map<string, CondicionOc>();
+  });
   // Pago de lo que ya está en camino (Datos AC, AD, AE): qué parte está pagada (anticipo), a cuántos días se paga y qué parte lleva IVA.
   const tablaProv = new Map(POL.proveedores.map((p) => [p.n.trim(), p]));
   const diasCondicion = new Map(POL.condiciones.map(([c, d]) => [c.trim(), d]));
@@ -355,7 +357,6 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     .then((r) => new Map(r.filter((p) => p.property_supplier_payment_term_id && typeof p.name === 'string' && p.name.trim()).map((p) => [p.name.trim().toLowerCase(), { termino: (p.property_supplier_payment_term_id as [number, string])[1], nombre: p.name }])))
     .catch((e: unknown) => { avisos.push(`No se pudo leer el término de pago de los proveedores en Odoo: ${e instanceof Error ? e.message : e}. Se usa la hoja Proveedores de la planilla.`); return new Map<string, { termino: string; nombre: string }>(); });
   const condicionDeInsumo: string[] = [];
-  const provPagoLista = new Map<string, { proveedor: string; terminoOdoo: string; insumos: number; origenes: Set<string> }>();
   const [tipoCambioUsd, preciosEd] = await Promise.all([
     conCache(`usd:${hoy}`, avisos, async (av) => {
       const r = await searchRead<{ id: number; inverse_rate: number }>({ model: 'res.currency', domain: [['name', '=', 'USD']], fields: ['inverse_rate'], limit: 1 }).catch(() => []);
@@ -508,17 +509,10 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       const hitT = cands.map((c) => terminoProv.get(c.trim().toLowerCase())).find(Boolean);
       const t = hitT ? leerTerminoPago(hitT.termino) : null;
       const hitC = cands.map((c) => condOcDe.get(claveProveedor(c))).find(Boolean);
-      if (nombreProv && !nombreProv.trim().startsWith('(')) {
-        const k = claveProveedor(nombreProv);
-        const x = provPagoLista.get(k) ?? { proveedor: nombreProv.trim(), terminoOdoo: hitT?.termino ?? '', insumos: 0, origenes: new Set<string>() };
-        x.insumos++;
-        x.origenes.add(pol.o ?? 'Local');
-        provPagoLista.set(k, x);
-      }
       if (hitC) {
         provPago = { ...(provPago ?? {}), dias: -hitC.diasAntesLlegada, pe: hitC.pctOc / 100 };
         const resto = 100 - hitC.pctOc;
-        condicionDeInsumo.push(`Condición sobre la OC, cargada en la web${hitC.actualizadoPor ? ` por ${hitC.actualizadoPor}` : ''}: ${hitC.pctOc.toLocaleString('es-AR')} % al emitir la OC y el ${resto.toLocaleString('es-AR')} % ${hitC.diasAntesLlegada > 0 ? `${hitC.diasAntesLlegada} días antes de la llegada (cuando sale del puerto)` : 'al llegar'}.${hitT ? ` (En Odoo: «${hitT.termino}», no se usa.)` : ''}`);
+        condicionDeInsumo.push(`«Pago sobre la OC» de la ficha de ${hitC.proveedor} en Odoo: ${hitC.pctOc.toLocaleString('es-AR')} % al emitir la OC y el ${resto.toLocaleString('es-AR')} % ${hitC.diasAntesLlegada > 0 ? `${hitC.diasAntesLlegada} días antes de la llegada (cuando sale del puerto)` : 'al llegar'}.${hitT ? ` (El término de pago «${hitT.termino}» no se usa.)` : ''}`);
       } else if (hitT && t) {
         provPago = { ...(provPago ?? {}), dias: t.dias, pe: t.anticipado ? 1 : 0 };
         condicionDeInsumo.push(`«${hitT.termino}» de la ficha de ${hitT.nombre} en Odoo → ${t.anticipado ? 'todo al emitir la OC' : t.dias === 0 ? 'al llegar' : `a ${t.dias} días de la llegada`}.`);
@@ -528,7 +522,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
         condicionDeInsumo.push('Sin término de pago en Odoo ni en la planilla: se usa el defecto por origen.');
       }
     }
-    entradas.push({ pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: provPago, ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
+    entradas.push({ unidadEntera: esUnidadDiscreta(i.unidad ?? ''), pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: provPago, ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
     insumos.push(i);
     enPolitica.push(!nueva);
   }
@@ -669,6 +663,10 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       pago: s.pago.map((v) => Math.round(v)),
       pagoMas: s.pagoMas.map((v) => Math.round(v)),
       pagoMenos: s.pagoMenos.map((v) => Math.round(v)),
+      presupuesto: s.presupuesto.slice(0, MESES_HORIZONTE).map(r2),
+      presupuestoCierre: s.presupuestoCierre.slice(0, MESES_HORIZONTE).map(r2),
+      presupuestoPagoMas: s.presupuestoPagoMas.map((v) => Math.round(v)),
+      presupuestoPagoMenos: s.presupuestoPagoMenos.map((v) => Math.round(v)),
       respaldo: s.respaldo.slice(0, MESES_HORIZONTE).map(r2),
       mesesCubiertos: s.mesesCubiertos,
       alertaQuiebre: s.alertaQuiebre,
@@ -710,8 +708,6 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     excepciones: politica.excepciones,
     tipoCambioUsd,
     preciosEditablesDisponible: preciosEd.disponible,
-    condicionesOc: condOc,
-    proveedoresPago: [...provPagoLista.values()].map((x) => ({ ...x, origenes: [...x.origenes] })).sort((a, b) => a.proveedor.localeCompare(b.proveedor, 'es')),
     avisos,
     sinCruce,
   };

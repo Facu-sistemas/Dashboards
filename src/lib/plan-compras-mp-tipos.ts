@@ -170,6 +170,13 @@ export interface FilaInsumo {
   /** El pago separado: la parte en más (con IVA salvo importación) y la parte en menos (sin IVA). */
   pagoMas: number[];
   pagoMenos: number[];
+  /** Presupuesto (u) por mes del horizonte: consumo − stock al cierre del mes anterior (con las OC que llegan), al lote y mínimo de compra, sin seguridad. */
+  presupuesto: number[];
+  /** Stock al cierre de cada mes con ese presupuesto. */
+  presupuestoCierre: number[];
+  /** Presupuesto ($): presupuesto × costo, en el mes en que se paga según la condición del proveedor (14 valores, el último = después del horizonte). */
+  presupuestoPagoMas: number[];
+  presupuestoPagoMenos: number[];
   diasPago: number;
   /** Parte de la compra que se paga al emitir la OC (0 a 1). */
   pctEmitir: number;
@@ -285,26 +292,11 @@ export interface PlanComprasMp {
   tipoCambioUsd: number;
   /** false si falta crear la tabla de precios editados (docs/plan-compras-precios.sql). */
   preciosEditablesDisponible: boolean;
-  /** Condiciones de pago «sobre la OC» cargadas en la web (tabla docs/plan-compras-condicion-oc.sql; disponible = false si falta crearla). */
-  condicionesOc: { disponible: boolean; condiciones: CondicionOcProveedor[] };
-  /** Proveedores principales de los insumos del plan, con su término de pago de Odoo (para la sección de condiciones). */
-  proveedoresPago: { proveedor: string; terminoOdoo: string; insumos: number; origenes: string[] }[];
   avisos: string[];
   /** Insumos de la planilla que no aparecen en Odoo (archivados sin stock o con otro nombre): quedan afuera del plan. */
   sinCruce: { nombre: string; categoria: string; origen: string; metodo: string; /** IDs de Odoo cuando hay varios productos con el mismo nombre (no se sabe cuál es). */ repetidoEnOdoo: number[] }[];
   /** Lo agrega la API según quién mira: Marly, Jacqueline o dev editan la política. */
   puedeEditar?: boolean;
-}
-
-export interface CondicionOcProveedor {
-  proveedor: string;
-  sobreOc: boolean;
-  /** % que se paga al emitir la OC (0 a 100). */
-  pctOc: number;
-  /** El resto se paga estos días antes de la llegada (cuando sale del puerto). */
-  diasAntesLlegada: number;
-  actualizadoPor: string | null;
-  actualizadoEn: string | null;
 }
 
 /** Lo que necesita el formulario de excepción (sirve tanto desde el plan como desde Mín/máx a Odoo). */
