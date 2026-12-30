@@ -4,7 +4,7 @@
  *
  *  - v1: industrial (docs/plan-rediseno-industrial-dashboard.md): esquinas rectas, bordes de 2px, sombras duras,
  *        paleta de hormigón/tinta/hueso.
- *  - v2: minimalista premium (Helvetica), claro y oscuro: líneas de un píxel, grano finísimo, un acento índigo.
+ *  - v2: neumorfismo (soft UI), claro y oscuro: relieve con dos sombras sobre fondo del mismo color, campos hundidos, un acento índigo.
  *  - v4: terminal: monitor de fósforo verde en oscuro (scanlines, cursor, mono) y papel de terminal crema en claro (grilla de puntos).
  *
  * Los dos comparten tipografías (Barlow, Barlow Condensed, IBM Plex Mono) y la estructura (esquinas rectas, títulos
@@ -193,135 +193,157 @@
 }
 
 /* ======================================================================
- * V2 — MINIMALISTA PREMIUM
- * Helvetica, casi todo papel (claro) o casi todo tinta (oscuro), líneas de un píxel, grano finísimo y terminaciones
- * cuidadas (cifras livianas, líneas que se dibujan, cards que flotan). Un único acento: índigo.
+ * V2 — NEUMORFISMO (soft UI)
+ * Todo el relieve sale de dos sombras sobre un fondo del mismo color que el elemento: una clara arriba a la izquierda y una
+ * oscura abajo a la derecha. Lo alto se ve "extruido"; lo presionado, los campos y las pestañas activas, "hundido" (sombras
+ * inset). Para que no pierda legibilidad: texto con contraste alto, acento índigo en lo seleccionado y anillo de foco visible.
  * ====================================================================== */
 :root[data-estilo='v2'] {
-  /* Oscuro: negro cálido, marfil y líneas apenas visibles. */
-  --font-sans: 'Helvetica Neue', Helvetica, 'Nimbus Sans', Arial, sans-serif;
+  /* Oscuro: grafito azulado (ni negro ni gris sucio) para que las dos sombras se noten. */
+  --font-sans: 'Manrope Variable', 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 16px;
   letter-spacing: 0;
 
   --slate-50: 255 255 255;
-  --slate-100: 240 238 232; /* marfil */
-  --slate-200: 228 226 220;
-  --slate-300: 196 194 187;
-  --slate-400: 164 162 156;
-  --slate-500: 142 140 134; /* --sec */
-  --slate-600: 104 103 98;
-  --slate-700: 56 56 53; /* líneas */
-  --slate-800: 36 36 34; /* separadores / hover */
-  --slate-900: 22 22 21; /* superficies */
-  --slate-950: 14 14 13; /* fondo */
+  --slate-100: 234 237 244; /* texto */
+  --slate-200: 214 219 228;
+  --slate-300: 188 194 206;
+  --slate-400: 160 167 182;
+  --slate-500: 152 160 176; /* --sec */
+  --slate-600: 112 119 135;
+  --slate-700: 78 84 98; /* líneas */
+  --slate-800: 52 57 68; /* separadores / hover */
+  --slate-900: 42 46 55; /* superficies = fondo */
+  --slate-950: 42 46 55; /* fondo */
 
-  --brand-400: 150 168 255; /* único acento: índigo claro (links, punto de Compras) */
-  --brand-500: 64 86 200; /* fondos de botón/chip seleccionado y barras (texto blanco encima) */
-  --brand-600: 48 66 170;
+  --brand-400: 138 164 255; /* acento: índigo claro (texto/ícono de lo seleccionado) */
+  --brand-500: 84 104 220; /* fondos de chip seleccionado y barras (texto blanco encima) */
+  --brand-600: 66 84 190;
 
-  --lg-bd: 58 58 54;
+  --nm-hi: 58 63 75; /* luz */
+  --nm-lo: 23 25 31; /* sombra */
+  --lg-bd: 70 76 90;
   --lg-io: 0;
   --lg-hx: 0px;
-  --lg-hy: -3px;
-  --lg-shh: 0 26px 46px -26px rgb(0 0 0 / 0.85);
+  --lg-hy: -2px;
   --tm-glow: none;
 }
 :root[data-estilo='v2'][data-theme='light'] {
-  /* Claro = minimalista premium: Helvetica, blanco, tinta negra, líneas de un píxel. */
-  --font-sans: 'Helvetica Neue', Helvetica, 'Nimbus Sans', Arial, sans-serif;
-  font-size: 16px;
-  letter-spacing: 0;
+  /* Claro: gris azulado suave, sombra blanca y sombra azul grisácea. */
+  --slate-50: 15 20 32;
+  --slate-100: 34 42 58; /* texto */
+  --slate-200: 48 57 76;
+  --slate-300: 72 82 102;
+  --slate-400: 90 100 120;
+  --slate-500: 88 98 118; /* --sec */
+  --slate-600: 140 150 168;
+  --slate-700: 190 199 214; /* líneas */
+  --slate-800: 212 219 230; /* separadores / hover */
+  --slate-900: 226 231 239; /* superficies = fondo */
+  --slate-950: 226 231 239; /* fondo */
 
-  --slate-50: 10 10 10;
-  --slate-100: 22 22 20; /* tinta */
-  --slate-200: 28 28 28;
-  --slate-300: 58 58 56;
-  --slate-400: 98 98 94;
-  --slate-500: 112 112 107; /* --sec */
-  --slate-600: 150 150 145;
-  --slate-700: 220 218 211; /* líneas */
-  --slate-800: 240 238 233; /* separadores / hover */
-  --slate-900: 255 255 254; /* superficies */
-  --slate-950: 249 248 245; /* papel */
+  --brand-400: 58 84 200;
+  --brand-500: 66 90 214;
+  --brand-600: 50 72 184;
+  --status-red: 192 48 48;
+  --status-green: 22 128 80;
+  --status-yellow: 160 110 0;
 
-  --brand-400: 44 76 170; /* único acento: índigo sobrio (links, punto de Compras) */
-  --brand-500: 17 17 17; /* fondos de botón/chip seleccionado y barras: tinta */
-  --brand-600: 0 0 0;
-  --status-red: 176 38 30;
-  --status-green: 22 120 72;
-  --status-yellow: 156 108 0;
-
-  --lg-bd: 226 224 217;
-  --lg-io: 0;
-  --lg-hx: 0px;
-  --lg-hy: -3px;
-  --lg-shh: 0 24px 44px -26px rgb(22 22 20 / 0.3);
-  --tm-glow: none;
+  --nm-hi: 255 255 255;
+  --nm-lo: 163 177 198;
+  --lg-bd: 200 208 222;
+}
+/* Las cuatro sombras salen de --nm-hi y --nm-lo, así cambian solas con el tema. */
+:root[data-estilo='v2'] {
+  --nm-up: 9px 9px 18px rgb(var(--nm-lo) / 0.95), -9px -9px 18px rgb(var(--nm-hi));
+  --nm-up-sm: 5px 5px 10px rgb(var(--nm-lo) / 0.95), -5px -5px 10px rgb(var(--nm-hi));
+  --nm-in: inset 6px 6px 12px rgb(var(--nm-lo) / 0.95), inset -6px -6px 12px rgb(var(--nm-hi));
+  --nm-in-sm: inset 3px 3px 6px rgb(var(--nm-lo) / 0.95), inset -3px -3px 6px rgb(var(--nm-hi));
+  --lg-shh: 12px 12px 24px rgb(var(--nm-lo) / 0.95), -12px -12px 24px rgb(var(--nm-hi));
 }
 
-/* ---- V2: base común a claro y oscuro ---- */
-:root[data-estilo='v2'] button[class*='border']:not([role='switch']) {
-  border-width: 1px;
-}
+/* ---- Paneles: extruidos, sin borde. Los que van dentro de otro panel quedan hundidos. ---- */
 :root[data-estilo='v2'] [class*='bg-slate-900'][class*='border'] {
+  background-color: rgb(var(--slate-900));
+  border-color: transparent;
   border-width: 1px;
+  border-radius: 1.25rem;
+  box-shadow: var(--nm-up);
 }
-:root[data-estilo='v2'] :is(input, select, textarea)[class*='border'] {
-  border-width: 1px;
-  border-color: rgb(var(--lg-bd));
+:root[data-estilo='v2'] [class*='bg-slate-900'][class*='border'] [class*='bg-slate-900'][class*='border'] {
+  border-radius: 1rem;
+  box-shadow: var(--nm-in-sm);
 }
-:root[data-estilo='v2'] #menu-usuario-boton,
-:root[data-estilo='v2'] #menu-usuario {
-  border-width: 1px;
-}
-:root[data-estilo='v2'] nav[aria-label^='Secciones'] {
-  border-bottom-width: 1px;
-}
-:root[data-estilo='v2'] .tab-link-enter {
-  text-transform: none;
-  letter-spacing: 0;
-}
-:root[data-estilo='v2'] .lg-home-sub,
-:root[data-estilo='v2'] nav[aria-label='Breadcrumb'] {
-  text-transform: none;
-  letter-spacing: 0;
-}
-:root[data-estilo='v2'] #area-sticky {
-  background: rgb(var(--slate-950) / 0.94);
-  backdrop-filter: none;
-}
-/* Oscuro: el grano es claro (en el claro es oscuro, ver más abajo). */
-:root[data-estilo='v2']:not([data-theme='light'])::after {
-  mix-blend-mode: normal;
-  opacity: 0.045;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+/* Chips de estado (▲ 97%, ▼ 61%): sin relieve propio. */
+:root[data-estilo='v2'] :is([class*='bg-status-red/'], [class*='bg-status-yellow/'], [class*='bg-status-green/']) {
+  box-shadow: none;
 }
 
-/* ---- V2 claro: minimalista premium. Helvetica, casi todo blanco, líneas finísimas, sin sombras ni color salvo el punto de cada área. ---- */
+/* ---- Campos: hundidos. ---- */
+:root[data-estilo='v2'] :is(input, select, textarea)[class*='border'] {
+  background-color: rgb(var(--slate-900));
+  border-color: transparent;
+  border-width: 1px;
+  border-radius: 0.8rem;
+  box-shadow: var(--nm-in-sm);
+}
+:root[data-estilo='v2'] :is(input, select, textarea)[class*='border']:focus {
+  box-shadow: var(--nm-in-sm), 0 0 0 2px rgb(var(--brand-400));
+}
+
+/* ---- Botones del contenido: extruidos; al apretar o estar activos, hundidos. El seleccionado con relleno de acento conserva el color. ---- */
+:root[data-estilo='v2'] main button[class*='border']:not([role='switch']) {
+  border-color: transparent;
+  border-width: 1px;
+  border-radius: 0.8rem;
+  box-shadow: var(--nm-up-sm);
+  font-family: var(--font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+:root[data-estilo='v2'] main button[class*='border']:not([role='switch'], [class*='bg-brand'], [class*='bg-slate-100']) {
+  background-color: rgb(var(--slate-900));
+}
+:root[data-estilo='v2'] main button[class*='border']:not([role='switch']):hover {
+  color: rgb(var(--slate-100));
+}
+:root[data-estilo='v2'] main button[class*='border']:not([role='switch']):active,
+:root[data-estilo='v2'] main button[class*='border'][aria-pressed='true']:not([class*='bg-brand']) {
+  box-shadow: var(--nm-in-sm);
+  color: rgb(var(--brand-400));
+}
+:root[data-estilo='v2'] main button[class*='border']:disabled {
+  box-shadow: none;
+  opacity: 0.55;
+}
+
+/* ---- Encabezados y textos ---- */
 :root[data-estilo='v2'] :is(h1, h2, h3) {
   font-family: var(--font-sans);
-  font-weight: 600;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
 }
 :root[data-estilo='v2'] :is(.lg-home-title, .lg-area-title) {
+  font-family: var(--font-sans);
   text-transform: none;
-  font-weight: 500;
-  font-size: 2.6rem;
-  line-height: 1.05;
-  letter-spacing: -0.04em;
+  font-weight: 700;
+  font-size: 2.4rem;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 :root[data-estilo='v2'] .lg-home-title::after {
   display: none;
 }
 :root[data-estilo='v2'] .lg-home-header {
-  border-bottom: 1px solid rgb(var(--lg-bd));
-  padding-bottom: 1.5rem;
-  margin-bottom: 2.5rem;
+  border-bottom: none;
+  padding-bottom: 0.5rem;
+  margin-bottom: 2rem;
 }
 :root[data-estilo='v2'] .lg-home-sub {
   font-family: var(--font-sans);
   font-size: 0.95rem;
-  margin-top: 0.75rem;
+  margin-top: 0.5rem;
+  text-transform: none;
+  letter-spacing: 0;
   color: rgb(var(--slate-500));
 }
 :root[data-estilo='v2'] .lg-home-sub::before {
@@ -330,170 +352,143 @@
 :root[data-estilo='v2'] nav[aria-label='Breadcrumb'] {
   font-family: var(--font-sans);
   font-size: 0.8rem;
+  text-transform: none;
+  letter-spacing: 0;
 }
 :root[data-estilo='v2'] nav[aria-label='Breadcrumb']::before {
   content: none;
 }
-/* Etiquetas en mayúsculas: sans con tracking amplio (en vez del mono). */
 :root[data-estilo='v2'] :is(.font-mono, [class*='uppercase']) {
   font-family: var(--font-sans);
-  letter-spacing: 0.08em;
-}
-:root[data-estilo='v2'] button[class*='border'] {
-  font-family: var(--font-sans);
-  text-transform: none;
-  letter-spacing: 0;
+  letter-spacing: 0.06em;
 }
 :root[data-estilo='v2'] body {
   font-variant-numeric: tabular-nums;
 }
-/* Paneles: una línea de un píxel y nada más. */
-:root[data-estilo='v2'] [class*='bg-slate-900'][class*='border'] {
-  border-color: rgb(var(--lg-bd));
-  box-shadow: none;
+
+/* ---- Cabecera fija y menú ---- */
+:root[data-estilo='v2'] #area-sticky {
+  /* Sin recuadro: el fondo se desvanece hacia abajo para que no se vea un corte. */
+  background: linear-gradient(to bottom, rgb(var(--slate-950)) calc(100% - 22px), rgb(var(--slate-950) / 0));
+  backdrop-filter: none;
+  padding-bottom: 1rem;
 }
 :root[data-estilo='v2'] #menu-usuario-boton {
+  background-color: rgb(var(--slate-900));
+  border-color: transparent;
+  border-width: 1px;
+  border-radius: 999px;
+  box-shadow: var(--nm-up-sm);
   text-shadow: none;
-  border-color: rgb(var(--lg-bd));
+}
+:root[data-estilo='v2'] #menu-usuario-boton:active {
+  box-shadow: var(--nm-in-sm);
 }
 :root[data-estilo='v2'] #menu-usuario {
-  border-color: rgb(var(--lg-bd));
-  box-shadow: 0 18px 40px -18px rgb(0 0 0 / 0.18);
+  background-color: rgb(var(--slate-900));
+  border-color: transparent;
+  border-width: 1px;
+  border-radius: 1.25rem;
+  box-shadow: var(--nm-up);
 }
-/* Pestañas: texto liso, la activa solo con una línea fina debajo. */
-:root[data-estilo='v2'] nav[aria-label^='Secciones'] {
-  border-color: rgb(var(--lg-bd));
+/* El selector de estilo del menú: tira hundida; la opción elegida queda marcada por el relleno (no solo por la sombra). */
+:root[data-estilo='v2'] #menu-usuario [role='group'] {
+  border-color: transparent;
+  border-radius: 0.9rem;
+  box-shadow: var(--nm-in-sm);
 }
-:root[data-estilo='v2'] .tab-link-enter {
-  font-family: var(--font-sans);
-  font-size: 0.95rem;
-  font-weight: 500;
-  color: rgb(var(--slate-500));
+
+/* ---- Grupos de botones (Mes / Q1 / Q2…): canal hundido con píldoras adentro; la elegida lleva el acento. ---- */
+:root[data-estilo='v2'] main :is(span, div)[class*='inline-flex'][class*='overflow-hidden'][class*='border'] {
+  padding: 3px;
+  gap: 2px;
+  border-color: transparent;
+  border-radius: 0.9rem;
+  background-color: rgb(var(--slate-900));
+  box-shadow: var(--nm-in-sm);
 }
-:root[data-estilo='v2'] .tab-link-enter:not([aria-current='page']):hover {
-  color: rgb(var(--slate-100));
+:root[data-estilo='v2'] main :is(span, div)[class*='inline-flex'][class*='overflow-hidden'][class*='border'] > button {
+  border-radius: 0.65rem;
+  box-shadow: none;
 }
-:root[data-estilo='v2'] .tab-link-enter[aria-current='page'] {
-  background: transparent;
-  color: rgb(var(--slate-100));
-  font-weight: 600;
-  box-shadow: inset 0 -1px 0 rgb(var(--slate-100));
+:root[data-estilo='v2'] main :is(span, div)[class*='inline-flex'][class*='overflow-hidden'][class*='border'] > button[class*='bg-brand'] {
+  box-shadow: var(--nm-up-sm);
 }
-:root[data-estilo='v2'] main.mx-auto > .grid {
+/* ---- Barras de avance: canal hundido, el relleno queda por encima. ---- */
+:root[data-estilo='v2'] main :is([class~='h-1.5'], [class~='h-2'], [class~='h-2.5'], [class~='h-3'])[class~='rounded-full'][class~='bg-slate-800'] {
+  background-color: rgb(var(--slate-900));
+  box-shadow: var(--nm-in-sm);
+}
+/* ---- Card elegida (borde y fondo de acento): hundida, con un aro fino del color de acento para que no dependa solo de la sombra. ---- */
+:root[data-estilo='v2'] main div[class*='border'][class*='bg-brand-500/'] {
+  border-color: transparent;
+  border-radius: 1.25rem;
+  background-color: rgb(var(--slate-900));
+  box-shadow:
+    var(--nm-in-sm),
+    0 0 0 1.5px rgb(var(--brand-500) / 0.55);
+}
+/* ---- Cards vecinas: más aire para que las sombras no se pisen. ---- */
+:root[data-estilo='v2'] main .grid:has(> [class*='border']) {
   gap: 1.25rem;
 }
 
-/* ---- V2 oscuro: más aire y menos cajas. Superficies casi invisibles, acento apagado, indicadores sin relleno chillón ---- */
-:root[data-estilo='v2']:not([data-theme='light']) {
-  --brand-400: 164 176 235;
-  --brand-500: 72 82 148;
-  --brand-600: 58 66 124;
-  --lg-bd: 44 44 41;
+/* ---- Pestañas: píldoras. La activa está hundida y en color de acento. ---- */
+:root[data-estilo='v2'] nav[aria-label^='Secciones'] {
+  border-bottom: none;
+  gap: 0.35rem;
+  padding-bottom: 0.6rem;
 }
-:root[data-estilo='v2']:not([data-theme='light']) [class*='bg-slate-900'][class*='border'] {
-  background-color: rgb(var(--slate-900) / 0.35);
-  border-color: rgb(var(--lg-bd));
-}
-/* Paneles dentro de paneles: solo una línea, sin segundo fondo. */
-:root[data-estilo='v2']:not([data-theme='light']) [class*='bg-slate-900'][class*='border'] [class*='bg-slate-900'][class*='border'] {
-  background-color: transparent;
-}
-/* Chips de estado (▲ 97%, ▼ 61%): sin relleno, queda el color del texto. */
-:root[data-estilo='v2']:not([data-theme='light']) :is([class*='bg-status-red/'], [class*='bg-status-yellow/'], [class*='bg-status-green/']) {
-  background-color: transparent;
-  padding-left: 0;
-  padding-right: 0;
-}
-/* Etiquetas en mayúsculas: más calladas. */
-:root[data-estilo='v2']:not([data-theme='light']) [class*='uppercase'] {
-  letter-spacing: 0.06em;
+:root[data-estilo='v2'] .tab-link-enter {
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
   color: rgb(var(--slate-500));
-  font-weight: 400;
+  border-radius: 0.8rem;
+  border-color: transparent;
+  box-shadow: none;
+  transition:
+    color 0.25s,
+    box-shadow 0.25s;
 }
-:root[data-estilo='v2']:not([data-theme='light']) .tab-link-enter {
-  font-size: 0.9rem;
+:root[data-estilo='v2'] .tab-link-enter:not([aria-current='page']):hover {
+  color: rgb(var(--slate-100));
+  box-shadow: var(--nm-up-sm);
+}
+:root[data-estilo='v2'] .tab-link-enter[aria-current='page'] {
+  background: transparent;
+  color: rgb(var(--brand-400));
+  font-weight: 700;
+  box-shadow: var(--nm-in-sm);
 }
 
-/* ---- V2 claro: terminaciones "premium" ---- */
+/* ---- Detalles ---- */
 @keyframes prem-in {
   from {
     opacity: 0;
     transform: translateY(10px);
   }
 }
-/* Papel con grano finísimo (se siente más tela que pantalla). */
-:root[data-estilo='v2']::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 9998;
-  pointer-events: none;
-  opacity: 0.05;
-  mix-blend-mode: multiply;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+:root[data-estilo='v2'] main.mx-auto > .grid {
+  gap: 1.5rem;
 }
 :root[data-estilo='v2'] {
   scrollbar-width: thin;
-  scrollbar-color: rgb(var(--slate-700)) transparent;
+  scrollbar-color: rgb(var(--slate-600)) transparent;
 }
 :root[data-estilo='v2'] ::selection {
-  background: rgb(var(--slate-100));
-  color: rgb(var(--slate-950));
+  background: rgb(var(--brand-500));
+  color: #fff;
 }
+/* Foco visible y de buen contraste: la sombra sola no alcanza para marcar qué está seleccionado. */
 :root[data-estilo='v2'] :focus-visible {
-  outline: 1px solid rgb(var(--slate-100));
+  outline: 2px solid rgb(var(--brand-400));
   outline-offset: 3px;
 }
-/* Cifras y títulos grandes livianos y apretados: es lo que más "caro" se siente. */
-:root[data-estilo='v2'] :is(.text-2xl, .text-3xl, .text-4xl, .text-5xl, .text-xl.font-semibold) {
-  font-weight: 400;
-  letter-spacing: -0.035em;
-}
-:root[data-estilo='v2'] :is(.lg-home-title, .lg-area-title) {
-  font-weight: 400;
-  font-size: 3.1rem;
-  letter-spacing: -0.05em;
-}
-/* Regla del encabezado con un tramo corto más grueso, como en una publicación. */
-:root[data-estilo='v2'] .lg-home-header {
-  position: relative;
-}
-:root[data-estilo='v2'] .lg-home-header::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  bottom: -1px;
-  width: 56px;
-  height: 2px;
-  background: rgb(var(--slate-100));
-}
-/* Pestañas: la línea se dibuja de izquierda a derecha al pasar o al estar activa. */
-:root[data-estilo='v2'] .tab-link-enter {
-  position: relative;
-  transition: color 0.25s;
-}
-:root[data-estilo='v2'] .tab-link-enter::after {
-  content: '';
-  position: absolute;
-  left: 1rem;
-  right: 1rem;
-  bottom: 0;
-  height: 1px;
-  background: rgb(var(--slate-100));
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-}
-:root[data-estilo='v2'] .tab-link-enter:hover::after,
-:root[data-estilo='v2'] .tab-link-enter[aria-current='page']::after {
-  transform: scaleX(1);
-}
-:root[data-estilo='v2'] .tab-link-enter[aria-current='page'] {
-  box-shadow: none;
-}
-/* Botones y paneles: transiciones suaves en lugar de saltos. */
 :root[data-estilo='v2'] :is(button, a, input, select) {
-  transition-property: color, background-color, border-color, opacity;
+  transition-property: color, background-color, border-color, opacity, box-shadow;
   transition-duration: 0.25s;
 }
 

@@ -297,34 +297,29 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
     color: rgb(var(--brand-400));
   }
 
-  /* v2 (minimalista premium, claro y oscuro): sin ícono de fondo ni cursor; código chico arriba, nombre y descripción abajo, y un punto de color. */
+  /* v2 (neumorfismo, claro y oscuro): card extruida que se levanta al pasar y se hunde al apretar; punto de color, nombre y descripción abajo. */
   :global(:root[data-estilo='v2']) .area-card {
     min-height: 200px;
     padding: 1.5rem;
-  }
-  :global(:root[data-estilo='v2']) .area-card {
+    border-radius: 1.5rem;
     animation: prem-in 0.8s cubic-bezier(0.22, 1, 0.36, 1) backwards;
     animation-delay: calc(var(--i) * 45ms);
     transition:
-      transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 0.45s,
-      border-color 0.3s;
+      transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.35s;
   }
-  :global(:root[data-estilo='v2']) .area-card:hover,
-  :global(:root[data-estilo='v2']) .area-card:focus-visible {
-    border-color: rgb(var(--slate-100));
+  :global(:root[data-estilo='v2']) .area-card:active {
+    transform: none;
+    box-shadow: var(--nm-in);
   }
   :global(:root[data-estilo='v2']) .area-card .area-card__arrow {
     display: block;
     right: 1.5rem;
     bottom: 1.5rem;
-    color: rgb(var(--slate-100));
+    color: rgb(var(--brand-400));
   }
   :global(:root[data-estilo='v2']) .area-card::before {
     display: none;
-  }
-  :global(:root[data-estilo='v2']) .lg-card-name {
-    text-transform: none;
   }
   :global(:root[data-estilo='v2']) .lg-card-head {
     border-bottom: none;
@@ -333,23 +328,27 @@ const href = `/${area.slug}/${area.tabs[0]!.slug}`;
   :global(:root[data-estilo='v2']) .lg-card-code {
     font-family: var(--font-sans);
     font-size: 0.7rem;
-    letter-spacing: 0.14em;
+    letter-spacing: 0.12em;
   }
   :global(:root[data-estilo='v2']) .lg-card-code::before {
     content: none;
   }
+  /* El punto de color queda hundido en la card, como un indicador. */
   :global(:root[data-estilo='v2']) .lg-card-square {
-    width: 7px;
-    height: 7px;
+    width: 12px;
+    height: 12px;
     border-radius: 50%;
-    box-shadow: none;
+    box-shadow:
+      inset 2px 2px 3px rgb(0 0 0 / 0.28),
+      inset -1px -1px 2px rgb(255 255 255 / 0.25);
   }
   :global(:root[data-estilo='v2']) .lg-card-name {
     margin-top: auto;
+    text-transform: none;
     font-family: var(--font-sans);
-    font-size: 1.3rem;
-    font-weight: 500;
-    letter-spacing: -0.025em;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
     text-shadow: none;
   }
   :global(:root[data-estilo='v2']) .lg-card-bgicon,
