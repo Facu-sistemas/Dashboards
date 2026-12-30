@@ -65,19 +65,47 @@ const FILAS_PLAN: [FilaPlan, string][] = [
 ];
 type PlanEdit = Record<FilaPlan, (number | null)[]>;
 
-function serieDe(f: FilaInsumo, s: Serie, nm: number): number[] {
+/** Presupuesto en más (con factura) o en menos (sin factura): cada pestaña muestra su parte según el % del proveedor en Odoo. */
+export type Parte = 'mas' | 'menos';
+const SIGNO: Record<Parte, string> = { mas: '+', menos: '−' };
+const NOMBRE_PARTE: Record<Parte, string> = { mas: 'más', menos: 'menos' };
+/** Series que no se dividen: consumo y stock son físicos, no dependen de cómo se factura. */
+const SIN_DIVIDIR: Serie[] = ['consumoU', 'consumoP', 'stockCierreU'];
+/** Parte de la compra de este insumo que le toca a la pestaña (0 a 1). */
+const fraccion = (f: FilaInsumo, parte: Parte) => (parte === 'menos' ? f.pctMenos : 1 - f.pctMenos);
+const pctTxt = (x: number) => `${(Math.round(x * 1000) / 10).toLocaleString('es-AR')} %`;
+const tipParte = (parte: Parte) =>
+  parte === 'menos'
+    ? 'Solo la parte EN MENOS (sin factura): la compra de cada insumo × el % en menos de su proveedor (campo «Porcentaje» de la ficha del proveedor en Odoo), redondeada para arriba a unidades enteras. El pago va sin IVA.'
+    : 'Solo la parte EN MÁS (con factura): la compra de cada insumo menos la parte en menos (el % en menos de su proveedor, campo «Porcentaje» de la ficha en Odoo, redondeado para arriba a unidades enteras), así las dos pestañas suman el total. Sin % cargado, todo va acá. El pago lleva IVA salvo importación.';
+
+/** Unidades de la parte: la de menos se redondea para arriba a entero y la de más es el resto, así las dos suman el total. */
+function partirU(total: number, f: FilaInsumo, parte: Parte): number {
+  const p = f.pctMenos;
+  if (p <= 0) return parte === 'mas' ? total : 0;
+  if (p >= 1) return parte === 'menos' ? total : 0;
+  const menos = Math.min(total, Math.ceil(total * p - 1e-9));
+  return parte === 'menos' ? menos : total - menos;
+}
+/** Pesos de la parte, en la misma proporción que sus unidades redondeadas. */
+const partirP = (pesos: number, u: number, f: FilaInsumo, parte: Parte) => (u > 0 ? (pesos * partirU(u, f, parte)) / u : pesos * fraccion(f, parte));
+
+function serieDe(f: FilaInsumo, s: Serie, nm: number, parte: Parte): number[] {
+  const xu = (v: number[]) => v.map((n) => partirU(n, f, parte));
+  const xp = (pesos: number[], u: number[]) => pesos.map((n, i) => partirP(n, u[i] ?? 0, f, parte));
+  const ocL = Array.from({ length: nm }, (_, i) => f.ocLlegan[i] ?? 0);
   switch (s) {
-    case 'ocEmitirU': return f.ocEmitir.slice(0, nm);
-    case 'ocEmitirP': return f.ocEmitirPesos.slice(0, nm);
-    case 'compraU': return f.compra.slice(0, nm);
-    case 'compraP': return f.compraPesos.slice(0, nm);
-    case 'ocLleganU': return Array.from({ length: nm }, (_, i) => f.ocLlegan[i] ?? 0);
-    case 'ocLleganP': return Array.from({ length: nm }, (_, i) => f.ocLleganPesos[i] ?? 0);
+    case 'ocEmitirU': return xu(f.ocEmitir.slice(0, nm));
+    case 'ocEmitirP': return xp(f.ocEmitirPesos.slice(0, nm), f.ocEmitir);
+    case 'compraU': return xu(f.compra.slice(0, nm));
+    case 'compraP': return xp(f.compraPesos.slice(0, nm), f.compra);
+    case 'ocLleganU': return xu(ocL);
+    case 'ocLleganP': return xp(Array.from({ length: nm }, (_, i) => f.ocLleganPesos[i] ?? 0), ocL);
     case 'consumoU': return f.consumo.slice(0, nm);
     case 'consumoP': return f.consumo.slice(0, nm).map((c) => c * f.costo);
     case 'stockCierreU': return f.stockCierre.slice(0, nm);
-    case 'pagoP': return f.pago.slice(0, nm);
-    case 'respaldoU': return f.respaldo.slice(0, nm);
+    case 'pagoP': return (parte === 'menos' ? f.pagoMenos : f.pagoMas).slice(0, nm);
+    case 'respaldoU': return xu(f.respaldo.slice(0, nm));
   }
 }
 
@@ -88,7 +116,7 @@ const pctRespaldo = (f: FilaInsumo, nm: number) => {
 };
 const ORDEN_CLASE: Record<string, number> = { A: 0, B: 1, C: 2, 'Sin consumo': 3 };
 
-function Contenido() {
+function Contenido({ parte }: { parte: Parte }) {
   const q = useApiQuery<PlanComprasMp>(['plan-compras-mp'], '/api/plan-compras-mp');
   const forzarSync = async () => {
     setForzando(true);
@@ -170,11 +198,12 @@ function Contenido() {
   const filas = useMemo(() => {
     const t = buscar.trim().toLowerCase();
     return (data?.filas ?? [])
+      .filter((f) => fraccion(f, parte) > 0)
       .filter((f) => (tipo === 'todo' || f.tipo === tipo) && (!categoria || f.categoria === categoria) && (!clase || f.clase === clase) && (!origen || f.origen === origen) && (!t || f.nombre.toLowerCase().includes(t) || f.proveedor.toLowerCase().includes(t)))
       .sort((a, b) => a.categoria.localeCompare(b.categoria, 'es') || (ORDEN_CLASE[a.clase] ?? 9) - (ORDEN_CLASE[b.clase] ?? 9) || b.consumoHorizontePesos - a.consumoHorizontePesos);
-  }, [data, tipo, categoria, clase, origen, buscar]);
+  }, [data, tipo, categoria, clase, origen, buscar, parte]);
   /** Cuadro de OC: los mismos filtros y, si se pide, solo los que tienen valor en la serie elegida. */
-  const filasOc = useMemo(() => (soloConValor ? filas.filter((f) => serieDe(f, serie, nm).some((x) => Math.abs(x) > 0.004)) : filas), [filas, soloConValor, serie, nm]);
+  const filasOc = useMemo(() => (soloConValor ? filas.filter((f) => serieDe(f, serie, nm, parte).some((x) => Math.abs(x) > 0.004)) : filas), [filas, soloConValor, serie, nm, parte]);
 
   const porId = useMemo(() => new Map((data?.filas ?? []).map((f) => [f.productId, f])), [data]);
 
@@ -182,25 +211,27 @@ function Contenido() {
   if (q.error && !base) return <p className="text-sm text-red-400">No se pudo leer: {String((q.error as Error).message)}</p>;
   if (!data) return null;
 
-  const def = SERIES.find((s) => s.v === serie)!;
+  const def0 = SERIES.find((s) => s.v === serie)!;
+  const def = { ...def0, tip: SIN_DIVIDIR.includes(serie) ? `${def0.tip} Esta serie no se divide en más y menos: es el consumo o el stock físico completo del insumo.` : `${def0.tip} ${tipParte(parte)}` };
+  const conPct = data.filas.filter((f) => f.pctMenos > 0).length;
   const fmtSerie = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? `$${N(x)}` : D(x));
-  const totalesMes = meses.map((_, i) => sum(filasOc, (f) => serieDe(f, serie, nm)[i] ?? 0));
+  const totalesMes = meses.map((_, i) => sum(filasOc, (f) => serieDe(f, serie, nm, parte)[i] ?? 0));
   const visibles = filas.slice(0, limite);
   const visiblesOc = filasOc.slice(0, limiteOc);
 
-  const ENCABEZADO = ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Respaldo', 'Proveedor', 'Compra + / −', 'Plazo de pago (días)', 'Costo ($)', 'Lead time (días)', 'Seguridad (sem)', 'Punto de pedido (sem)', 'Múltiplo de compra (u)', 'Mínimo por compra (u)', '% por respaldo', 'Punto de pedido (u)', 'Stock hoy (u)', 'Stock hoy ($)', 'Estado del stock'];
-  const datosFila = (f: FilaInsumo): (string | number)[] => [f.nombre, f.categoria, f.clase, unidadCorta(f.unidad), f.origen, respaldoDe(f), f.proveedor, f.compraTipo, Math.round(f.diasPago), f.costo, f.leadTimeDias, f.seguridadSemanas, Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10, f.multiplo, f.minimoCompra, Math.round(pctRespaldo(f, nm) * 1000) / 10, Math.round(f.puntoPedidoU), f.stock, Math.round(f.stockPesos), f.estado];
+  const ENCABEZADO = ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Respaldo', 'Proveedor', `% en ${SIGNO[parte]}`, 'Plazo de pago (días)', 'Costo ($)', 'Lead time (días)', 'Seguridad (sem)', 'Punto de pedido (sem)', 'Múltiplo de compra (u)', 'Mínimo por compra (u)', '% por respaldo', 'Punto de pedido (u)', 'Stock hoy (u)', 'Stock hoy ($)', 'Estado del stock'];
+  const datosFila = (f: FilaInsumo): (string | number)[] => [f.nombre, f.categoria, f.clase, unidadCorta(f.unidad), f.origen, respaldoDe(f), f.proveedor, Math.round(fraccion(f, parte) * 1000) / 10, Math.round(f.diasPago), f.costo, f.leadTimeDias, f.seguridadSemanas, Math.round((f.leadTimeDias / 7 + f.seguridadSemanas) * 10) / 10, f.multiplo, f.minimoCompra, Math.round(pctRespaldo(f, nm) * 1000) / 10, Math.round(f.puntoPedidoU), f.stock, Math.round(f.stockPesos), f.estado];
   const exportar = () =>
     descargarCsv(
-      `presupuesto_compras_${serie}.csv`,
+      `presupuesto_compras_en_${parte}_${serie}.csv`,
       [...ENCABEZADO, ...meses.map((m) => `${def.label} ${m.etiqueta}`), 'Total', 'Motivo del inmovilizado', 'Falta para la seguridad ($)'],
       filas.map((f) => {
-        const v = serieDe(f, serie, nm);
+        const v = serieDe(f, serie, nm, parte);
         return [...datosFila(f), ...v.map((x) => Math.round(x * 100) / 100), Math.round(sum(v, (x) => x) * 100) / 100, f.motivoInmovilizado, Math.round(f.faltaPesos)];
       }),
     );
   const paraExportar = (): ExportPresupuesto => ({
-    titulo: 'Presupuesto de compras',
+    titulo: `Presupuesto de compras en ${NOMBRE_PARTE[parte]}`,
     serie: def.label,
     enPesos: def.pesos,
     filtros: [
@@ -217,7 +248,7 @@ function Contenido() {
     filas: filas.map((f) => ({ datos: [...datosFila(f), f.motivoInmovilizado, Math.round(f.faltaPesos)] })),
     encabezadoSerie: ['Insumo', 'Categoría'],
     filasSerie: filasOc.map((f) => {
-      const v = serieDe(f, serie, nm);
+      const v = serieDe(f, serie, nm, parte);
       return { datos: [f.nombre, f.categoria], serie: idxAnio.map((i) => Math.round((v[i] ?? 0) * 100) / 100) };
     }),
     colsPesos: [9, 18, 21],
@@ -273,7 +304,7 @@ function Contenido() {
       <Th className="bg-slate-900 text-left">Origen</Th>
       <Th tip={TIP.respaldo} className="bg-slate-900 text-left">Respaldo</Th>
       <Th className="bg-slate-900 text-left">Proveedor</Th>
-      <Th tip="+ = compra con factura A (IVA); − = sin IVA; Importación = China/Brasil." className="bg-slate-900">Compra</Th>
+      <Th tip={`Qué parte de la compra de este insumo va en ${parte === 'mas' ? 'más (con factura)' : 'menos (sin factura)'}. Sale del campo «Porcentaje» de la ficha del proveedor en Odoo (pestaña Ventas y compras), que es el % en menos; sin dato, todo va en más. Pasá el mouse por cada celda para ver de qué proveedor salió.`} className="bg-slate-900">% en {SIGNO[parte]}</Th>
       <Th tip={TIP.plazoPago} className="bg-slate-900 text-right">Plazo pago (d)</Th>
       <Th tip={TIP.costo} className="bg-slate-900 text-right">Costo</Th>
       <Th tip={TIP.lead} className="bg-slate-900 text-right">Lead (d)</Th>
@@ -296,7 +327,7 @@ function Contenido() {
       <td className="px-2 py-1 text-slate-400">{f.origen}</td>
       <td className="px-2 py-1 text-slate-400">{respaldoDe(f) || '—'}</td>
       <td className="max-w-48 truncate px-2 py-1 text-slate-400" title={f.proveedor}>{f.proveedor || '—'}</td>
-      <td className="px-2 py-1 text-center text-slate-400">{f.compraTipo === 'Importación' ? 'Imp.' : f.compraTipo}</td>
+      <td className="cursor-help whitespace-nowrap px-2 py-1 text-center text-slate-400" title={f.pctMenosDetalle}>{pctTxt(fraccion(f, parte))}</td>
       <td data-tip={`p|${f.productId}|plazoPago`} className={`${cel} cursor-help`}>{f.diasPago > 0 ? N(f.diasPago) : '—'}</td>
       <td data-tip={`p|${f.productId}|costo`} className={`${cel} cursor-help`}>${N(f.costo)}</td>
       <td className={cel}><ConFuente f={f.fuentes.leadTime}>{N(f.leadTimeDias)}</ConFuente></td>
@@ -315,7 +346,7 @@ function Contenido() {
   const TIP_FALTA = 'Falta para la seguridad ($): en los insumos bajo la seguridad, (seguridad − stock de hoy) × costo. No descuenta las OC en camino.';
   const thMeses = meses.map((m, i) => <Th key={m.mes} tip={i === 0 ? `${def.tip} ${m.etiqueta} es el mes en curso.` : def.tip} className="bg-slate-900 text-right">{m.etiqueta}</Th>);
   const tdsMeses = (f: FilaInsumo) => {
-    const v = serieDe(f, serie, nm);
+    const v = serieDe(f, serie, nm, parte);
     return (
       <>
         {v.map((x, i) => <td key={i} data-tip={`s|${f.productId}|${i}`} className={`${cel} cursor-help ${Math.abs(x) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtSerie(x)}</td>)}
@@ -345,11 +376,17 @@ function Contenido() {
     if (tipoC === 'p') return explicarPolitica(f, resto ?? '', nm);
     if (tipoC === 's') {
       const k = Number(resto);
-      const exacto = def.pesos ? `Valor exacto: $${N(serieDe(f, serie, nm)[k] ?? 0)}\n\n` : '';
-      return exacto + explicarCeldaSerie(f, serie, k, ctxExp);
+      const exacto = def.pesos ? `Valor exacto: $${N(serieDe(f, serie, nm, parte)[k] ?? 0)}\n\n` : '';
+      const fr = fraccion(f, parte);
+      const nota = SIN_DIVIDIR.includes(serie)
+        ? ''
+        : serie === 'pagoP'
+          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de las compras y OC del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\nLa cuenta de abajo es la del pago completo.\n\n`
+          : `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} del total de abajo (en menos redondeado para arriba a unidades enteras; en más, el resto). ${f.pctMenosDetalle}\n\n`;
+      return exacto + nota + explicarCeldaSerie(f, serie, k, ctxExp);
     }
     if (tipoC === 't') {
-      const v = serieDe(f, serie, nm);
+      const v = serieDe(f, serie, nm, parte);
       const idx = resto === 'anio' ? idxAnio : meses.map((_, i) => i);
       return explicarTotalFila(f, idx.map((i) => ({ etiqueta: meses[i]!.etiqueta, valor: v[i] ?? 0 })), fmtVal, resto === 'anio' ? `Total ${anioPlan}` : 'Total');
     }
@@ -359,6 +396,16 @@ function Contenido() {
 
   return (
     <div className="space-y-6">
+      <div className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300">
+        <Tip text={tipParte(parte)} className="cursor-help border-b border-dotted border-slate-600">
+          <b>Presupuesto en {NOMBRE_PARTE[parte]}</b> ({parte === 'mas' ? 'con factura' : 'sin factura'})
+        </Tip>
+        {' · '}
+        {conPct === 0
+          ? 'Todavía ningún proveedor tiene cargado el % en menos en Odoo (campo «Porcentaje» de la ficha, pestaña Ventas y compras): todo va en más.'
+          : `${N(conPct)} insumos con proveedor que tiene % en menos en Odoo; el resto va todo en más.`}
+        {' '}Consumo y stock al cierre no se dividen.
+      </div>
       {escenario && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-accent-amber/50 bg-accent-amber/10 px-3 py-2 text-sm text-slate-200">
           <span><b>Escenario:</b> estás viendo los números con el plan de producción editado abajo, no con el de Equipo de gestión en Odoo.</span>
@@ -460,7 +507,7 @@ function Contenido() {
             </thead>
             <TbodyTip explicar={explicar} className="tabular-nums">
               {visiblesOc.map((f) => {
-                const v = serieDe(f, serie, nm);
+                const v = serieDe(f, serie, nm, parte);
                 const va = idxAnio.map((i) => v[i] ?? 0);
                 const x = f.precioPrincipal;
                 const abrir = () => data.puedeEditar && data.preciosEditablesDisponible && setPrecioEdit({ productId: f.productId, rol: 'principal', precio: String(x.precio), moneda: x.moneda, motivo: x.editado?.motivo ?? '' });
@@ -640,10 +687,10 @@ function Contenido() {
   );
 }
 
-export default function PresupuestoComprasApp() {
+export default function PresupuestoComprasApp({ parte }: { parte: Parte }) {
   return (
     <QueryProvider>
-      <Contenido />
+      <Contenido parte={parte} />
     </QueryProvider>
   );
 }

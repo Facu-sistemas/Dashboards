@@ -119,6 +119,10 @@ export interface FilaInsumo {
   abastecimiento: string;
   proveedor: string;
   compraTipo: CompraTipo;
+  /** Parte que se compra «en menos» (sin factura), de 0 a 1: campo «Porcentaje» (x_studio_porcentaje_1) de la ficha del proveedor en Odoo. 0 = todo en más. */
+  pctMenos: number;
+  /** De dónde salió pctMenos (para el hover). */
+  pctMenosDetalle: string;
   /** false si el insumo no está en la política cargada por Compras (entra como «Nuevo»). */
   enPolitica: boolean;
   metodo: string;
@@ -161,6 +165,9 @@ export interface FilaInsumo {
   motivoInmovilizado: string;
   /** Pago ($) de cada mes del horizonte y, al final, lo que se paga después (14 valores). */
   pago: number[];
+  /** El pago separado: la parte en más (con IVA salvo importación) y la parte en menos (sin IVA). */
+  pagoMas: number[];
+  pagoMenos: number[];
   diasPago: number;
   /** Parte de la compra que se paga al emitir la OC (0 a 1). */
   pctEmitir: number;

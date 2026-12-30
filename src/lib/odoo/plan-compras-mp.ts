@@ -332,6 +332,12 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   ocImportacion.sort((a, b) => a.llegada.localeCompare(b.llegada));
 
   // Precios de compra: tipo de cambio de Odoo, precios editados en la web y precio real de las OC en camino.
+  // % en menos (sin factura) de cada proveedor: campo «Porcentaje» de la ficha del proveedor en Odoo (pestaña Ventas y compras).
+  const pctMenosProv = await searchReadAll<{ id: number; name: string; x_studio_porcentaje_1: number }>({ model: 'res.partner', domain: [['x_studio_porcentaje_1', '!=', 0]], fields: ['name', 'x_studio_porcentaje_1'], context: { active_test: false } })
+    .then((r) => r.map((p) => [p.name.trim().toLowerCase(), p.x_studio_porcentaje_1, p.name] as [string, number, string]))
+    .catch((e: unknown) => { avisos.push(`No se pudo leer el % en menos de los proveedores (campo Porcentaje de Odoo): ${e instanceof Error ? e.message : e}. Todo se cuenta en más.`); return [] as [string, number, string][]; });
+  const pctMenosDe = new Map(pctMenosProv.map(([k, v, n]) => [k, { pct: Math.min(1, Math.max(0, v / 100)), valor: v, nombre: n }]));
+  const pctDeInsumo: { pct: number; detalle: string }[] = [];
   const [tipoCambioUsd, preciosEd] = await Promise.all([
     conCache(`usd:${hoy}`, avisos, async (av) => {
       const r = await searchRead<{ id: number; inverse_rate: number }>({ model: 'res.currency', domain: [['name', '=', 'USD']], fields: ['inverse_rate'], limit: 1 }).catch(() => []);
@@ -470,7 +476,14 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const ocMes = acumPrecioOcMes.get(i.productId);
     const precioOcPromedio = oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs;
     precios.push({ p: precioP, r: precioR, lista: provOdooLista, oc: precioOcPromedio, ocMes: [0, 1, 2, 3].map((m) => (ocMes && ocMes[m]!.u > 0 ? ocMes[m]!.pesos / ocMes[m]!.u : precioOcPromedio)) });
-    entradas.push({ pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: tablaProv.get(nombreProv.trim()), ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
+    {
+      const cands = [nombreProv, provOdoo?.nombre ?? ''].filter(Boolean);
+      const hit = cands.map((c) => pctMenosDe.get(c.trim().toLowerCase())).find(Boolean);
+      pctDeInsumo.push(hit
+        ? { pct: hit.pct, detalle: `${hit.valor.toLocaleString('es-AR')} % en menos: campo «Porcentaje» de la ficha de ${hit.nombre} en Odoo (Ventas y compras). El resto, ${(100 - Math.min(100, hit.valor)).toLocaleString('es-AR')} %, va en más.` }
+        : { pct: 0, detalle: `Sin % en la ficha del proveedor${nombreProv ? ` (${nombreProv})` : ''} en Odoo: todo va en más.` });
+    }
+    entradas.push({ pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: tablaProv.get(nombreProv.trim()), ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
     insumos.push(i);
     enPolitica.push(!nueva);
   }
@@ -582,6 +595,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       abastecimiento: s.abastecimiento,
       proveedor,
       compraTipo,
+      pctMenos: pctDeInsumo[k]!.pct,
+      pctMenosDetalle: pctDeInsumo[k]!.detalle,
       enPolitica: enPolitica[k]!,
       metodo: e.pol.m ?? '',
       driver: e.pol.d ?? '',
@@ -606,6 +621,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       ocEmitir: s.ocEmitir.map(r2),
       stockCierre: s.stockCierre.slice(0, MESES_HORIZONTE).map(r2),
       pago: s.pago.map((v) => Math.round(v)),
+      pagoMas: s.pagoMas.map((v) => Math.round(v)),
+      pagoMenos: s.pagoMenos.map((v) => Math.round(v)),
       respaldo: s.respaldo.slice(0, MESES_HORIZONTE).map(r2),
       mesesCubiertos: s.mesesCubiertos,
       alertaQuiebre: s.alertaQuiebre,

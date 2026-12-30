@@ -1,14 +1,24 @@
 ---
-import PresupuestoComprasApp from './PresupuestoComprasApp';
+import PresupuestoComprasApp, { type Parte } from './PresupuestoComprasApp';
+
+interface Props {
+  parte: Parte;
+}
+const { parte } = Astro.props;
+const titulo = parte === 'mas' ? 'Presupuesto de compras en más' : 'Presupuesto de compras en menos';
+const cual =
+  parte === 'mas'
+    ? 'Solo la parte que se compra en más (con factura).'
+    : 'Solo la parte que se compra en menos (sin factura).';
 ---
 
 <div>
   <header class="mb-6">
-    <h2 class="text-lg font-semibold text-slate-100">Presupuesto de compras</h2>
+    <h2 class="text-lg font-semibold text-slate-100">{titulo}</h2>
     <p class="mt-1 text-sm text-slate-400">
-      Cada insumo con su política, su stock y lo que hay que comprar mes a mes (la hoja ABC de la planilla Presupuesto_MP_Compras), con datos de Odoo de hoy. Elegí en «Ver por mes» qué serie mirar: OC a emitir, compra al llegar, consumo, stock al cierre o pago. Abajo podés editar el plan de producción para ver un escenario.
+      {cual} De cada insumo, el % en menos sale del campo «Porcentaje» de la ficha de su proveedor en Odoo (pestaña Ventas y compras); sin % cargado, todo va en más. Cada insumo con su política, su stock y lo que hay que comprar mes a mes (la hoja ABC de la planilla Presupuesto_MP_Compras), con datos de Odoo de hoy. Elegí en «Ver por mes» qué serie mirar: OC a emitir, compra al llegar, consumo, stock al cierre o pago. Abajo podés editar el plan de producción para ver un escenario.
     </p>
   </header>
 
-  <PresupuestoComprasApp client:only="react" />
+  <PresupuestoComprasApp client:only="react" parte={parte} />
 </div>

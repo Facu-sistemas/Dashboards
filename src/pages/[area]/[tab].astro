@@ -116,6 +116,8 @@ if (areaSlug === 'finanzas' && tabSlug === 'numeros') return Astro.redirect(`/fi
 // Piezas sin orden pasó a Más Detalles (una sola pestaña): la URL vieja baja directo a esa sección.
 if (areaSlug === 'manufactura' && tabSlug === 'piezas-sin-orden') return Astro.redirect('/manufactura/mas-detalles#piezas', 301);
 if (areaSlug === 'compras' && (tabSlug === 'compras-mp' || tabSlug === 'resumen')) return Astro.redirect(`/compras/cumplimiento-presupuesto${Astro.url.search}`, 302);
+// Presupuesto de compras se dividió en más (con factura) y menos (sin factura): la URL vieja va al de más.
+if (areaSlug === 'compras' && tabSlug === 'presupuesto-compras') return Astro.redirect(`/compras/presupuesto-compras-mas${Astro.url.search}`, 302);
 // Descargas de Compras ya no se usa: pasó a Test > Pruebas (sin borrar). 302 por si vuelve.
 if (areaSlug === 'compras' && tabSlug === 'rotacion-gasto') return Astro.redirect('/test/rotacion-gasto', 302);
 const area = getArea(areaSlug!);
@@ -153,7 +155,8 @@ const bloqueada = mantenimiento !== undefined && Astro.locals.usuario!.rol !== '
   {area.slug === 'comercial' && tabSlug === 'costos' && <CostosTab />}
   {area.slug === 'comercial' && tabSlug === 'desarrollo-producto' && <DesarrolloProductoTab />}
   {area.slug === 'compras' && tabSlug === 'plan-compras-mp' && <PlanComprasMpTab />}
-  {area.slug === 'compras' && tabSlug === 'presupuesto-compras' && <PresupuestoComprasTab />}
+  {area.slug === 'compras' && tabSlug === 'presupuesto-compras-mas' && <PresupuestoComprasTab parte="mas" />}
+  {area.slug === 'compras' && tabSlug === 'presupuesto-compras-menos' && <PresupuestoComprasTab parte="menos" />}
   {area.slug === 'compras' && tabSlug === 'reabastecimiento-odoo' && <ReabastecimientoTab />}
   {area.slug === 'comercial' && tabSlug === 'salud-cartera' && <CarteraClientesTab />}
   {area.slug === 'manufactura' && tabSlug === 'mas-detalles' && <MasDetallesTab />}

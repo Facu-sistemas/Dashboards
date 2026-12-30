@@ -61,6 +61,8 @@ export interface EntradaInsumo {
   precioPrincipal?: number;
   precioRespaldo?: number;
   precioOc?: number;
+  /** Parte de la compra que va «en menos» (sin factura), de 0 a 1: % de la ficha del proveedor en Odoo. Sin dato = 0 (todo en más). */
+  pctMenos?: number;
 }
 
 export interface ParametrosMotor {
@@ -105,6 +107,9 @@ export interface SalidaInsumo {
   pctEmitir: number;
   /** 14 meses: pago ($) de cada mes (con IVA en las compras +, lo ya pagado de las OC en camino descontado). */
   pago: number[];
+  /** El mismo pago separado por el % en menos del proveedor: la parte en más (con IVA salvo importación) y la parte en menos (sin IVA). */
+  pagoMas: number[];
+  pagoMenos: number[];
   consumoSemanal: number;
   seguridadU: number;
   puntoPedidoU: number;
@@ -298,41 +303,52 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const pPrin = e.precioPrincipal ?? e.costo;
     const pResp = e.precioRespaldo ?? e.costo;
     const pOc = e.precioOc ?? e.costo;
-    const pago: number[] = [];
-    for (let j = 0; j < N_PAGO - 1; j++) {
-      let t12 = 0;
-      for (let k = 0; k < N_COMPRA; k++) {
-        const base = pPrin * (compra[k]! - resp[k]!);
-        if (cae(k + mesesPago, j)) t12 += (1 - pctEmitir) * base;
-        if (cae(k - leadMeses, j)) t12 += pctEmitir * base;
+    // fr = parte de la compra que se cuenta (1 = todo); iv = qué IVA lleva: 'tipo' como siempre (según compraTipo), 'si' con IVA salvo importación, 'no' sin IVA.
+    const calcPago = (fr: number, iv: 'tipo' | 'si' | 'no'): number[] => {
+      const conIva = iv === 'tipo' ? compraTipo === '+' : iv === 'si' ? compraTipo !== 'Importación' : false;
+      const ivaOc = iv === 'no' ? 1 : factorIvaOc;
+      const ivaResp = iv === 'no' ? 1 : respaldo === 'Local' ? 1 + iva : 1;
+      const pago: number[] = [];
+      for (let j = 0; j < N_PAGO - 1; j++) {
+        let t12 = 0;
+        for (let k = 0; k < N_COMPRA; k++) {
+          const base = pPrin * (compra[k]! - resp[k]!);
+          if (cae(k + mesesPago, j)) t12 += (1 - pctEmitir) * base;
+          if (cae(k - leadMeses, j)) t12 += pctEmitir * base;
+        }
+        let t3 = 0;
+        for (let i = 0; i < N_OC_LLEGAN; i++) if (i + mesesPagoOc === j) t3 += e.ocLlegan[i]!;
+        let t4 = 0;
+        for (let k = 0; k < N_COMPRA; k++) if (k + mesesPagoResp === j) t4 += resp[k]!;
+        const factorIva = conIva ? 1 + iva : 1;
+        pago.push(fr * (factorIva * t12 + faltaPagar * ivaOc * pOc * t3 + ivaResp * pResp * t4));
       }
-      let t3 = 0;
-      for (let i = 0; i < N_OC_LLEGAN; i++) if (i + mesesPagoOc === j) t3 += e.ocLlegan[i]!;
-      let t4 = 0;
-      for (let k = 0; k < N_COMPRA; k++) if (k + mesesPagoResp === j) t4 += resp[k]!;
-      const factorIva = compraTipo === '+' ? 1 + iva : 1;
-      pago.push(factorIva * t12 + faltaPagar * factorIvaOc * pOc * t3 + (respaldo === 'Local' ? 1 + iva : 1) * pResp * t4);
-    }
-    // Última columna, «Posterior»: lo que se paga después de los 13 meses (total de las compras del horizonte, las OC en camino y el respaldo, menos lo ya contado).
-    {
-      const factorIva = compraTipo === '+' ? 1 + iva : 1;
-      const compraHorizonteU = compra.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0);
-      const respHorizonte = resp.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0);
-      const ocTotal = e.ocLlegan.reduce((a, v) => a + v, 0);
-      let tardias = 0;
-      for (let k = N_OC_EMITIR; k < N_COMPRA; k++) {
-        const base = pPrin * (compra[k]! - resp[k]!);
-        if (k - leadMeses <= N_OC_EMITIR - 1) tardias += pctEmitir * base;
-        if (k + mesesPago <= N_OC_EMITIR - 1) tardias += (1 - pctEmitir) * base;
+      // Última columna, «Posterior»: lo que se paga después de los 13 meses (total de las compras del horizonte, las OC en camino y el respaldo, menos lo ya contado).
+      {
+        const factorIva = conIva ? 1 + iva : 1;
+        const compraHorizonteU = compra.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0);
+        const respHorizonte = resp.slice(0, N_OC_EMITIR).reduce((a, v) => a + v, 0);
+        const ocTotal = e.ocLlegan.reduce((a, v) => a + v, 0);
+        let tardias = 0;
+        for (let k = N_OC_EMITIR; k < N_COMPRA; k++) {
+          const base = pPrin * (compra[k]! - resp[k]!);
+          if (k - leadMeses <= N_OC_EMITIR - 1) tardias += pctEmitir * base;
+          if (k + mesesPago <= N_OC_EMITIR - 1) tardias += (1 - pctEmitir) * base;
+        }
+        pago.push(
+          fr * (factorIva * pPrin * (compraHorizonteU - respHorizonte) + faltaPagar * ivaOc * pOc * ocTotal + ivaResp * pResp * respHorizonte + factorIva * tardias)
+            - pago.reduce((a, v) => a + v, 0),
+        );
       }
-      pago.push(
-        factorIva * pPrin * (compraHorizonteU - respHorizonte) + faltaPagar * factorIvaOc * pOc * ocTotal + (respaldo === 'Local' ? 1 + iva : 1) * pResp * respHorizonte
-          - pago.reduce((a, v) => a + v, 0) + factorIva * tardias,
-      );
-    }
+      return pago;
+    };
+    const pago = calcPago(1, 'tipo');
+    const pm = Math.min(1, Math.max(0, e.pctMenos ?? 0));
+    const pagoMas = calcPago(1 - pm, 'si');
+    const pagoMenos = calcPago(pm, 'no');
 
     return {
-      compraTipo, diasPago, pctEmitir, pago,
+      compraTipo, diasPago, pctEmitir, pago, pagoMas, pagoMenos,
       abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,
       consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,
     };

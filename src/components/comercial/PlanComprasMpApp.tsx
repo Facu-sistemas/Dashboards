@@ -604,7 +604,7 @@ function Contenido() {
         </p>
       </section>
 
-      <p className="text-xs text-slate-500">El plan de producción, la política de inventario y las excepciones se ven y se editan en Compras › Presupuesto de compras (abajo de todo).</p>
+      <p className="text-xs text-slate-500">El plan de producción, la política de inventario y las excepciones se ven y se editan en Compras › Presupuesto de compras + o − (abajo de todo).</p>
     </div>
   );
 }
