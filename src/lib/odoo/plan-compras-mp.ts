@@ -15,7 +15,7 @@ import { getObjetivosGerencia } from './gerencia-objetivos';
 import { getDiasHabiles } from './business-calendar';
 import { getBaseInsumos, type InsumoBase } from './base-insumos';
 import { ocsPendientes } from './aviso-quiebre-vivo';
-import { leerDeudaProveedoresMp, type DeudaInsumo } from './deuda-proveedores-mp';
+import { deudaDesdeExcel, DEUDA_EXCEL_FECHA, type DeudaInsumo } from '../deuda-proveedores-excel';
 import { indexar, plano } from './presupuesto-mp-vivo';
 import {
   CONSUMO_COLCHONES_CATEG_IDS,
@@ -659,9 +659,10 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const etiqMesSig = etiquetaMes(mesesMotor[1]!);
   const etiqHistoria = `${etiquetaMes(historiaMeses[0]!)} a ${etiquetaMes(historiaMeses[historiaMeses.length - 1]!)}`;
 
-  // Lo que se debe a los proveedores de materia prima (facturas sin pagar en Odoo), por insumo y mes de pago: + Frontera Living, − Presupuesto.
-  const deuda = await conCache(`deuda-mp:${hoy}`, avisos, () => leerDeudaProveedoresMp(new Map(insumos.map((i) => [i.productId, i.categoria])), mesesMotor))
-    .catch((err: unknown) => { avisos.push(`No se pudo leer lo que se debe a los proveedores (facturas sin pagar de Odoo): ${err instanceof Error ? err.message : err}`); return new Map<number, DeudaInsumo>(); });
+  // Lo que se debe a los proveedores: tal cual los Excel «Pagos por mes» de Compras (datos fijos, no se lee Odoo), por insumo y mes de pago:
+  // + Frontera Living, − Presupuesto. Lo que no es materia prima va a «Otros».
+  const { porInsumo: deuda, otros: deudaOtros } = deudaDesdeExcel(new Set(insumos.map((i) => i.productId)), mesesMotor);
+  const redDeuda = (d: DeudaInsumo) => ({ mas: d.mas.map((v) => Math.round(v)), menos: d.menos.map((v) => Math.round(v)), facturas: d.facturas.map((x) => ({ ...x, importe: Math.round(x.importe) })) });
 
   const filas: FilaInsumo[] = insumos.map((i, k) => {
     const e = entradas[k]!;
@@ -797,7 +798,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       presupuestoPagoOcSinIva: s.presupuestoPagoOcSinIva.map((v) => Math.round(v)),
       presupuestoOcUMas: s.presupuestoOcUMas.map((v) => Math.round(v * 1000) / 1000),
       presupuestoOcUMenos: s.presupuestoOcUMenos.map((v) => Math.round(v * 1000) / 1000),
-      ...(dd ? { deudaMas: dd.mas.map((v) => Math.round(v)), deudaMenos: dd.menos.map((v) => Math.round(v)), deudaFacturas: dd.facturas.map((x) => ({ ...x, importe: Math.round(x.importe) })) } : {}),
+      ...(dd ? (({ mas, menos, facturas }) => ({ deudaMas: mas, deudaMenos: menos, deudaFacturas: facturas }))(redDeuda(dd)) : {}),
       presupuestoUMenos: s.presupuestoUMenos.map(r2),
       ocLleganMenos: s.ocLleganMenos.map(r2),
       respaldo: s.respaldo.slice(0, MESES_HORIZONTE).map(r2),
@@ -840,6 +841,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     politicaOrigen: { editada: politica.editada, actualizadoPor: politica.actualizadoPor, actualizadoEn: politica.actualizadoEn, tablaDisponible: politica.tablaDisponible },
     excepciones: politica.excepciones,
     tipoCambioUsd,
+    deudaOtros: redDeuda(deudaOtros),
+    deudaFecha: DEUDA_EXCEL_FECHA,
     preciosEditablesDisponible: preciosEd.disponible,
     avisos,
     sinCruce,

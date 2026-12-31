@@ -5,7 +5,7 @@ import { useApiQuery } from '@/components/dashboard/useApiQuery';
 import LastUpdated from '@/components/shared/LastUpdated';
 import Tip from '@/components/shared/Tip';
 import { descargarCsv } from '@/components/finanzas-test/ui';
-import type { FilaInsumo, PlanComprasMp, PlanMes, PrecioCompra } from '@/lib/plan-compras-mp-tipos';
+import type { DeudaFacturaFila, FilaInsumo, PlanComprasMp, PlanMes, PrecioCompra } from '@/lib/plan-compras-mp-tipos';
 import { COLOR_ESTADO, Th } from './PlanComprasMpApp';
 import PlanComprasPolitica, { ConFuente } from './PlanComprasPolitica';
 import type { ExportPresupuesto } from './presupuesto-compras-export';
@@ -91,20 +91,21 @@ const SIGNO: Record<Parte, string> = { mas: '+', menos: '−' };
 const NOMBRE_PARTE: Record<Parte, string> = { mas: 'más', menos: 'menos' };
 /** Series que no se dividen: consumo y stock son físicos, no dependen de cómo se factura. */
 const TIP_DEUDA = (parte: Parte) =>
-  `Lo que ya se les debe a los proveedores de materia prima: facturas de proveedor publicadas en Odoo con saldo sin pagar, de la empresa ${parte === 'menos' ? 'Presupuesto (pestaña −)' : 'Frontera Living (pestaña +)'}. Cada vencimiento se reparte entre los insumos de la factura según el peso de cada línea; lo que no es materia prima (servicios, consumibles, reventa) queda afuera. Con el tilde, en «Presupuesto ($)» y «Pago» cada celda abre una segunda línea: en rojo lo que se debe que vence ese mes (lo vencido, en el primer mes que se muestra) y entre paréntesis el total, el valor del mes más lo que se debe. Además aparece la columna «Se debe» con el total de cada insumo. No se pisa con el presupuesto: eso es lo que todavía no llegó; esto, lo que ya llegó y se facturó.`;
+  `Lo que ya se les debe a los proveedores, tal cual el Excel «Pagos por mes» de ${parte === 'menos' ? 'Presupuesto (pestaña −)' : 'Frontera Living (pestaña +)'} que pasó Compras (número fijo, no se actualiza solo desde Odoo). Cada factura se reparte entre sus insumos según el peso de cada línea; lo que no es materia prima (imprenta, precintos, servicios…) va a la fila «Otros», así el total da igual que el Excel. Con el tilde, en «Presupuesto ($)» y «Pago» cada celda abre una segunda línea: en rojo lo que se debe en ese mes (el «Mes de pago» del Excel) y entre paréntesis el total, el valor del mes más lo que se debe. Además aparece la columna «Se debe» con el total de cada insumo. No se pisa con el presupuesto: eso es lo que todavía no llegó; esto, lo que ya llegó y se facturó.`;
 
-function explicarDeuda(f: FilaInsumo, parte: Parte, etiquetas: string[], primerVisible: number, nm: number): string {
+function explicarDeuda(f: { nombre: string; deudaFacturas?: DeudaFacturaFila[] }, parte: Parte, etiquetas: string[], primerVisible: number, nm: number, fecha = ''): string {
   const signo = parte === 'menos' ? '−' : '+';
   const fs = (f.deudaFacturas ?? []).filter((x) => x.parte === signo);
-  if (!fs.length) return `${f.nombre}: no hay facturas sin pagar de este insumo en ${parte === 'menos' ? 'Presupuesto' : 'Frontera Living'}.`;
+  const excel = `Excel «Pagos por mes - ${parte === 'menos' ? 'Presupuesto' : 'Frontera Living'}» de Compras${fecha ? ` (${fecha})` : ''}`;
+  if (!fs.length) return `${f.nombre}: no hay facturas de este insumo en el ${excel}.`;
   const total = fs.reduce((a, x) => a + x.importe, 0);
-  const l = [`Se debe de ${f.nombre} en ${parte === 'menos' ? 'Presupuesto (sin factura)' : 'Frontera Living (con factura)'}: $${N(total)}`, 'Facturas de proveedor publicadas en Odoo con saldo sin pagar (la parte de cada factura que le toca a este insumo):'];
+  const l = [`Se debe de ${f.nombre} en ${parte === 'menos' ? 'Presupuesto (sin factura)' : 'Frontera Living (con factura)'}: $${N(total)}`, `Facturas del ${excel}, tal cual (la parte de cada factura que le toca${f.nombre.startsWith('Otros') ? ' a lo que no es materia prima' : ' a este insumo'}):`];
   for (const x of fs.slice(0, 25)) {
     const mes = etiquetas[Math.min(nm - 1, Math.max(x.mes, primerVisible))] ?? '';
     l.push(`• ${x.factura} · ${x.proveedor || '—'} · vence ${x.vence ? x.vence.split('-').reverse().join('/') : 'sin fecha'} → se paga en ${mes}: $${N(x.importe)}`);
   }
   if (fs.length > 25) l.push(`… y ${fs.length - 25} más.`);
-  l.push('Lo vencido se cuenta en el primer mes que se muestra.');
+  l.push('El mes es el «Mes de pago» del Excel. Número fijo: cambia cuando Compras pase un Excel nuevo.');
   return l.join('\n');
 }
 
@@ -213,13 +214,16 @@ function Contenido({ parte }: { parte: Parte }) {
   // Lo que se debe a los proveedores (facturas sin pagar de Odoo, materia prima) de esta pestaña, por mes de pago.
   // Lo vencido viene en el mes en curso; si ese mes no se muestra en la tabla del año, se pasa al primero que se muestra. Lo posterior, al último.
   const primerVisible = idxAnio[0] ?? 0;
-  const deudaParte = (f: FilaInsumo): number[] => {
-    const d = (parte === 'menos' ? f.deudaMenos : f.deudaMas) ?? [];
+  const deudaParteArr = (d: number[]): number[] => {
     const out = Array.from({ length: nm }, () => 0);
     d.forEach((x, i) => { const j = Math.min(nm - 1, Math.max(i, primerVisible)); out[j]! += x; });
     return out;
   };
+  const deudaParte = (f: FilaInsumo): number[] => deudaParteArr((parte === 'menos' ? f.deudaMenos : f.deudaMas) ?? []);
   const deudaTotal = (f: FilaInsumo) => sum((parte === 'menos' ? f.deudaMenos : f.deudaMas) ?? [], (x) => x);
+  // Fila «Otros»: lo del Excel que no es materia prima del plan.
+  const otrosArr = deudaParteArr((parte === 'menos' ? data?.deudaOtros?.menos : data?.deudaOtros?.mas) ?? []);
+  const otrosTotal = sum(otrosArr, (x) => x);
   // Con el tilde, en las series de pago en $ cada celda abre una segunda línea: lo que se debe que vence ese mes (en rojo) y el total (presupuesto + deuda).
   const sumaDeuda = (s: Serie) => verDeuda && SERIES_CON_DEUDA.includes(s);
   const serieV = (f: FilaInsumo, s: Serie = serie): number[] => serieDe(f, s, nm, parte);
@@ -278,8 +282,8 @@ function Contenido({ parte }: { parte: Parte }) {
   const fmtSerie = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? `$${N(x)}` : D(x));
   const totalesMes = meses.map((_, i) => sum(filasOc, (f) => serieV(f)[i] ?? 0));
   const visibles = filas.slice(0, limite);
-  const deudaTab = sum(data.filas, (f) => deudaTotal(f));
-  const deudaVisible = sum(filasOc, (f) => deudaTotal(f));
+  const deudaTab = sum(data.filas, (f) => deudaTotal(f)) + otrosTotal;
+  const deudaVisible = sum(filasOc, (f) => deudaTotal(f)) + otrosTotal;
   const visiblesOc = filasOc.slice(0, limiteOc);
 
   const ENCABEZADO = ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Respaldo', 'Proveedor', `% en ${SIGNO[parte]}`, 'Plazo de pago (días)', 'Costo ($)', 'Lead time (días)', 'Seguridad (sem)', 'Punto de pedido (sem)', 'Múltiplo de compra (u)', 'Mínimo por compra (u)', '% por respaldo', 'Punto de pedido (u)', 'Stock hoy (u)', 'Stock hoy ($)', 'Estado del stock'];
@@ -441,16 +445,17 @@ function Contenido({ parte }: { parte: Parte }) {
       </div>
     );
   };
-  const deudaMesTot = idxAnio.map((i) => (sumaDeuda(serie) ? sum(filasOc, (f) => deudaParte(f)[i] ?? 0) : 0));
+  const deudaMesTot = idxAnio.map((i) => (sumaDeuda(serie) ? sum(filasOc, (f) => deudaParte(f)[i] ?? 0) + (otrosArr[i] ?? 0) : 0));
   const ctxExp = { meses, tipoCambioUsd: data.tipoCambioUsd, historia: data.historia, parte };
   const fmtVal = (x: number) => (def.pesos ? `$${N(x)}` : D(x));
   /** Cuenta detrás de cada celda de los cuadros de abajo. Clave: «s|id|mes» (serie), «t|id|año» (total), «p|id|columna» (política). */
   const explicar = (clave: string): string | null => {
     const [tipoC, id, resto] = clave.split('|');
     const f = porId.get(Number(id));
+    if (tipoC === 'd' && id === '0') return explicarDeuda({ nombre: 'Otros (no materia prima)', deudaFacturas: data.deudaOtros?.facturas }, parte, meses.map((m) => m.etiqueta), primerVisible, nm, data.deudaFecha);
     if (!f) return null;
     if (tipoC === 'p') return explicarPolitica(f, resto ?? '', nm);
-    if (tipoC === 'd') return explicarDeuda(f, parte, meses.map((m) => m.etiqueta), primerVisible, nm);
+    if (tipoC === 'd') return explicarDeuda(f, parte, meses.map((m) => m.etiqueta), primerVisible, nm, data.deudaFecha);
     if (tipoC === 's') {
       const k = Number(resto);
       const exacto = def.pesos ? `Valor exacto: $${N(serieV(f)[k] ?? 0)}\n\n` : '';
@@ -636,6 +641,17 @@ function Contenido({ parte }: { parte: Parte }) {
                   </tr>
                 );
               })}
+              {verDeuda && Math.abs(otrosTotal) >= 0.5 && (() => {
+                const dv = idxAnio.map((i) => otrosArr[i] ?? 0);
+                return (
+                  <tr className="border-b border-slate-800/60">
+                    <td className="sticky left-0 z-10 bg-slate-900 px-2 py-1 italic text-slate-400"><Tip text="Lo del Excel «Pagos por mes» que no es materia prima del plan (imprenta, precintos, servicios…). Está para que el total de lo que se debe dé igual que el Excel." className="block cursor-help">Otros (no materia prima)</Tip></td>
+                    {dv.map((y, k) => <td key={k} data-tip={`d|0|`} className={`${celAnio} cursor-help text-slate-600`}>—{sumaDeuda(serie) && lineaDeuda(0, y)}</td>)}
+                    <td data-tip={`d|0|`} className={`${celAnio} cursor-help text-slate-600`}>—{sumaDeuda(serie) && lineaDeuda(0, sum(dv, (y) => y))}</td>
+                    <td data-tip={`d|0|`} className={`${celAnio} cursor-help text-accent-amber`}>{Math.abs(otrosTotal) >= 100_000 ? `$${M(otrosTotal)}M` : `$${N(otrosTotal)}`}</td>
+                  </tr>
+                );
+              })()}
             </TbodyTip>
           </table>
         </div>

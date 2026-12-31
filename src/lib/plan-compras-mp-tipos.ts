@@ -210,7 +210,7 @@ export interface FilaInsumo {
   /** Lo que se debe a los proveedores de este insumo por mes de pago (facturas sin pagar de Odoo, solo materia prima): + Frontera Living, − Presupuesto. Lo vencido cae en el primer mes. */
   deudaMas?: number[];
   deudaMenos?: number[];
-  deudaFacturas?: { factura: string; proveedor: string; parte: '+' | '−'; vence: string; mes: number; importe: number }[];
+  deudaFacturas?: DeudaFacturaFila[];
   ocLleganMenos?: number[];
   diasPago: number;
   /** Parte de la compra que se paga al emitir la OC (0 a 1). */
@@ -313,6 +313,9 @@ export interface OcIgnoradas {
   totalLista: number;
 }
 
+/** Una factura del Excel «Pagos por mes» de Compras, en la parte que le toca a un insumo (o a «Otros»). */
+export interface DeudaFacturaFila { factura: string; proveedor: string; parte: '+' | '−'; vence: string; mesPago: string; mes: number; importe: number }
+
 export interface PlanComprasMp {
   generado: string;
   /** OC vencidas que se ignoran en el plan, presupuesto e inventario. */
@@ -327,6 +330,10 @@ export interface PlanComprasMp {
   excepciones: ExcepcionInsumo[];
   /** Pesos por dólar de Odoo (res.currency USD, inverse_rate). */
   tipoCambioUsd: number;
+  /** Lo que se debe del Excel «Pagos por mes» que no es materia prima del plan (fila «Otros»). */
+  deudaOtros?: { mas: number[]; menos: number[]; facturas: DeudaFacturaFila[] };
+  /** Fecha de los Excel de «Pagos por mes» cargados. */
+  deudaFecha?: string;
   /** false si falta crear la tabla de precios editados (docs/plan-compras-precios.sql). */
   preciosEditablesDisponible: boolean;
   avisos: string[];
