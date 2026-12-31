@@ -27,7 +27,7 @@ export interface ParametrosPolitica {
   claseBHasta: number;
   /** Meses cerrados de historia con los que se calcula el coeficiente de consumo. */
   mesesHistoria: number;
-  /** true: el lead time de cada insumo sin uno propio en la planilla es el «Plazo de entrega» de su proveedor en Odoo (si es > 0). Arranca apagado: con él, 480 insumos cambian de lead time respecto de la planilla. */
+  /** Ya no se usa (31/12/2026): el plazo de entrega de Odoo siempre le gana a la planilla. Queda por las políticas guardadas. */
   leadTimeDesdeOdoo: boolean;
   /** Drivers de grupo (hoja ABC, sección «Drivers»): cuánto se proyecta consumir por mes de cada grupo, que después se reparte entre sus insumos. */
   /** Pocket x18: unidades por mes. */

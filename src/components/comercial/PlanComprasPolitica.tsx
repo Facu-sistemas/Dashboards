@@ -64,7 +64,7 @@ export function explicacionPolitica(data: PlanComprasMp): string {
     `2) Consumo proyectado: coeficiente × el plan de Comercial de cada mes (${m[0]!.etiqueta} a ${m[m.length - 1]!.etiqueta}). Si Comercial cambia el plan en Odoo, cambia el consumo.`,
     `3) Clase ABC: consumo proyectado × costo de todo ese horizonte. Se ordenan los insumos de mayor a menor y se acumula: A hasta el ${Math.round(p.claseAHasta * 100)} % del total, B hasta el ${Math.round(p.claseBHasta * 100)} %, C el resto. Un A puede pasar a B el mes que viene si baja su consumo o el plan.`,
     `4) Seguridad y punto de pedido: se usa el consumo del mes que viene (${m[1]?.etiqueta ?? ''}) ÷ 4,33 = consumo semanal. Seguridad = semanas de la matriz (según origen y clase) × consumo semanal. Punto de pedido (= mínimo de Odoo) = (lead time + seguridad) × consumo semanal. Máximo = mínimo + 1 mes de consumo.`,
-    `5) Lead time de cada insumo: la excepción cargada acá; si no, el lead time propio de la planilla; si no, ${p.leadTimeDesdeOdoo ? 'el plazo de entrega del proveedor en Odoo; si no, ' : ''}el de la política por origen. Múltiplo y mínimo por compra: la excepción; si no, Odoo (múltiplo de la regla de reabastecimiento y cantidad mínima del proveedor, cuando son mayores que 1); si no, la planilla. Pasá el mouse por cada número para ver de dónde salió y qué dice cada fuente.`,
+    `5) Lead time de cada insumo: la excepción cargada acá; si no, el «Plazo de entrega» del proveedor en Odoo (ficha del producto › Compra) si es mayor que cero; si no, el lead time propio de la planilla; si no, el de la política por origen. Múltiplo y mínimo por compra: la excepción; si no, Odoo (múltiplo de la regla de reabastecimiento y cantidad mínima del proveedor, cuando son mayores que 1); si no, la planilla. Pasá el mouse por cada número para ver de dónde salió y qué dice cada fuente.`,
     `6) Plazo real: para cada insumo se mide en Odoo cuánto tardaron de verdad las OC del último año (de la confirmación al primer remito). Si 8 de cada 10 tardan bastante más que el lead time que usa el plan, aparece la bolita roja («llega tarde») y se puede cargar el plazo real como excepción con un clic.`,
   ].join('\n\n');
 }
@@ -263,10 +263,6 @@ export default function PlanComprasPolitica({ data, onGuardado }: { data: PlanCo
           <label className="flex items-center gap-2">
             <Tip text={`Cuántos meses cerrados se miran para el coeficiente de consumo. Hoy: ${data.historia.meses.join(', ')}.`} className="cursor-help border-b border-dotted border-slate-600">Meses de historia</Tip>
             <Campo editar={editando} inputMode="numeric" value={String(p.mesesHistoria)} onChange={(v) => setP({ ...p, mesesHistoria: Number(v) })} />
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" disabled={!editando} checked={p.leadTimeDesdeOdoo} onChange={(e) => setP({ ...p, leadTimeDesdeOdoo: e.target.checked })} />
-            <Tip text="Tildado: los insumos sin lead time propio en la planilla toman el «Plazo de entrega» de su proveedor en Odoo (ficha del producto › Compra), si es mayor que cero. Destildado: toman el de la política por origen (como la planilla). Antes de tildarlo conviene revisar esos plazos en Odoo: cambian el mínimo de muchos insumos. Una excepción siempre gana. Pasá el mouse por el lead time de cada insumo para ver qué dice Odoo." className="cursor-help border-b border-dotted border-slate-600">Lead time de cada insumo desde Odoo (plazo de entrega del proveedor)</Tip>
           </label>
           <div className="border-t border-slate-800 pt-2">
             <Tip text={TIP_DRIVERS} className="cursor-help border-b border-dotted border-slate-600 font-medium text-slate-200">Drivers de grupo</Tip>

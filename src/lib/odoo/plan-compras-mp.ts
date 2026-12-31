@@ -512,11 +512,11 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
 
     const ltRefs = `Odoo: ${provOdoo ? `${fmt(provOdoo.delay)} días («Plazo de entrega» del proveedor ${provOdoo.nombre})` : 'sin proveedor cargado'} · Planilla: ${num(pol.lt) > 0 ? `${fmt(pol.lt!)} días` : 'sin dato propio'} · Política ${abastBase}: ${fmt(P.leadTimeDias[abastBase])} días.`;
     let leadTime: Fuente;
-    // Orden: excepción > lead time propio que cargó Compras en la planilla > plazo de entrega del proveedor en Odoo (si la política lo habilita) > política por origen.
+    // Orden (pedido de Compras 31/12/2026): excepción > «Plazo de entrega» del proveedor en Odoo (si es > 0) > lead time propio de la planilla > política por origen.
     if (exc?.leadTimeDias != null) { pol.lt = exc.leadTimeDias; leadTime = { de: 'Excepción', detalle: `${fmt(exc.leadTimeDias)} días, cargados como excepción.${motivoExc} ${ltRefs}` }; }
-    else if (num(pol.lt) > 0) leadTime = { de: 'Planilla', detalle: `${fmt(pol.lt!)} días: lead time propio que cargó Compras en la hoja Datos de la planilla. ${ltRefs}` };
-    else if (P.leadTimeDesdeOdoo && provOdoo && provOdoo.delay > 0) { pol.lt = provOdoo.delay; leadTime = { de: 'Odoo', detalle: `${fmt(provOdoo.delay)} días: «Plazo de entrega» de ${provOdoo.nombre} en la ficha del producto (pestaña Compra). ${ltRefs}` }; }
-    else { pol.lt = undefined; leadTime = { de: 'Política', detalle: `${fmt(P.leadTimeDias[abastBase])} días: lead time de la política para ${abastBase}${P.leadTimeDesdeOdoo ? ' (Odoo no tiene plazo de entrega > 0)' : provOdoo && provOdoo.delay > 0 && provOdoo.delay !== P.leadTimeDias[abastBase] ? ` (Odoo dice ${fmt(provOdoo.delay)}: para usarlo, tildar «Lead time desde Odoo» en la política o cargar una excepción)` : ''}. ${ltRefs}` }; }
+    else if (provOdoo && provOdoo.delay > 0) { pol.lt = provOdoo.delay; leadTime = { de: 'Odoo', detalle: `${fmt(provOdoo.delay)} días: «Plazo de entrega» de ${provOdoo.nombre} en la ficha del producto (pestaña Compra). ${ltRefs}` }; }
+    else if (num(pol.lt) > 0) leadTime = { de: 'Planilla', detalle: `${fmt(pol.lt!)} días: Odoo no tiene plazo de entrega para ${provOdoo?.nombre ?? 'el proveedor'}; se usa el lead time propio de la planilla. ${ltRefs}` };
+    else { pol.lt = undefined; leadTime = { de: 'Política', detalle: `${fmt(P.leadTimeDias[abastBase])} días: lead time de la política para ${abastBase} (Odoo no tiene plazo de entrega > 0 ni la planilla un lead time propio). ${ltRefs}` }; }
 
     const muRefs = `Odoo: ${regla ? `múltiplo ${fmt(regla.multiplo)} en la regla de reabastecimiento` : 'sin regla de reabastecimiento'} · Planilla: ${num(pol.mu) > 0 ? fmt(pol.mu!) : 'sin múltiplo'}.`;
     let multiplo: Fuente;
