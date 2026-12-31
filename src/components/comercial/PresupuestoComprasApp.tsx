@@ -90,7 +90,27 @@ export type Parte = 'mas' | 'menos';
 const SIGNO: Record<Parte, string> = { mas: '+', menos: '−' };
 const NOMBRE_PARTE: Record<Parte, string> = { mas: 'más', menos: 'menos' };
 /** Series que no se dividen: consumo y stock son físicos, no dependen de cómo se factura. */
+const TIP_DEUDA = (parte: Parte) =>
+  `Lo que ya se les debe a los proveedores de materia prima: facturas de proveedor publicadas en Odoo con saldo sin pagar, de la empresa ${parte === 'menos' ? 'Presupuesto (pestaña −)' : 'Frontera Living (pestaña +)'}. Cada vencimiento se reparte entre los insumos de la factura según el peso de cada línea; lo que no es materia prima (servicios, consumibles, reventa) queda afuera. Con el tilde, en «Presupuesto ($)» y «Pago» cada celda abre una segunda línea: en rojo lo que se debe que vence ese mes (lo vencido, en el primer mes que se muestra) y entre paréntesis el neto, el valor del mes menos lo que se debe (con − si lo que se debe es mayor). Además aparece la columna «Se debe» con el total de cada insumo. No se pisa con el presupuesto: eso es lo que todavía no llegó; esto, lo que ya llegó y se facturó.`;
+
+function explicarDeuda(f: FilaInsumo, parte: Parte, etiquetas: string[], primerVisible: number, nm: number): string {
+  const signo = parte === 'menos' ? '−' : '+';
+  const fs = (f.deudaFacturas ?? []).filter((x) => x.parte === signo);
+  if (!fs.length) return `${f.nombre}: no hay facturas sin pagar de este insumo en ${parte === 'menos' ? 'Presupuesto' : 'Frontera Living'}.`;
+  const total = fs.reduce((a, x) => a + x.importe, 0);
+  const l = [`Se debe de ${f.nombre} en ${parte === 'menos' ? 'Presupuesto (sin factura)' : 'Frontera Living (con factura)'}: $${N(total)}`, 'Facturas de proveedor publicadas en Odoo con saldo sin pagar (la parte de cada factura que le toca a este insumo):'];
+  for (const x of fs.slice(0, 25)) {
+    const mes = etiquetas[Math.min(nm - 1, Math.max(x.mes, primerVisible))] ?? '';
+    l.push(`• ${x.factura} · ${x.proveedor || '—'} · vence ${x.vence ? x.vence.split('-').reverse().join('/') : 'sin fecha'} → se paga en ${mes}: $${N(x.importe)}`);
+  }
+  if (fs.length > 25) l.push(`… y ${fs.length - 25} más.`);
+  l.push('Lo vencido se cuenta en el primer mes que se muestra.');
+  return l.join('\n');
+}
+
 const SIN_DIVIDIR: Serie[] = ['consumoU', 'consumoP', 'stockCierreU'];
+/** Series de pago en $ a las que el tilde «Sumar lo que se debe» les agrega las facturas sin pagar. */
+const SERIES_CON_DEUDA: Serie[] = ['presupuestoP', 'pagoP'];
 /** Parte de la compra de este insumo que le toca a la pestaña (0 a 1). */
 const fraccion = (f: FilaInsumo, parte: Parte) => (parte === 'menos' ? f.pctMenos : 1 - f.pctMenos);
 const pctTxt = (x: number) => `${(Math.round(x * 1000) / 10).toLocaleString('es-AR')} %`;
@@ -163,6 +183,7 @@ function Contenido({ parte }: { parte: Parte }) {
   const [buscar, setBuscar] = useState('');
   const [serie, setSerie] = useState<Serie>('presupuestoP');
   const [soloConValor, setSoloConValor] = useState(false);
+  const [verDeuda, setVerDeuda] = useState(false);
   const [limite, setLimite] = useState(200);
   const [limiteOc, setLimiteOc] = useState(200);
   const [edit, setEdit] = useState<PlanEdit | null>(() => {
@@ -189,6 +210,19 @@ function Contenido({ parte }: { parte: Parte }) {
   })();
   const idxAnio = meses.map((m, i) => (m.mes.startsWith(anioPlan) ? i : -1)).filter((i) => i >= 0);
   const planOdoo = base?.meses ?? [];
+  // Lo que se debe a los proveedores (facturas sin pagar de Odoo, materia prima) de esta pestaña, por mes de pago.
+  // Lo vencido viene en el mes en curso; si ese mes no se muestra en la tabla del año, se pasa al primero que se muestra. Lo posterior, al último.
+  const primerVisible = idxAnio[0] ?? 0;
+  const deudaParte = (f: FilaInsumo): number[] => {
+    const d = (parte === 'menos' ? f.deudaMenos : f.deudaMas) ?? [];
+    const out = Array.from({ length: nm }, () => 0);
+    d.forEach((x, i) => { const j = Math.min(nm - 1, Math.max(i, primerVisible)); out[j]! += x; });
+    return out;
+  };
+  const deudaTotal = (f: FilaInsumo) => sum((parte === 'menos' ? f.deudaMenos : f.deudaMas) ?? [], (x) => x);
+  // Con el tilde, en las series de pago en $ cada celda abre una segunda línea: lo que se debe que vence ese mes (en rojo) y el neto (presupuesto − deuda).
+  const sumaDeuda = (s: Serie) => verDeuda && SERIES_CON_DEUDA.includes(s);
+  const serieV = (f: FilaInsumo, s: Serie = serie): number[] => serieDe(f, s, nm, parte);
 
   useEffect(() => {
     if (edit) window.localStorage.setItem(CLAVE_LOCAL, JSON.stringify(edit));
@@ -230,7 +264,7 @@ function Contenido({ parte }: { parte: Parte }) {
       .sort((a, b) => a.categoria.localeCompare(b.categoria, 'es') || (ORDEN_CLASE[a.clase] ?? 9) - (ORDEN_CLASE[b.clase] ?? 9) || b.consumoHorizontePesos - a.consumoHorizontePesos);
   }, [data, tipo, categoria, clase, origen, buscar, parte]);
   /** Cuadro de OC: los mismos filtros y, si se pide, solo los que tienen valor en la serie elegida. */
-  const filasOc = useMemo(() => (soloConValor ? filas.filter((f) => serieDe(f, serie, nm, parte).some((x) => Math.abs(x) > 0.004)) : filas), [filas, soloConValor, serie, nm, parte]);
+  const filasOc = useMemo(() => (soloConValor ? filas.filter((f) => serieV(f).some((x) => Math.abs(x) > 0.004)) : filas), [filas, soloConValor, serie, nm, parte]);
 
   const porId = useMemo(() => new Map((data?.filas ?? []).map((f) => [f.productId, f])), [data]);
 
@@ -242,8 +276,10 @@ function Contenido({ parte }: { parte: Parte }) {
   const def = { ...def0, tip: SIN_DIVIDIR.includes(serie) ? `${def0.tip} Esta serie no se divide en más y menos: es el consumo o el stock físico completo del insumo.` : `${def0.tip} ${tipParte(parte)}` };
   const conPct = data.filas.filter((f) => f.pctMenos > 0).length;
   const fmtSerie = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? `$${N(x)}` : D(x));
-  const totalesMes = meses.map((_, i) => sum(filasOc, (f) => serieDe(f, serie, nm, parte)[i] ?? 0));
+  const totalesMes = meses.map((_, i) => sum(filasOc, (f) => serieV(f)[i] ?? 0));
   const visibles = filas.slice(0, limite);
+  const deudaTab = sum(data.filas, (f) => deudaTotal(f));
+  const deudaVisible = sum(filasOc, (f) => deudaTotal(f));
   const visiblesOc = filasOc.slice(0, limiteOc);
 
   const ENCABEZADO = ['Insumo', 'Categoría', 'Clase', 'Unidad', 'Origen', 'Respaldo', 'Proveedor', `% en ${SIGNO[parte]}`, 'Plazo de pago (días)', 'Costo ($)', 'Lead time (días)', 'Seguridad (sem)', 'Punto de pedido (sem)', 'Múltiplo de compra (u)', 'Mínimo por compra (u)', '% por respaldo', 'Punto de pedido (u)', 'Stock hoy (u)', 'Stock hoy ($)', 'Estado del stock'];
@@ -253,7 +289,7 @@ function Contenido({ parte }: { parte: Parte }) {
       `presupuesto_compras_en_${parte}_${serie}.csv`,
       [...ENCABEZADO, ...meses.map((m) => `${def.label} ${m.etiqueta}`), 'Total', 'Motivo del inmovilizado', 'Falta para la seguridad ($)'],
       filas.map((f) => {
-        const v = serieDe(f, serie, nm, parte);
+        const v = serieV(f);
         return [...datosFila(f), ...v.map((x) => Math.round(x * 100) / 100), Math.round(sum(v, (x) => x) * 100) / 100, f.motivoInmovilizado, Math.round(f.faltaPesos)];
       }),
     );
@@ -275,7 +311,7 @@ function Contenido({ parte }: { parte: Parte }) {
     filas: filas.map((f) => ({ datos: [...datosFila(f), f.motivoInmovilizado, Math.round(f.faltaPesos)] })),
     encabezadoSerie: ['Insumo', 'Categoría'],
     filasSerie: filasOc.map((f) => {
-      const v = serieDe(f, serie, nm, parte);
+      const v = serieV(f);
       return { datos: [f.nombre, f.categoria], serie: idxAnio.map((i) => Math.round((v[i] ?? 0) * 100) / 100) };
     }),
     colsPesos: [9, 18, 21],
@@ -373,7 +409,7 @@ function Contenido({ parte }: { parte: Parte }) {
   const TIP_FALTA = 'Falta para la seguridad ($): en los insumos bajo la seguridad, (seguridad − stock de hoy) × costo. No descuenta las OC en camino.';
   const thMeses = meses.map((m, i) => <Th key={m.mes} tip={i === 0 ? `${def.tip} ${m.etiqueta} es el mes en curso.` : def.tip} className="bg-slate-900 text-right">{m.etiqueta}</Th>);
   const tdsMeses = (f: FilaInsumo) => {
-    const v = serieDe(f, serie, nm, parte);
+    const v = serieV(f);
     return (
       <>
         {v.map((x, i) => <td key={i} data-tip={`s|${f.productId}|${i}`} className={`${cel} cursor-help ${Math.abs(x) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtSerie(x)}</td>)}
@@ -393,6 +429,19 @@ function Contenido({ parte }: { parte: Parte }) {
   // En pesos, desde $100.000 se muestra en millones para que el cuadro entre en pantalla; el valor exacto va en el hover.
   const fmtAnio = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? (Math.abs(x) >= 100_000 ? `$${M(x)}M` : `$${N(x)}`) : D(x));
   const exactoAnio = (x: number) => (def.pesos && Math.abs(x) >= 100_000 ? `$${N(x)}` : undefined);
+  // Segunda línea de la celda con el tilde «Ver lo que se debe»: −deuda en rojo y, entre paréntesis, el neto (presupuesto − deuda; negativo con signo −).
+  const fmtPlata = (x: number, enM: boolean) => (enM || Math.abs(x) >= 100_000 ? `$${M(x)}M` : `$${N(x)}`);
+  const lineaDeuda = (valor: number, deuda: number, enM = false) => {
+    if (!sumaDeuda(serie) || Math.abs(deuda) < 0.5) return null;
+    const neto = valor - deuda;
+    return (
+      <div className="text-[10px] leading-tight">
+        <div className="text-accent-rose">−{fmtPlata(deuda, enM)}</div>
+        <div className={neto < 0 ? 'font-medium text-accent-rose' : 'text-slate-400'}>({neto < 0 ? '−' : ''}{fmtPlata(Math.abs(neto), enM)})</div>
+      </div>
+    );
+  };
+  const deudaMesTot = idxAnio.map((i) => (sumaDeuda(serie) ? sum(filasOc, (f) => deudaParte(f)[i] ?? 0) : 0));
   const ctxExp = { meses, tipoCambioUsd: data.tipoCambioUsd, historia: data.historia, parte };
   const fmtVal = (x: number) => (def.pesos ? `$${N(x)}` : D(x));
   /** Cuenta detrás de cada celda de los cuadros de abajo. Clave: «s|id|mes» (serie), «t|id|año» (total), «p|id|columna» (política). */
@@ -401,9 +450,10 @@ function Contenido({ parte }: { parte: Parte }) {
     const f = porId.get(Number(id));
     if (!f) return null;
     if (tipoC === 'p') return explicarPolitica(f, resto ?? '', nm);
+    if (tipoC === 'd') return explicarDeuda(f, parte, meses.map((m) => m.etiqueta), primerVisible, nm);
     if (tipoC === 's') {
       const k = Number(resto);
-      const exacto = def.pesos ? `Valor exacto: $${N(serieDe(f, serie, nm, parte)[k] ?? 0)}\n\n` : '';
+      const exacto = def.pesos ? `Valor exacto: $${N(serieV(f)[k] ?? 0)}\n\n` : '';
       const fr = fraccion(f, parte);
       const ocTxt = f.ocLista.length
         ? ` OC en camino: ${f.ocLista.slice(0, 5).map((o) => `${o.orden} (${o.proveedor || '—'}, ${pctTxt(o.pctMenos ?? 0)} en menos)`).join('; ')}${f.ocLista.length > 5 ? '…' : ''}.`
@@ -428,10 +478,14 @@ function Contenido({ parte }: { parte: Parte }) {
           : serie === 'pagoP'
           ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de las compras y OC del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\n\n`
           : `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} del total de abajo (en menos redondeado para arriba a unidades enteras; en más, el resto). ${f.pctMenosDetalle}\n\n`;
-      return exacto + nota + explicarCeldaSerie(f, serie, k, ctxExp);
+      const dk = sumaDeuda(serie) ? (deudaParte(f)[k] ?? 0) : 0;
+      const notaDeuda = Math.abs(dk) >= 0.5
+        ? (() => { const vk = serieV(f)[k] ?? 0; const neto = vk - dk; return `Línea roja: lo que se debe que vence este mes, $${N(dk)} (facturas sin pagar de Odoo; el detalle, en la columna «Se debe»).\nEntre paréntesis, el neto: $${N(vk)} − $${N(dk)} = ${neto < 0 ? `−$${N(-neto)} (negativo: lo que se debe supera lo de este mes)` : `$${N(neto)}`}.\n\n`; })()
+        : '';
+      return exacto + notaDeuda + nota + explicarCeldaSerie(f, serie, k, ctxExp);
     }
     if (tipoC === 't') {
-      const v = serieDe(f, serie, nm, parte);
+      const v = serieV(f);
       const idx = resto === 'anio' ? idxAnio : meses.map((_, i) => i);
       return explicarTotalFila(f, idx.map((i) => ({ etiqueta: meses[i]!.etiqueta, valor: v[i] ?? 0 })), fmtVal, resto === 'anio' ? `Total ${anioPlan}` : 'Total');
     }
@@ -505,6 +559,9 @@ function Contenido({ parte }: { parte: Parte }) {
             <span aria-label="Qué muestra cada serie" className="inline-flex h-6 w-6 cursor-help items-center justify-center rounded-full border border-slate-600 text-xs text-slate-300">?</span>
           </Tip>
           <label className="flex items-center gap-1.5 text-xs text-slate-400"><input type="checkbox" checked={soloConValor} onChange={(e) => setSoloConValor(e.target.checked)} />Solo insumos con «{def.label}» en algún mes</label>
+          <Tip text={TIP_DEUDA(parte)} className="inline-block">
+            <label className="flex cursor-help items-center gap-1.5 text-xs text-slate-400"><input type="checkbox" checked={verDeuda} onChange={(e) => setVerDeuda(e.target.checked)} />Ver lo que se debe <span className="text-slate-500">(facturas sin pagar · ${M(deudaTab)}M)</span></label>
+          </Tip>
           <span className="ml-auto text-xs text-slate-500">{N(filasOc.length)} insumos · dólar Odoo ${N(data.tipoCambioUsd)}</span>
         </div>
         {precioEdit && editado && (
@@ -540,23 +597,27 @@ function Contenido({ parte }: { parte: Parte }) {
               <col className="w-60" />
               {idxAnio.map((i) => <col key={i} />)}
               <col className="w-24" />
+              {verDeuda && <col className="w-24" />}
             </colgroup>
             <thead className="sticky top-0 z-20">
               <tr className="border-b border-slate-800 bg-slate-900">
                 <Th tip="Clic en el insumo para ver o editar el costo con el que se valoriza (punto ámbar = costo editado en la web)." className="sticky left-0 z-30 bg-slate-900 text-left">Insumo</Th>
                 {idxAnio.map((i) => <Th key={i} tip={tipAnio} className="bg-slate-900 text-right">{meses[i]!.etiqueta}</Th>)}
                 <Th tip={`Total ${anioPlan}: suma de los 12 meses.`} className="bg-slate-900 text-right">Total {anioPlan}</Th>
+                {verDeuda && <Th tip={TIP_DEUDA(parte)} className="bg-slate-900 text-right text-accent-amber">Se debe</Th>}
               </tr>
               <tr className="border-b border-slate-700 bg-slate-900 font-medium text-slate-100">
                 <td className="sticky left-0 z-30 bg-slate-900 px-2 py-1">Total ({N(filasOc.length)})</td>
-                {totalesAnio.map((x, k) => <td key={k} title={exactoAnio(x)} className={`${celAnio} bg-slate-900`}>{def.pesos ? `$${M(x)}M` : <span className="text-slate-500" title="Suma de unidades distintas: solo de referencia">{D(x)}</span>}</td>)}
-                <td className={`${celAnio} bg-slate-900`}>{def.pesos ? `$${M(sum(totalesAnio, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesAnio, (x) => x))}</span>}</td>
+                {totalesAnio.map((x, k) => <td key={k} title={exactoAnio(x)} className={`${celAnio} bg-slate-900`}>{def.pesos ? `$${M(x)}M` : <span className="text-slate-500" title="Suma de unidades distintas: solo de referencia">{D(x)}</span>}{lineaDeuda(x, deudaMesTot[k] ?? 0, true)}</td>)}
+                <td className={`${celAnio} bg-slate-900`}>{def.pesos ? `$${M(sum(totalesAnio, (x) => x))}M` : <span className="text-slate-500">{D(sum(totalesAnio, (x) => x))}</span>}{lineaDeuda(sum(totalesAnio, (x) => x), sum(deudaMesTot, (x) => x), true)}</td>
+                {verDeuda && <td title={`$${N(deudaVisible)}`} className={`${celAnio} bg-slate-900 text-accent-amber`}>${M(deudaVisible)}M</td>}
               </tr>
             </thead>
             <TbodyTip explicar={explicar} className="tabular-nums">
               {visiblesOc.map((f) => {
-                const v = serieDe(f, serie, nm, parte);
+                const v = serieV(f);
                 const va = idxAnio.map((i) => v[i] ?? 0);
+                const dv = sumaDeuda(serie) ? (() => { const d = deudaParte(f); return idxAnio.map((i) => d[i] ?? 0); })() : null;
                 const x = f.precioPrincipal;
                 const abrir = () => data.puedeEditar && data.preciosEditablesDisponible && setPrecioEdit({ productId: f.productId, rol: 'principal', precio: String(x.precio), moneda: x.moneda, motivo: x.editado?.motivo ?? '' });
                 return (
@@ -569,8 +630,9 @@ function Contenido({ parte }: { parte: Parte }) {
                         </button>
                       </Tip>
                     </td>
-                    {va.map((y, k) => <td key={k} data-tip={`s|${f.productId}|${idxAnio[k]}`} className={`${celAnio} cursor-help ${Math.abs(y) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtAnio(y)}</td>)}
-                    <td data-tip={`t|${f.productId}|anio`} className={`${celAnio} cursor-help font-medium text-slate-100`}>{fmtAnio(sum(va, (y) => y))}</td>
+                    {va.map((y, k) => <td key={k} data-tip={`s|${f.productId}|${idxAnio[k]}`} className={`${celAnio} cursor-help ${Math.abs(y) >= 0.005 ? 'text-slate-100' : 'text-slate-600'}`}>{fmtAnio(y)}{dv && lineaDeuda(y, dv[k] ?? 0)}</td>)}
+                    <td data-tip={`t|${f.productId}|anio`} className={`${celAnio} cursor-help font-medium text-slate-100`}>{fmtAnio(sum(va, (y) => y))}{dv && lineaDeuda(sum(va, (y) => y), sum(dv, (y) => y))}</td>
+                    {verDeuda && (() => { const dt = deudaTotal(f); return <td data-tip={`d|${f.productId}|`} className={`${celAnio} cursor-help ${Math.abs(dt) >= 0.5 ? 'text-accent-amber' : 'text-slate-600'}`}>{Math.abs(dt) >= 0.5 ? (Math.abs(dt) >= 100_000 ? `$${M(dt)}M` : `$${N(dt)}`) : '—'}</td>; })()}
                   </tr>
                 );
               })}

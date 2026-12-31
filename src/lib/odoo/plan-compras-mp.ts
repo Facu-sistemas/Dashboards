@@ -15,6 +15,7 @@ import { getObjetivosGerencia } from './gerencia-objetivos';
 import { getDiasHabiles } from './business-calendar';
 import { getBaseInsumos, type InsumoBase } from './base-insumos';
 import { ocsPendientes } from './aviso-quiebre-vivo';
+import { leerDeudaProveedoresMp, type DeudaInsumo } from './deuda-proveedores-mp';
 import { indexar, plano } from './presupuesto-mp-vivo';
 import {
   CONSUMO_COLCHONES_CATEG_IDS,
@@ -658,8 +659,13 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const etiqMesSig = etiquetaMes(mesesMotor[1]!);
   const etiqHistoria = `${etiquetaMes(historiaMeses[0]!)} a ${etiquetaMes(historiaMeses[historiaMeses.length - 1]!)}`;
 
+  // Lo que se debe a los proveedores de materia prima (facturas sin pagar en Odoo), por insumo y mes de pago: + Frontera Living, − Presupuesto.
+  const deuda = await conCache(`deuda-mp:${hoy}`, avisos, () => leerDeudaProveedoresMp(new Map(insumos.map((i) => [i.productId, i.categoria])), mesesMotor))
+    .catch((err: unknown) => { avisos.push(`No se pudo leer lo que se debe a los proveedores (facturas sin pagar de Odoo): ${err instanceof Error ? err.message : err}`); return new Map<number, DeudaInsumo>(); });
+
   const filas: FilaInsumo[] = insumos.map((i, k) => {
     const e = entradas[k]!;
+    const dd = deuda.get(i.productId);
     const s = salidas[k]!;
     const esReventa = /reventa/i.test(i.categoria);
     const origen: Origen = e.pol.o === 'China' ? 'China' : e.pol.o === 'Brasil' ? 'Brasil' : 'Local';
@@ -790,6 +796,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       presupuestoPagoOcSinIva: s.presupuestoPagoOcSinIva.map((v) => Math.round(v)),
       presupuestoOcUMas: s.presupuestoOcUMas.map((v) => Math.round(v * 1000) / 1000),
       presupuestoOcUMenos: s.presupuestoOcUMenos.map((v) => Math.round(v * 1000) / 1000),
+      ...(dd ? { deudaMas: dd.mas.map((v) => Math.round(v)), deudaMenos: dd.menos.map((v) => Math.round(v)), deudaFacturas: dd.facturas.map((x) => ({ ...x, importe: Math.round(x.importe) })) } : {}),
       presupuestoUMenos: s.presupuestoUMenos.map(r2),
       ocLleganMenos: s.ocLleganMenos.map(r2),
       respaldo: s.respaldo.slice(0, MESES_HORIZONTE).map(r2),

@@ -205,6 +205,10 @@ export interface FilaInsumo {
   presupuestoOcUMenos?: number[];
   /** Unidades en menos por mes: del presupuesto (OC con el % de su proveedor + compra nueva con el del principal) y de las OC por llegar. */
   presupuestoUMenos?: number[];
+  /** Lo que se debe a los proveedores de este insumo por mes de pago (facturas sin pagar de Odoo, solo materia prima): + Frontera Living, − Presupuesto. Lo vencido cae en el primer mes. */
+  deudaMas?: number[];
+  deudaMenos?: number[];
+  deudaFacturas?: { factura: string; proveedor: string; parte: '+' | '−'; vence: string; mes: number; importe: number }[];
   ocLleganMenos?: number[];
   diasPago: number;
   /** Parte de la compra que se paga al emitir la OC (0 a 1). */
