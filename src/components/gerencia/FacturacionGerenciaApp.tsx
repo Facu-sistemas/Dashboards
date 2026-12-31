@@ -10,7 +10,7 @@ import EvolutivoSemaforo from './EvolutivoSemaforo';
 import { fuenteDe } from './fuentes';
 import { NOTA_EQUIVALENCIA } from './equivalencias';
 import IngresoTicketTable from './IngresoTicketTable';
-import { CATEGORIAS_EQ, filasIngresoTicket, ticketsObjetivo, totalEqMensual, type PorCategoria } from '@/lib/equivalente-por-monto';
+import { CATEGORIAS_EQ, filasIngresoTicket, ticketsObjetivo, totalEqMensual, reventaSumaAlEq, type PorCategoria } from '@/lib/equivalente-por-monto';
 import FacturacionMontoChart from './FacturacionMontoChart';
 import CabeceraPeriodo from './CabeceraPeriodo';
 import { resumenCabecera } from './cabecera-calc';
@@ -138,15 +138,17 @@ function FacturacionGerenciaInner() {
           const unidadesAdm = Object.fromEntries(CATEGORIAS_EQ.map((c) => [c, data.real.categoriasAdm[c].unidades])) as PorCategoria<number[]>;
           // Si la planilla tiene la fila «Facturación equivalente Unidades», manda; si no, se sigue calculando por monto.
           const eqOdoo = data.equivalente;
-          const eqRealMonthly = eqOdoo ? eqOdoo.real : totalEqMensual(facturadoNeto, ticketObjetivo.sillones);
-          const eqObjMonthly = eqOdoo ? eqOdoo.objetivo : totalEqMensual(pesosObjetivo, ticketObjetivo.sillones);
+          const conReventa = reventaSumaAlEq(data.year);
+          const paraEq = (m: PorCategoria<number[]>) => (conReventa ? m : { ...m, reventa: [] });
+          const eqRealMonthly = eqOdoo ? eqOdoo.real : totalEqMensual(paraEq(facturadoNeto), ticketObjetivo.sillones);
+          const eqObjMonthly = eqOdoo ? eqOdoo.objetivo : totalEqMensual(paraEq(pesosObjetivo), ticketObjetivo.sillones);
           const totalEq = {
             real: idxs.reduce((a, i) => a + (eqRealMonthly[i] ?? 0), 0),
             obj: objetivoProrrateado(eqObjMonthly, data.diasTranscurridos, data.diasTotal, idxs),
           };
           const eqObjAnual = eqOdoo ? eqOdoo.objetivoAnual : eqObjMonthly.reduce((a, v) => a + v, 0);
           const filasIngreso = filasIngresoTicket({ unidades: unidadesAdm, ingreso: facturadoNeto, ticketObjetivo }, idxs).map((f) =>
-            eqOdoo ? { ...f, eq: sum(eqOdoo.porCategoria[f.clave], idxs) } : f,
+            eqOdoo ? { ...f, eq: sum(eqOdoo.porCategoria[f.clave], idxs) } : f.clave === 'reventa' && !conReventa ? { ...f, eq: 0 } : f,
           );
           const ticketSillonPeriodo = idxs.length > 0 ? (ticketObjetivo.sillones[idxs[idxs.length - 1]!] ?? 0) : 0;
 

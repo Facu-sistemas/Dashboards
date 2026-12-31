@@ -11,6 +11,13 @@ export const CATEGORIAS_EQ = ['sillones', 'colchones', 'block', 'reventa'] as co
 export type CategoriaEq = (typeof CATEGORIAS_EQ)[number];
 export type PorCategoria<T> = Record<CategoriaEq, T>;
 
+/** La reventa entra en el total equivalente recién desde este año: el plan 2026 no la contempla (criterio de Gerencia). */
+export const ANIO_EQ_CON_REVENTA = 2027;
+
+export function reventaSumaAlEq(year: number): boolean {
+  return year >= ANIO_EQ_CON_REVENTA;
+}
+
 /**
  * Ticket objetivo de cada mes = consensuado en $ del mes ÷ unidades del plan de venta del mes. Si un mes no tiene plan o
  * consensuado, se usa el ticket del año completo (Σ $ ÷ Σ unidades de los meses que sí lo tienen). 0 si no hay ningún mes.

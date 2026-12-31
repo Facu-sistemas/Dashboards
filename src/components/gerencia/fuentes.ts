@@ -56,7 +56,7 @@ function ventas(l: string): Fuente | null {
     };
   if (l.startsWith('total eq'))
     return {
-      real: 'Real: unidades vendidas (sillones en UE, colchones y reventa en unidades, block en kg) convertidas con la misma fórmula de la fila «Plan de venta equivalente Unidades» de la planilla. No cambia con la medida elegida.',
+      real: 'Real: unidades vendidas (sillones en UE, colchones y reventa en unidades, block en kg) convertidas con la misma fórmula de la fila «Plan de venta equivalente Unidades» de la planilla. La reventa suma recién desde 2027. No cambia con la medida elegida.',
       objetivo: `Objetivo: ${PLANILLA}, sección VENTAS CONSENSUADO, fila «Plan de venta equivalente Unidades».\n${PRORRATEO}`,
     };
   return null;
@@ -110,7 +110,7 @@ function facturacion(l: string): Fuente | null {
     };
   if (l.startsWith('total eq'))
     return {
-      real: `Real: fórmula de la fila «Facturación equivalente Unidades» aplicada a las unidades facturadas. Si la fila no está cargada: facturado $ de cada categoría (sin IVA ni recargo de flete, criterio de Administración) ÷ ticket objetivo de un sillón, sumadas las cuatro categorías: sillones, colchones, block y reventa. No cambia con la medida elegida.\n${TICKET_OBJ}`,
+      real: `Real: fórmula de la fila «Facturación equivalente Unidades» aplicada a las unidades facturadas. Si la fila no está cargada: facturado $ de cada categoría (sin IVA ni recargo de flete, criterio de Administración) ÷ ticket objetivo de un sillón, sumadas sillones, colchones y block, más reventa desde 2027. No cambia con la medida elegida.\n${TICKET_OBJ}`,
       objetivo: `Objetivo: fila «Facturación equivalente Unidades» del ${PLANILLA}. Si no está cargada, el consensuado $ de cada categoría ÷ el ticket objetivo de sillón.\n${PRORRATEO}`,
     };
   if (l.startsWith('total facturado'))

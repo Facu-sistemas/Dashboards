@@ -1,5 +1,6 @@
 import { fetchDashboardSnapshotOrLatestShare, getDashboardWriteDate, colLetterToIndex, type SheetDoc } from './spreadsheet-snapshot';
 import { valorDeCelda } from './formula-hoja';
+import { reventaSumaAlEq } from '@/lib/equivalente-por-monto';
 import { OdooError } from './types';
 import { getArgentinaTodayIso } from './oee';
 
@@ -297,7 +298,9 @@ export async function getObjetivosGerencia(year: number = Number(getArgentinaTod
     const convertir = (mes: number, cantidades: CantidadesPlan) => {
       // Con todo en cero tiene que dar cero: si no, la fórmula no depende solo de las cantidades y no sirve para el real.
       const base = evaluar(mes, { sillones: 0, colchones: 0, block: 0, reventa: 0 });
-      return base !== null && Math.abs(base) < 1e-6 ? evaluar(mes, cantidades) : null;
+      // Antes de 2027 la reventa real no suma: tampoco está en el objetivo de la planilla.
+      const usadas = reventaSumaAlEq(year) ? cantidades : { ...cantidades, reventa: 0 };
+      return base !== null && Math.abs(base) < 1e-6 ? evaluar(mes, usadas) : null;
     };
     return { mensual: values(equivalente), total: total(equivalente), convertir };
   };

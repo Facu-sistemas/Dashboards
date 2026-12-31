@@ -15,4 +15,4 @@ export const EQ_COL_PROD = 10;
  * Nota al pie de Ventas y Facturación. Desde 12/2026 el total equivalente de estas dos pestañas se calcula por monto (ver
  * lib/equivalente-por-monto.ts): ya no usa los factores EQ_COL / EQ_BLO, que siguen vigentes en el Tablero central.
  */
-export const NOTA_EQUIVALENCIA = 'Total equivalente = Σ por categoría (ingreso $ ÷ ticket objetivo de un sillón), con sillones, colchones, block y reventa. El ticket objetivo de sillón es fijo: consensuado $ ÷ unidades del plan de la planilla de Odoo.';
+export const NOTA_EQUIVALENCIA = 'Total equivalente = Σ por categoría (ingreso $ ÷ ticket objetivo de un sillón), con sillones, colchones y block, más reventa desde 2027. El ticket objetivo de sillón es fijo: consensuado $ ÷ unidades del plan de la planilla de Odoo.';

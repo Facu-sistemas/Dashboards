@@ -9,7 +9,7 @@ import VentasGerenciaKpiCard from './VentasGerenciaKpiCard';
 import EvolutivoSemaforo from './EvolutivoSemaforo';
 import { fuenteDe } from './fuentes';
 import IngresoTicketTable from './IngresoTicketTable';
-import { filasIngresoTicket, type PorCategoria } from '@/lib/equivalente-por-monto';
+import { filasIngresoTicket, reventaSumaAlEq, type PorCategoria } from '@/lib/equivalente-por-monto';
 import CabeceraPeriodo from './CabeceraPeriodo';
 import { resumenCabecera } from './cabecera-calc';
 import { anioActual, queryPorAnio, periodoActual, consensuadoDelPeriodo, idxsForPeriodo } from './PeriodPicker';
@@ -163,7 +163,7 @@ function VentasGerenciaInner() {
                   );
                 })}
                 <VentasGerenciaKpiCard label="Block (kg)" tip={fuenteDe('ventas', "Block (kg)")} real={block.real} objetivoProrrateado={block.obj} unidad="kg" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.block, data.objetivoTotalAnual.block)} />
-                <VentasGerenciaKpiCard label="Reventa $" tip={fuenteDe('ventas', "Reventa $")} real={reventa.real} objetivoProrrateado={reventa.obj} format="currency" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.reventa, data.objetivoTotalAnual.reventa)} />
+                <VentasGerenciaKpiCard label="Reventa $" tip={fuenteDe('ventas', "Reventa $")} real={reventa.real} objetivoProrrateado={reventa.obj} format="currency" consensuado={consensuadoDelPeriodo(periodo, data.objetivo.reventa, data.objetivoTotalAnual.reventa)} sinObjetivo={!reventaSumaAlEq(data.year)} nota={reventaSumaAlEq(data.year) ? undefined : 'Sin objetivo: no suma al total equivalente.'} />
                 <VentasGerenciaKpiCard
                   label="Total eq. sillones"
                   real={totalEq.real}
