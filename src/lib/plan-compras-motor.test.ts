@@ -104,3 +104,22 @@ describe('excepciones cargadas en la web', () => {
     todos.forEach((s, k) => { if (k !== i) expect(s.clase, fixture.insumos[k]!.n).toBe(out[k]!.clase); });
   });
 });
+
+describe('presupuesto en menos sale de las mismas unidades que la pestaña −', () => {
+  it('pesos en − = unidades en − (total del mes × %, redondeado para arriba) × costo, sin IVA', () => {
+    const conPct = entradas.map((e) => ({ ...e, pctMenos: 0.3, ocLlegan: [0, 0, 0, 0] as [number, number, number, number] }));
+    const res = calcularMotor(conPct, prm);
+    let probados = 0;
+    res.forEach((s, i) => {
+      const e = conPct[i]!;
+      if (!s.presupuesto.some((u) => u > 0)) return;
+      // El pago cuenta las compras de los 13 meses del horizonte (los meses 14 en adelante quedan afuera).
+      const uMenos = s.presupuesto.slice(0, 13).map((u) => Math.min(u, Math.ceil(u * 0.3 - 1e-9)));
+      const esperado = uMenos.reduce((a, u) => a + u, 0) * e.costo;
+      const total = s.presupuestoPagoMenos.reduce((a, v) => a + v, 0);
+      expect(cerca(total, esperado), `${e.pol.n}: ${total} vs ${esperado}`).toBe(true);
+      probados++;
+    });
+    expect(probados).toBeGreaterThan(50);
+  });
+});

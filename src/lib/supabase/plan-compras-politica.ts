@@ -35,6 +35,10 @@ export function normalizarParametros(raw: unknown): ParametrosPolitica {
     claseBHasta: numOr(r.claseBHasta, POLITICA.claseBHasta),
     mesesHistoria: numOr(r.mesesHistoria, POLITICA.mesesHistoria),
     leadTimeDesdeOdoo: typeof r.leadTimeDesdeOdoo === 'boolean' ? r.leadTimeDesdeOdoo : POLITICA.leadTimeDesdeOdoo,
+    pocketPorMes: numOr(r.pocketPorMes, POLITICA.pocketPorMes),
+    epsPorSemana: numOr(r.epsPorSemana, POLITICA.epsPorSemana),
+    pctSommier: numOr(r.pctSommier, POLITICA.pctSommier),
+    metrosTelaPorSillon: numOr(r.metrosTelaPorSillon, POLITICA.metrosTelaPorSillon),
   };
 }
 

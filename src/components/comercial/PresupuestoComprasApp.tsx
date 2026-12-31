@@ -387,7 +387,7 @@ function Contenido({ parte }: { parte: Parte }) {
   // En pesos, desde $100.000 se muestra en millones para que el cuadro entre en pantalla; el valor exacto va en el hover.
   const fmtAnio = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? (Math.abs(x) >= 100_000 ? `$${M(x)}M` : `$${N(x)}`) : D(x));
   const exactoAnio = (x: number) => (def.pesos && Math.abs(x) >= 100_000 ? `$${N(x)}` : undefined);
-  const ctxExp = { meses, tipoCambioUsd: data.tipoCambioUsd, historia: data.historia };
+  const ctxExp = { meses, tipoCambioUsd: data.tipoCambioUsd, historia: data.historia, parte };
   const fmtVal = (x: number) => (def.pesos ? `$${N(x)}` : D(x));
   /** Cuenta detrás de cada celda de los cuadros de abajo. Clave: «s|id|mes» (serie), «t|id|año» (total), «p|id|columna» (política). */
   const explicar = (clave: string): string | null => {
@@ -401,8 +401,10 @@ function Contenido({ parte }: { parte: Parte }) {
       const fr = fraccion(f, parte);
       const nota = SIN_DIVIDIR.includes(serie)
         ? ''
-        : serie === 'pagoP' || serie === 'presupuestoP'
-          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} ${serie === 'pagoP' ? 'de las compras y OC' : 'del presupuesto'} del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\nLa cuenta de abajo es la ${serie === 'pagoP' ? 'del pago completo' : 'del presupuesto completo, sin IVA'}.\n\n`
+        : serie === 'presupuestoP'
+          ? `Parte en ${NOMBRE_PARTE[parte]}: las mismas unidades que «Presupuesto (u)» de esta pestaña (el total de cada mes × ${pctTxt(f.pctMenos)} en menos, redondeado para arriba a unidades enteras; en más, el resto) × costo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. Se pagan según la condición del proveedor, así que la plata puede caer en otro mes que las unidades. ${f.pctMenosDetalle}\n\n`
+          : serie === 'pagoP'
+          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de las compras y OC del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\nLa cuenta de abajo es la del pago completo.\n\n`
           : `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} del total de abajo (en menos redondeado para arriba a unidades enteras; en más, el resto). ${f.pctMenosDetalle}\n\n`;
       return exacto + nota + explicarCeldaSerie(f, serie, k, ctxExp);
     }
@@ -700,7 +702,7 @@ function Contenido({ parte }: { parte: Parte }) {
             </button>
             <button type="button" disabled={!edit} onClick={() => { setEdit(null); setEscenario(null); }} className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800 disabled:opacity-50">Volver al plan de Odoo</button>
             {errorEsc && <span className="text-xs text-accent-rose">{errorEsc}</span>}
-            <span className="text-xs text-slate-500">{planOdoo[0]?.etiqueta} es el mes en curso: el cálculo toma solo la parte que falta del mes. Los parámetros de pocket, EPS y % de sommier vienen de la planilla (no se editan acá).</span>
+            <span className="text-xs text-slate-500">{planOdoo[0]?.etiqueta} es el mes en curso: el cálculo toma solo la parte que falta del mes. Pocket, EPS, % de sommier y metros de tela por sillón se editan abajo, en la política de inventario.</span>
           </div>
           {base && <PlanComprasPolitica data={base} onGuardado={alGuardarPolitica} />}
         </div>

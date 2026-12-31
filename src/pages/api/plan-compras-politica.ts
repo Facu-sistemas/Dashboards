@@ -30,11 +30,15 @@ function validarParametros(raw: unknown): ParametrosPolitica {
   if (out.claseBHasta <= out.claseAHasta) throw new ApiValidationError('El corte de la clase B tiene que ser mayor que el de la A');
   out.mesesHistoria = Math.round(numero(r.mesesHistoria, 'Meses de historia', 1, 12));
   out.leadTimeDesdeOdoo = r.leadTimeDesdeOdoo !== false;
+  out.pocketPorMes = numero(r.pocketPorMes, 'Pocket por mes', 0, 1e6);
+  out.epsPorSemana = numero(r.epsPorSemana, 'EPS por semana', 0, 1e6);
+  out.pctSommier = numero(r.pctSommier, '% de sommier', 0, 1);
+  out.metrosTelaPorSillon = numero(r.metrosTelaPorSillon, 'Metros de tela por sillón', 0, 1000);
   return out;
 }
 
 // POST /api/plan-compras-politica — solo Marly, Jacqueline y dev.
-//   { accion: 'parametros', datos }                → guarda la política (lead time, seguridad, ABC, meses de historia)
+//   { accion: 'parametros', datos }                → guarda la política (lead time, seguridad, ABC, meses de historia, drivers pocket/EPS/sommier/tela)
 //   { accion: 'excepcion', excepcion }             → guarda la excepción de un insumo (motivo obligatorio)
 //   { accion: 'borrar-excepcion', productId }      → la borra (vuelve a la regla general)
 export const POST: APIRoute = async ({ locals, request }) => {

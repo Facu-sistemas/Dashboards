@@ -1,7 +1,7 @@
 // Tipos y constantes del tab "Plan de ventas → compras de MP", sin dependencias de servidor: los usa también el navegador.
 
 export type Origen = 'Local' | 'Brasil' | 'China';
-export type Clase = 'A' | 'B' | 'C' | 'Sin consumo';
+export type Clase = 'A' | 'B' | 'C' | 'Sin consumo' | 'Nuevo';
 export const ESTADOS = [
   'Bajo seguridad · hay que pedir',
   'Bajo seguridad · cubierto con OC',
@@ -29,6 +29,15 @@ export interface ParametrosPolitica {
   mesesHistoria: number;
   /** true: el lead time de cada insumo sin uno propio en la planilla es el «Plazo de entrega» de su proveedor en Odoo (si es > 0). Arranca apagado: con él, 480 insumos cambian de lead time respecto de la planilla. */
   leadTimeDesdeOdoo: boolean;
+  /** Drivers de grupo (hoja ABC, sección «Drivers»): cuánto se proyecta consumir por mes de cada grupo, que después se reparte entre sus insumos. */
+  /** Pocket x18: unidades por mes. */
+  pocketPorMes: number;
+  /** EPS: unidades por semana (el cálculo lo pasa a mes × 52/12). */
+  epsPorSemana: number;
+  /** Sommier: fracción de las ventas de colchones que lleva sommier (0,15 = 15 %). */
+  pctSommier: number;
+  /** Tela living: metros por sillón equivalente producido. */
+  metrosTelaPorSillon: number;
 }
 
 /** Valores de arranque: los mismos de la hoja ABC de la planilla Presupuesto_MP_Compras (sección 2). */
@@ -44,6 +53,11 @@ export const POLITICA: ParametrosPolitica = {
   claseBHasta: 0.95,
   mesesHistoria: 4,
   leadTimeDesdeOdoo: false,
+  // Copiados de la planilla (parametros de src/data/plan-compras-politica.json): 600 pocket/mes, 150 EPS/semana, 15 % sommier, 10,2041 m por sillón.
+  pocketPorMes: 600,
+  epsPorSemana: 150,
+  pctSommier: 0.15,
+  metrosTelaPorSillon: 10.2041,
 };
 
 /** Excepción de un insumo (ej. MDF): cada campo cargado le gana a Odoo, a la planilla y a la política. */
@@ -125,6 +139,10 @@ export interface FilaInsumo {
   pctMenosDetalle: string;
   /** De dónde salió la condición de pago de las compras nuevas (término de Odoo, planilla o defecto). */
   condicionPago: string;
+  /** Condición de la parte en menos: término del proveedor en la empresa Presupuesto de Odoo (si no tiene, la misma que en más). */
+  condicionPagoMenos: string;
+  diasPagoMenos: number;
+  pctEmitirMenos: number;
   /** false si el insumo no está en la política cargada por Compras (entra como «Nuevo»). */
   enPolitica: boolean;
   metodo: string;

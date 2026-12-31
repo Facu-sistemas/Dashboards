@@ -70,3 +70,37 @@ describe('explicación del presupuesto', () => {
     expect(t).toContain('Condición del proveedor: todo al llegar.');
   });
 });
+
+describe('presupuesto ($) por pestaña', () => {
+  // 7 u en enero, 30 % en menos: en menos 3 u (2,1 redondeado para arriba), en más 4 u. Costo $5, al llegar.
+  const fm = { ...f, presupuesto: [7, 0, 0], presupuestoCierre: [0, 0, 0], ocLlegan: [0, 0, 0, 0], pctEmitir: 0, diasPago: 0, leadTimeDias: 30, pctMenos: 0.3,
+    presupuestoPagoMenos: [15, 0, 0, 0], presupuestoPagoMas: [24.2, 0, 0, 0], presupuestoPagoOc: [0, 0, 0, 0] } as unknown as FilaInsumo;
+  it('en menos explica solo las unidades en menos, sin IVA', () => {
+    const t = explicarCeldaSerie(fm, 'presupuestoP', 0, { ...ctx, parte: 'menos' as const });
+    expect(t).toContain('en menos (sin factura)');
+    expect(t).toContain('(3 × $5)');
+    expect(t).toContain('Total en menos = $0 + $15 = $15 sin IVA');
+  });
+  it('en más explica el resto, con IVA', () => {
+    const t = explicarCeldaSerie(fm, 'presupuestoP', 0, { ...ctx, parte: 'mas' as const });
+    expect(t).toContain('(4 × $5)');
+    expect(t).toContain('× 1,21 (IVA)');
+    expect(t).toContain('= $24 con IVA');
+  });
+});
+
+describe('condición de pago de la parte en menos', () => {
+  const fm = { ...f, presupuesto: [7, 0, 0], presupuestoCierre: [0, 0, 0], ocLlegan: [0, 0, 0, 0], pctEmitir: 0, diasPago: 20, leadTimeDias: 30, pctMenos: 0.3,
+    diasPagoMenos: 0, pctEmitirMenos: 0, condicionPago: '«PROVEEDORES - 20 dias» de Frontera Living.', condicionPagoMenos: '«PROVEEDORES - Contado» de la empresa Presupuesto.',
+    presupuestoPagoMenos: [15, 0, 0, 0], presupuestoPagoMas: [0, 24.2, 0, 0], presupuestoPagoOc: [0, 0, 0, 0] } as unknown as FilaInsumo;
+  it('en menos usa el término de la empresa Presupuesto', () => {
+    const t = explicarCeldaSerie(fm, 'presupuestoP', 0, { ...ctx, parte: 'menos' as const });
+    expect(t).toContain('todo al llegar');
+    expect(t).toContain('De dónde sale: «PROVEEDORES - Contado» de la empresa Presupuesto.');
+    expect(t).toContain('Total en menos = $0 + $15 = $15 sin IVA');
+  });
+  it('en más sigue con el de Frontera Living', () => {
+    const t = explicarCeldaSerie(fm, 'presupuestoP', 0, { ...ctx, parte: 'mas' as const });
+    expect(t).toContain('De dónde sale: «PROVEEDORES - 20 dias» de Frontera Living.');
+  });
+});

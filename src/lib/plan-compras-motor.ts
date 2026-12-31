@@ -9,7 +9,7 @@
 import { pagoPresupuesto, presupuestoUnidades } from './plan-compras-presupuesto';
 
 export type Abastecimiento = 'Local' | 'Brasil' | 'China' | 'China c/ respaldo local';
-export type ClaseAbc = 'A' | 'B' | 'C' | 'Sin consumo';
+export type ClaseAbc = 'A' | 'B' | 'C' | 'Sin consumo' | 'Nuevo';
 
 /** Una fila de la hoja Datos (columnas que carga Compras a mano) + múltiplo, mínimo y % por respaldo de la hoja ABC. */
 export interface PoliticaInsumo {
@@ -45,6 +45,9 @@ export interface PagoOcEnCamino {
   pagada: number;
   dias: number;
   iva: number;
+  /** Para el presupuesto: días de pago según la ficha del proveedor de cada OC (no el término de la OC). En más, el de Frontera Living; en menos, el de Presupuesto. */
+  diasPresu?: number;
+  diasPresuMenos?: number;
 }
 
 export interface EntradaInsumo {
@@ -58,6 +61,8 @@ export interface EntradaInsumo {
   /** Lo mismo, mes por mes (en el orden de la historia): solo para mostrar la cuenta del coeficiente. */
   consumoHistoricoMeses?: number[];
   proveedor?: ProveedorPago;
+  /** Condición de pago de la parte en menos (término del proveedor en la empresa Presupuesto de Odoo). Sin dato, la misma que «proveedor». */
+  proveedorMenos?: ProveedorPago;
   ocPago?: PagoOcEnCamino;
   /** Precios en pesos por unidad para el pago (si no vienen, se usa el costo): origen principal, respaldo y OC ya emitidas. */
   precioPrincipal?: number;
@@ -67,6 +72,8 @@ export interface EntradaInsumo {
   pctMenos?: number;
   /** true si el insumo se cuenta (unidades, pares…): sin lote, el presupuesto se redondea para arriba al entero. */
   unidadEntera?: boolean;
+  /** Insumo nuevo (menos de 3 meses con movimiento y primera entrada de stock hace menos de 2 meses): sin clase ABC, no entra al ranking. */
+  nuevo?: boolean;
 }
 
 export interface ParametrosMotor {
@@ -109,6 +116,9 @@ export interface SalidaInsumo {
   compraTipo: string;
   diasPago: number;
   pctEmitir: number;
+  /** Condición de la parte en menos (empresa Presupuesto): días de pago y % al emitir. */
+  diasPagoMenos: number;
+  pctEmitirMenos: number;
   /** 14 meses: pago ($) de cada mes (con IVA en las compras +, lo ya pagado de las OC en camino descontado). */
   pago: number[];
   /** El mismo pago separado por el % en menos del proveedor: la parte en más (con IVA salvo importación) y la parte en menos (sin IVA). */
@@ -200,20 +210,24 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
   });
 
   // 2) Clase ABC por consumo valorizado del horizonte (13 meses).
+  // Los insumos nuevos no tienen clase: no entran al ranking (su consumo todavía no es real).
   const horizontePesos = entradas.map((e, i) => consumos[i]!.slice(0, N_OC_EMITIR).reduce((s, v) => s + v, 0) * e.costo);
-  const total = horizontePesos.reduce((s, v) => s + v, 0);
-  const clases: ClaseAbc[] = horizontePesos.map((v) => {
+  const enRanking = horizontePesos.map((v, i) => (entradas[i]!.nuevo ? 0 : v));
+  const total = enRanking.reduce((s, v) => s + v, 0);
+  const clases: ClaseAbc[] = enRanking.map((v, i): ClaseAbc => {
+    if (entradas[i]!.nuevo) return 'Nuevo';
     if (v <= 0) return 'Sin consumo';
-    const acum = horizontePesos.reduce((s, w) => (w >= v ? s + w : s), 0) / total;
+    const acum = enRanking.reduce((s, w) => (w >= v ? s + w : s), 0) / total;
     return acum <= prm.claseAHasta ? 'A' : acum <= prm.claseBHasta ? 'B' : 'C';
-  }).map((c, i) => (c !== 'Sin consumo' && entradas[i]!.pol.cf ? entradas[i]!.pol.cf! : c));
+  }).map((c, i) => (c !== 'Sin consumo' && c !== 'Nuevo' && entradas[i]!.pol.cf ? entradas[i]!.pol.cf! : c));
 
   return entradas.map((e, i): SalidaInsumo => {
     const pol = e.pol;
     const abast = abastecimientoDe(pol);
     const leadDias = num(pol.lt) > 0 ? pol.lt! : prm.leadTimeDias[abast];
     const clase = clases[i]!;
-    const seguridadSem = pol.h === 'No' || clase === 'Sin consumo' ? 0 : typeof pol.sg === 'number' && pol.sg >= 0 ? pol.sg : prm.seguridadSemanas[abast][clase];
+    // Nuevo: la seguridad de la clase C (la más baja), hasta que tenga historia.
+    const seguridadSem = pol.h === 'No' || clase === 'Sin consumo' ? 0 : typeof pol.sg === 'number' && pol.sg >= 0 ? pol.sg : prm.seguridadSemanas[abast][clase === 'Nuevo' ? 'C' : clase];
     const cons = consumos[i]!;
     const D4 = prm.semanasPorMes;
     const dias = prm.diasQuedan;
@@ -372,23 +386,37 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     });
     const condPresu = { precio: e.costo, leadMeses, mesesPago, pctEmitir, mesesHorizonte: N_PAGO - 1 };
     // Las OC ya emitidas son parte de lo que llega: se pagan como en «Pago» (precio real de la OC, término de Odoo, lo ya pagado descontado).
-    const pagoOcPresu = (fr: number, conIva: boolean): number[] => {
+    // Las OC del presupuesto se pagan con la condición de la ficha de su proveedor (pedido de Compras 31/12), no con el término que quedó en la OC.
+    const mesesOcPresuMas = redondear((oc.diasPresu ?? oc.dias) / 30);
+    const mesesOcPresuMenos = redondear((oc.diasPresuMenos ?? oc.diasPresu ?? oc.dias) / 30);
+    const pagoOcPresu = (unidadesOc: number[], conIva: boolean, mesesPagoOcP = mesesOcPresuMas): number[] => {
       const out = Array.from({ length: N_PAGO }, () => 0);
       for (let i = 0; i < N_OC_LLEGAN; i++) {
-        const m = i + mesesPagoOc;
+        const m = i + mesesPagoOcP;
         const col = m <= 0 ? 0 : m >= N_PAGO - 1 ? N_PAGO - 1 : m;
-        out[col] = (out[col] ?? 0) + fr * faltaPagar * (conIva ? factorIvaOc : 1) * pOc * e.ocLlegan[i]!;
+        out[col] = (out[col] ?? 0) + faltaPagar * (conIva ? factorIvaOc : 1) * pOc * (unidadesOc[i] ?? 0);
       }
       return out;
     };
     const sumar = (a: number[], b: number[]) => a.map((v, j) => v + (b[j] ?? 0));
-    const presupuestoPagoMas = sumar(pagoPresupuesto(presu.unidades, { ...condPresu, factorIva: compraTipo === 'Importación' ? 1 : 1 + iva, fraccion: 1 - pm }), pagoOcPresu(1 - pm, true));
-    const presupuestoPagoMenos = sumar(pagoPresupuesto(presu.unidades, { ...condPresu, factorIva: 1, fraccion: pm }), pagoOcPresu(pm, false));
-    const presupuestoPagoOc = pagoOcPresu(1, false);
     const presupuestoU = presu.unidades.map((u, k) => u + (k < N_OC_LLEGAN ? e.ocLlegan[k]! : 0));
+    // Parte en menos en unidades, igual que la pestaña −: el total del mes × % en menos, redondeado para arriba (la de más es el resto).
+    // Así los pesos de cada pestaña salen de las mismas unidades que muestra «Presupuesto (u)». Primero se le asigna a las OC y lo que queda, a la compra nueva.
+    const partirMenos = (total: number) => (pm <= 0 ? 0 : pm >= 1 ? total : Math.min(total, Math.ceil(total * pm - 1e-9)));
+    const ocMenos = e.ocLlegan.slice(0, N_OC_LLEGAN).map((u) => partirMenos(u));
+    const nuevaMenos = presu.unidades.map((u, k) => Math.max(0, Math.min(u, partirMenos(presupuestoU[k]!) - (ocMenos[k] ?? 0))));
+    const ocMas = e.ocLlegan.slice(0, N_OC_LLEGAN).map((u, k) => u - ocMenos[k]!);
+    const nuevaMas = presu.unidades.map((u, k) => u - nuevaMenos[k]!);
+    const presupuestoPagoMas = sumar(pagoPresupuesto(nuevaMas, { ...condPresu, factorIva: compraTipo === 'Importación' ? 1 : 1 + iva, fraccion: 1 }), pagoOcPresu(ocMas, true));
+    // La parte en menos se paga con el término de la empresa Presupuesto (si el proveedor tiene uno ahí); la de más, con el de Frontera Living.
+    const diasPagoMenos = typeof e.proveedorMenos?.dias === 'number' ? e.proveedorMenos.dias : diasPago;
+    const pctEmitirMenos = typeof e.proveedorMenos?.pe === 'number' ? e.proveedorMenos.pe : pctEmitir;
+    const condPresuMenos = { ...condPresu, mesesPago: redondear(diasPagoMenos / 30), pctEmitir: pctEmitirMenos };
+    const presupuestoPagoMenos = sumar(pagoPresupuesto(nuevaMenos, { ...condPresuMenos, factorIva: 1, fraccion: 1 }), pagoOcPresu(ocMenos, false, mesesOcPresuMenos));
+    const presupuestoPagoOc = pagoOcPresu(e.ocLlegan, false);
 
     return {
-      compraTipo, diasPago, pctEmitir, pago, pagoMas, pagoMenos,
+      compraTipo, diasPago, pctEmitir, diasPagoMenos, pctEmitirMenos, pago, pagoMas, pagoMenos,
       presupuesto: presupuestoU, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos, presupuestoPagoOc,
       abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,
       consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,

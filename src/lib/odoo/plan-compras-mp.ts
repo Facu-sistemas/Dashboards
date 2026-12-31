@@ -28,7 +28,7 @@ import { leerEquivalencias } from '@/lib/supabase/presupuesto-mp-equivalencias';
 import { lastMonthKeys, monthBounds } from '@/lib/date';
 import { getOcPendientes, type OcPendienteLinea } from './rotacion-gasto-detalle';
 import { abastecimientoDe, calcularMotor, type EntradaInsumo, type PagoOcEnCamino, type ParametrosMotor, type PoliticaInsumo, type ProveedorPago } from '@/lib/plan-compras-motor';
-import { POLITICA, type Clase, type CompraTipo, type Estado, type FilaInsumo, type Fuente, type OcIgnoradaLinea, type OcImportacion, type OcPendienteInsumo, type Origen, type PrecioCompra, type ProveedorOdoo, type PlanComprasMp, type PlanMes } from '@/lib/plan-compras-mp-tipos';
+import { POLITICA, type Clase, type CompraTipo, type Estado, type FilaInsumo, type Fuente, type OcIgnoradaLinea, type OcImportacion, type OcPendienteInsumo, type Origen, type ParametrosPolitica, type PrecioCompra, type ProveedorOdoo, type PlanComprasMp, type PlanMes } from '@/lib/plan-compras-mp-tipos';
 import { leerPolitica, type PoliticaGuardada } from '@/lib/supabase/plan-compras-politica';
 import { leerReglasOdoo } from './reglas-reabastecimiento';
 import { esUnidadDiscreta, minMaxParaOdoo } from '@/lib/minmax-odoo';
@@ -45,6 +45,9 @@ export type { Clase, Estado, FilaInsumo, Origen, PlanComprasMp, PlanMes } from '
 export const CACHE_PREFIX_PLAN_COMPRAS = 'plan-compras-mp';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const CATEGORIA_REVENTA = 11;
+/** Empresas de Odoo: Frontera Living factura (parte en más); Presupuesto es la parte en menos (sin factura). */
+const EMPRESA_FL = 1;
+const EMPRESA_PRESUPUESTO = 2;
 /** Meses mostrados: el mes en curso y los 12 siguientes (en la planilla, dic 26 a dic 27). El motor usa uno más (ene del año siguiente). */
 const MESES_HORIZONTE = 13;
 const MESES_MOTOR = 14;
@@ -150,19 +153,19 @@ async function cargarPlan(meses: string[], hoy: string, avisos: string[]): Promi
   return { plan, diasQuedan: finMes - Number(hoy.slice(8, 10)) };
 }
 
-/** Drivers del consumo por mes (hoja ABC, sección «Drivers»): el plan de cada mes llevado a la unidad en que se mide cada insumo. */
-function armarDrivers(plan: PlanMes[]): Record<string, number[]> {
-  const pm = POL.parametros;
+/** Drivers del consumo por mes (hoja ABC, sección «Drivers»): el plan de cada mes llevado a la unidad en que se mide cada insumo.
+ *  Pocket, EPS, % de sommier y metros de tela living salen de la política (editable en la web; arranca con los valores de la planilla). */
+function armarDrivers(plan: PlanMes[], P: ParametrosPolitica): Record<string, number[]> {
   const f = (m: number) => plan[m]!.factor;
   const por = (fn: (p: PlanMes, m: number) => number) => plan.map((p, m) => fn(p, m));
   return {
     'Prod Colchones': por((p, m) => p.produccionColchones * f(m)),
     'Prod Sillones': por((p, m) => p.produccionSillones * f(m)),
     'Prod Total': por((p, m) => (p.produccionColchones + p.produccionSillones) * f(m)),
-    Sommier: por((p, m) => p.ventasColchones * pm.pctSommier * f(m)),
-    'Pocket x18': por((_, m) => (pm.pocket[m] ?? pm.pocket[pm.pocket.length - 1] ?? 0) * f(m)),
-    EPS: por((_, m) => (pm.eps[m] ?? pm.eps[pm.eps.length - 1] ?? 0) * SEMANAS_POR_MES * f(m)),
-    'Tela Living': por((p, m) => p.produccionSillones * pm.metrosTelaLiving * f(m)),
+    Sommier: por((p, m) => p.ventasColchones * P.pctSommier * f(m)),
+    'Pocket x18': por((_, m) => P.pocketPorMes * f(m)),
+    EPS: por((_, m) => P.epsPorSemana * SEMANAS_POR_MES * f(m)),
+    'Tela Living': por((p, m) => p.produccionSillones * P.metrosTelaPorSillon * f(m)),
     Mes: por((_, m) => f(m)),
     'Sin proyección': por(() => 0),
   };
@@ -282,7 +285,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       sinCruce.push({ nombre: p.n.trim(), categoria: p.c ?? '', origen: p.o ?? '', metodo: p.m ?? '', repetidoEnOdoo: iguales.length > 1 ? iguales : [] });
       continue;
     }
-    if (!politicaDe.has(i.productId)) politicaDe.set(i.productId, p);
+    // Copia: el cálculo le pisa campos (lote, mínimo, lead time de la excepción u Odoo) y no tiene que tocar la copia de la planilla que queda en memoria.
+    if (!politicaDe.has(i.productId)) politicaDe.set(i.productId, { ...p });
   }
 
   const ids = base.insumos.map((i) => i.productId);
@@ -318,6 +322,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const acumOc = new Map<number, { enCamino: number; pagadas: number; porDias: number; conIva: number }>();
   const ocImportacion: OcImportacion[] = [];
   const costoDe = new Map(base.insumos.map((i) => [i.productId, i.costo]));
+  // Para el presupuesto, cada OC se paga con la condición de la ficha de su proveedor (se resuelve más abajo, cuando se leen los términos de las dos empresas).
+  const lineasOcPresu: { productId: number; aPagar: number; proveedor: string; diasOc: number; sobreOc: boolean }[] = [];
   for (const l of ocLineas) {
     if (l.pendiente <= 0) continue;
     if (!(l.recepcionProgramada || l.fechaPrevista >= primeroDelMes)) continue;
@@ -337,6 +343,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     a.porDias += aPagar * dias;
     a.conIva += esMas ? aPagar : 0;
     acumOc.set(l.productId, a);
+    lineasOcPresu.push({ productId: l.productId, aPagar, proveedor: l.proveedor, diasOc: dias, sobreOc: !!cOc });
     if ((prov?.t ?? '') === 'Importación' && l.fechaPrevista) {
       ocImportacion.push({ orden: l.orden, proveedor: l.proveedor, insumo: l.nombrePantalla, llegada: l.fechaPrevista, pendiente: l.pendiente, valor: l.pendiente * (costoDe.get(l.productId) ?? 0), condicion: l.condicionPago });
     }
@@ -352,10 +359,15 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const pctDeInsumo: { pct: number; detalle: string }[] = [];
   // Término de pago de cada proveedor en Odoo (ficha del proveedor, pestaña Ventas y compras): manda sobre la hoja Proveedores de la planilla.
   // (El término es un campo por compañía: en Odoo no se puede buscar «distinto de vacío», se busca por la lista de términos.)
-  const terminoProv = await searchReadAll<{ id: number; name: string }>({ model: 'account.payment.term', domain: [], fields: ['name'], context: { active_test: false } })
-    .then((ts) => searchReadAll<{ id: number; name: string; property_supplier_payment_term_id: [number, string] | false }>({ model: 'res.partner', domain: [['property_supplier_payment_term_id', 'in', ts.map((t) => t.id)]], fields: ['name', 'property_supplier_payment_term_id'], context: { active_test: false } }))
-    .then((r) => new Map(r.filter((p) => p.property_supplier_payment_term_id && typeof p.name === 'string' && p.name.trim()).map((p) => [p.name.trim().toLowerCase(), { termino: (p.property_supplier_payment_term_id as [number, string])[1], nombre: p.name }])))
-    .catch((e: unknown) => { avisos.push(`No se pudo leer el término de pago de los proveedores en Odoo: ${e instanceof Error ? e.message : e}. Se usa la hoja Proveedores de la planilla.`); return new Map<string, { termino: string; nombre: string }>(); });
+  // El término es distinto en cada empresa: el de Frontera Living (id 1) es la condición de la parte en más; el de Presupuesto (id 2), la de la parte en menos.
+  const leerTerminos = (empresa: number) => searchReadAll<{ id: number; name: string }>({ model: 'account.payment.term', domain: [], fields: ['name'], context: { active_test: false } })
+    .then((ts) => searchReadAll<{ id: number; name: string; property_supplier_payment_term_id: [number, string] | false }>({ model: 'res.partner', domain: [['property_supplier_payment_term_id', 'in', ts.map((t) => t.id)]], fields: ['name', 'property_supplier_payment_term_id'], context: { active_test: false, allowed_company_ids: [empresa] } }))
+    .then((r) => new Map(r.filter((p) => p.property_supplier_payment_term_id && typeof p.name === 'string' && p.name.trim()).map((p) => [p.name.trim().toLowerCase(), { termino: (p.property_supplier_payment_term_id as [number, string])[1], nombre: p.name }])));
+  const [terminoProv, terminoProvMenos] = await Promise.all([
+    leerTerminos(EMPRESA_FL).catch((e: unknown) => { avisos.push(`No se pudo leer el término de pago de los proveedores en Odoo: ${e instanceof Error ? e.message : e}. Se usa la hoja Proveedores de la planilla.`); return new Map<string, { termino: string; nombre: string }>(); }),
+    leerTerminos(EMPRESA_PRESUPUESTO).catch((e: unknown) => { avisos.push(`No se pudo leer el término de pago de los proveedores en la empresa Presupuesto de Odoo: ${e instanceof Error ? e.message : e}. La parte en menos usa el mismo término que la de más.`); return new Map<string, { termino: string; nombre: string }>(); }),
+  ]);
+  const condicionMenosDeInsumo: string[] = [];
   const condicionDeInsumo: string[] = [];
   const [tipoCambioUsd, preciosEd] = await Promise.all([
     conCache(`usd:${hoy}`, avisos, async (av) => {
@@ -396,11 +408,28 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     ocListaPor.set(l.productId, arr);
   }
   for (const arr of ocListaPor.values()) arr.sort((a, b) => (a.llegada || '9').localeCompare(b.llegada || '9'));
+  // Días de la condición de la ficha del proveedor en una empresa (anticipado → al llegar, como las OC ya emitidas). undefined si no tiene.
+  const diasFicha = (mapa: Map<string, { termino: string; nombre: string }>, proveedor: string): number | undefined => {
+    const hit = mapa.get(proveedor.trim().toLowerCase());
+    const t = hit ? leerTerminoPago(hit.termino) : null;
+    return t ? (t.anticipado ? 0 : t.dias) : undefined;
+  };
+  const acumOcPresu = new Map<number, { aPagar: number; porDias: number; porDiasMenos: number }>();
+  for (const l of lineasOcPresu) {
+    const mas = l.sobreOc ? l.diasOc : (diasFicha(terminoProv, l.proveedor) ?? l.diasOc);
+    const menos = l.sobreOc ? l.diasOc : (diasFicha(terminoProvMenos, l.proveedor) ?? mas);
+    const a = acumOcPresu.get(l.productId) ?? { aPagar: 0, porDias: 0, porDiasMenos: 0 };
+    a.aPagar += l.aPagar; a.porDias += l.aPagar * mas; a.porDiasMenos += l.aPagar * menos;
+    acumOcPresu.set(l.productId, a);
+  }
   const ocPagoDe = (productId: number): PagoOcEnCamino => {
     const a = acumOc.get(productId);
     if (!a) return { pagada: 0, dias: 0, iva: 0 };
     const aPagar = a.enCamino - a.pagadas;
-    return { pagada: a.enCamino > 0 ? a.pagadas / a.enCamino : 0, dias: aPagar > 0 ? a.porDias / aPagar : 0, iva: aPagar > 0 ? a.conIva / aPagar : 0 };
+    const ap = acumOcPresu.get(productId);
+    const diasPresu = ap && ap.aPagar > 0 ? ap.porDias / ap.aPagar : undefined;
+    const diasPresuMenos = ap && ap.aPagar > 0 ? ap.porDiasMenos / ap.aPagar : undefined;
+    return { pagada: a.enCamino > 0 ? a.pagadas / a.enCamino : 0, dias: aPagar > 0 ? a.porDias / aPagar : 0, iva: aPagar > 0 ? a.conIva / aPagar : 0, diasPresu, diasPresuMenos };
   };
 
   // Buckets de OC por llegar (Datos L, M, N, O): lo que vence en el mes en curso, en el +1, +2 y +3; lo vencido o más lejano cae en el 2.º mes.
@@ -421,6 +450,37 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const porMes = esReventa ? ventasRev.get(productId) : consMes.get(productId);
     return meses.reduce((s, m) => s + (porMes?.get(m) ?? 0), 0);
   };
+
+  // Insumos nuevos: menos de 3 meses con movimiento en la historia y la primera entrada de stock (de un proveedor) hace menos de 2 meses,
+  // o nunca entró. Se marcan «Nuevo» solos: sin clase ABC y sin el coeficiente de la planilla.
+  const minMesesHist = Math.min(3, historiaMeses.length);
+  const pocosMeses = base.insumos.filter((i) => historiaMeses.filter((m) => consumoDe(i.productId, /reventa/i.test(i.categoria), [m]) > 0).length < minMesesHist).map((i) => i.productId);
+  const limiteNuevo = addDaysIso(hoy, -60);
+  const primeraEntrada = await conCache(`primera-entrada:${hoy}:${pocosMeses.length}`, avisos, async (av) => {
+    const m = new Map<number, string>();
+    if (!pocosMeses.length) return [...m];
+    try {
+      const movs = await searchReadAll<{ id: number; product_id: [number, string] | false; date: string }>({ model: 'stock.move', domain: [['product_id', 'in', pocosMeses], ['state', '=', 'done'], ['location_id.usage', '=', 'supplier']], fields: ['product_id', 'date'] });
+      for (const mv of movs) {
+        if (!mv.product_id) continue;
+        const d = mv.date.slice(0, 10);
+        const prev = m.get(mv.product_id[0]);
+        if (!prev || d < prev) m.set(mv.product_id[0], d);
+      }
+    } catch (e) {
+      av.push(`No se pudo leer la primera entrada de stock de los insumos sin historia: ${e instanceof Error ? e.message : e}. No se marcan como nuevos.`);
+      return null;
+    }
+    return [...m];
+  }).then((r) => (r ? new Map(r) : null));
+  // Nuevo = primera entrada de un proveedor hace menos de 2 meses, o nunca entró, no tiene stock y nunca se movió.
+  // (Uno viejo con poco movimiento, o que entró por ajuste, no es nuevo: su coeficiente se calcula con Odoo.)
+  const esNuevoDe = (productId: number, mesesConConsumo: number, stock: number): { nuevo: boolean; desde: string | null } => {
+    if (!primeraEntrada || !pocosMeses.includes(productId) || mesesConConsumo >= minMesesHist) return { nuevo: false, desde: null };
+    const d = primeraEntrada.get(productId) ?? null;
+    return { nuevo: d !== null ? d >= limiteNuevo : stock <= 0 && mesesConConsumo === 0, desde: d };
+  };
+  const nuevoInfo: { nuevo: boolean; desde: string | null; mesesConConsumo: number }[] = [];
 
   const entradas: EntradaInsumo[] = [];
   const insumos: InsumoBase[] = [];
@@ -465,18 +525,24 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     else if (num(pol.mu) > 0) multiplo = { de: 'Planilla', detalle: `De a ${fmt(pol.mu!)}: múltiplo de la hoja ABC de la planilla (en Odoo la regla tiene múltiplo 1; al mandar el mín/máx a Odoo se manda también este múltiplo). ${muRefs}` };
     else multiplo = { de: 'Política', detalle: `Sin múltiplo: se compra lo justo. ${muRefs}` };
 
-    const miRefs = `Odoo: ${provOdoo ? `cantidad mínima ${fmt(provOdoo.minQty)} en el proveedor ${provOdoo.nombre}` : 'sin proveedor'} · Planilla: ${num(pol.mi) > 0 ? fmt(pol.mi!) : 'sin mínimo'}.`;
+    // El mínimo por compra ya no se toma de la planilla (pedido del 31/12/2026): la excepción de la web o la «Cantidad mínima» del proveedor en Odoo.
+    const miPlanilla = num(pol.mi);
+    const miRefs = `Odoo: ${provOdoo ? `cantidad mínima ${fmt(provOdoo.minQty)} en el proveedor ${provOdoo.nombre}` : 'sin proveedor'}${miPlanilla > 0 ? ` · La planilla decía ${fmt(miPlanilla)} (ya no se usa).` : '.'}`;
     let minimoCompra: Fuente;
     if (exc?.minimoCompra != null) { pol.mi = exc.minimoCompra; minimoCompra = { de: 'Excepción', detalle: `Mínimo ${fmt(exc.minimoCompra)} por compra, cargado como excepción.${motivoExc} ${miRefs}` }; }
     else if (provOdoo && provOdoo.minQty > 1) { pol.mi = provOdoo.minQty; minimoCompra = { de: 'Odoo', detalle: `Mínimo ${fmt(provOdoo.minQty)} por compra: «Cantidad mínima» del proveedor ${provOdoo.nombre} en Odoo. ${miRefs}` }; }
-    else if (num(pol.mi) > 0) minimoCompra = { de: 'Planilla', detalle: `Mínimo ${fmt(pol.mi!)} por compra: hoja ABC de la planilla. ${miRefs}` };
-    else minimoCompra = { de: 'Política', detalle: `Sin mínimo por compra. ${miRefs}` };
+    else { pol.mi = undefined; minimoCompra = { de: 'Política', detalle: `Sin mínimo por compra: ni excepción ni «Cantidad mínima» mayor que 1 en el proveedor en Odoo (ficha del producto › Compra). ${miRefs}` }; }
 
-    // El coeficiente que Compras cargó a mano en la planilla solo se usa mientras no haya historia: con movimiento en 3 de los meses
-    // de la historia, lo calcula el motor con el consumo real de Odoo.
-    const mesesConConsumo = historiaMeses.filter((m) => consumoDe(i.productId, esReventa, [m]) > 0).length;
-    if (mesesConConsumo >= Math.min(3, historiaMeses.length)) pol.cm = undefined;
-    const cmPlanilla = num(pol.cm);
+    // El coeficiente ya no se toma de la planilla (pedido del 30/12/2026): lo calcula el motor con el consumo real de Odoo.
+    // Un insumo nuevo, sin historia suficiente, se marca «Nuevo»: con driver «Mes» usa el promedio de los meses que sí tuvo movimiento.
+    const mesesConConsumo = histMeses.filter((v) => v > 0).length;
+    const nv = esNuevoDe(i.productId, mesesConConsumo, i.disponible);
+    const metodoFijo = ['Discontinuado', 'Consignado', 'Continuidad', 'Agotar stock'].includes(pol.m ?? '');
+    const esNuevo = nv.nuevo && !metodoFijo;
+    nuevoInfo.push({ nuevo: esNuevo, desde: nv.desde, mesesConConsumo });
+    if (esNuevo) pol.m = 'Nuevo';
+    pol.cm = esNuevo && (pol.d ?? '') === 'Mes' && mesesConConsumo > 0 ? hist / mesesConConsumo : undefined;
+    const cmPlanilla = 0;
     if (exc?.coeficiente != null) pol.cm = exc.coeficiente;
     if (exc?.seguridadSemanas != null) pol.sg = exc.seguridadSemanas;
     if (exc?.claseFija) pol.cf = exc.claseFija;
@@ -504,6 +570,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     }
     // Condición de pago de las compras nuevas: el término de la ficha del proveedor en Odoo; si no tiene, la hoja Proveedores de la planilla; si tampoco, el defecto por origen.
     let provPago: ProveedorPago | undefined = tablaProv.get(nombreProv.trim());
+    let provPagoMenos: ProveedorPago | undefined;
     {
       const cands = [nombreProv, provOdoo?.nombre ?? ''].filter(Boolean);
       const hitT = cands.map((c) => terminoProv.get(c.trim().toLowerCase())).find(Boolean);
@@ -521,14 +588,23 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       } else {
         condicionDeInsumo.push('Sin término de pago en Odoo ni en la planilla: se usa el defecto por origen.');
       }
+      // Parte en menos: el término del proveedor en la empresa Presupuesto. «Pago sobre la OC» vale para las dos partes.
+      const hitM = hitC ? undefined : cands.map((c) => terminoProvMenos.get(c.trim().toLowerCase())).find(Boolean);
+      const tm = hitM ? leerTerminoPago(hitM.termino) : null;
+      if (hitM && tm) {
+        provPagoMenos = { dias: tm.dias, pe: tm.anticipado ? 1 : 0 };
+        condicionMenosDeInsumo.push(`«${hitM.termino}» de la ficha de ${hitM.nombre} en la empresa Presupuesto de Odoo → ${tm.anticipado ? 'todo al emitir la OC' : tm.dias === 0 ? 'al llegar' : `a ${tm.dias} días de la llegada`}.`);
+      } else {
+        condicionMenosDeInsumo.push(hitC ? 'La misma que en más («Pago sobre la OC» vale para las dos partes).' : `${hitM ? `El término «${hitM.termino}» de la empresa Presupuesto no se pudo leer` : 'Sin término de pago en la empresa Presupuesto de Odoo'}: se usa el mismo que en más.`);
+      }
     }
-    entradas.push({ unidadEntera: esUnidadDiscreta(i.unidad ?? ''), pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: provPago, ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
+    entradas.push({ nuevo: esNuevo, unidadEntera: esUnidadDiscreta(i.unidad ?? ''), pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: provPago, proveedorMenos: provPagoMenos, ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
     insumos.push(i);
     enPolitica.push(!nueva);
   }
 
   const prm: ParametrosMotor = {
-    drivers: armarDrivers(plan14),
+    drivers: armarDrivers(plan14, P),
     produccionHistorica: { colchones: prod.colchones, sillones: prod.living },
     mesesHistoria: historiaMeses.length,
     diasQuedan,
@@ -541,8 +617,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   };
   const salidas = calcularMotor(entradas, prm);
   // % acumulado del ABC (para explicar la clase): lo que suman los insumos con consumo proyectado ($) mayor o igual, sobre el total.
-  const totalHorizonte = salidas.reduce((a, s) => a + s.consumoHorizontePesos, 0);
-  const pctAcum = salidas.map((s) => (s.consumoHorizontePesos > 0 && totalHorizonte > 0 ? salidas.reduce((a, w) => (w.consumoHorizontePesos >= s.consumoHorizontePesos ? a + w.consumoHorizontePesos : a), 0) / totalHorizonte : 0));
+  const totalHorizonte = salidas.reduce((a, s) => a + (s.clase === 'Nuevo' ? 0 : s.consumoHorizontePesos), 0);
+  const pctAcum = salidas.map((s) => (s.clase !== 'Nuevo' && s.consumoHorizontePesos > 0 && totalHorizonte > 0 ? salidas.reduce((a, w) => (w.clase !== 'Nuevo' && w.consumoHorizontePesos >= s.consumoHorizontePesos ? a + w.consumoHorizontePesos : a), 0) / totalHorizonte : 0));
   const etiqHorizonte = `${etiquetaMes(mesesMotor[0]!)} a ${etiquetaMes(mesesMotor[MESES_HORIZONTE - 1]!)}`;
   const etiqMesSig = etiquetaMes(mesesMotor[1]!);
   const etiqHistoria = `${etiquetaMes(historiaMeses[0]!)} a ${etiquetaMes(historiaMeses[historiaMeses.length - 1]!)}`;
@@ -572,12 +648,15 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const pv = previas[k]!;
     const motivoExc = exc ? ` Motivo: «${exc.motivo}» (${exc.actualizadoPor ?? ''}).` : '';
     const pct = Math.round(pctAcum[k]! * 1000) / 10;
-    const claseCalc = s.consumoHorizontePesos <= 0 ? 'Sin consumo' : pctAcum[k]! <= P.claseAHasta ? 'A' : pctAcum[k]! <= P.claseBHasta ? 'B' : 'C';
-    const claseDet = s.consumoHorizontePesos <= 0
+    const ni = nuevoInfo[k]!;
+    const claseCalc = ni.nuevo ? 'Nuevo' : s.consumoHorizontePesos <= 0 ? 'Sin consumo' : pctAcum[k]! <= P.claseAHasta ? 'A' : pctAcum[k]! <= P.claseBHasta ? 'B' : 'C';
+    const claseDet = ni.nuevo
+      ? `Nuevo: sin clase ABC. ${ni.desde ? `Entró por primera vez a stock el ${ni.desde.split('-').reverse().join('/')}` : 'Nunca entró a stock'} y tiene movimiento en ${ni.mesesConConsumo} de los ${historiaMeses.length} meses de ${etiqHistoria}. No entra al ranking ABC hasta tener movimiento en ${minMesesHist} meses o 2 meses desde su primera entrada. Seguridad: la de clase C.`
+      : s.consumoHorizontePesos <= 0
       ? `Sin consumo proyectado de ${etiqHorizonte}.`
       : `Consumo proyectado de ${etiqHorizonte}: $${fmt(s.consumoHorizontePesos)}. Ordenando todos los insumos de mayor a menor, hasta este se junta el ${pct.toLocaleString('es-AR')} % del total → ${claseCalc} (A hasta el ${Math.round(P.claseAHasta * 100)} %, B hasta el ${Math.round(P.claseBHasta * 100)} %, C el resto). El consumo proyectado sale del coeficiente de ${etiqHistoria} × el plan de cada mes, así que la clase se mueve sola cuando cierra un mes o cambia el plan.`;
     const clase: Fuente = exc?.claseFija && s.consumoHorizontePesos > 0 ? { de: 'Excepción', detalle: `Clase ${exc.claseFija} fija, cargada como excepción.${motivoExc} Calculada sería: ${claseDet}` } : { de: 'Calculado', detalle: claseDet };
-    const segBase = s.clase === 'Sin consumo' || e.pol.h === 'No' ? null : P.seguridadSemanas[s.abastecimiento][s.clase as 'A' | 'B' | 'C'];
+    const segBase = s.clase === 'Sin consumo' || e.pol.h === 'No' ? null : P.seguridadSemanas[s.abastecimiento][(s.clase === 'Nuevo' ? 'C' : s.clase) as 'A' | 'B' | 'C'];
     const seguridad: Fuente = s.seguridadSem === 0 && segBase === null
       ? { de: 'Política', detalle: e.pol.h === 'No' ? 'Cero: el insumo no se repone («Se compra» = No en la planilla).' : 'Cero: no tiene consumo proyectado.' }
       : exc?.seguridadSemanas != null
@@ -637,6 +716,9 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       pctMenos: pctDeInsumo[k]!.pct,
       pctMenosDetalle: pctDeInsumo[k]!.detalle,
       condicionPago: condicionDeInsumo[k]!,
+      condicionPagoMenos: condicionMenosDeInsumo[k]!,
+      diasPagoMenos: s.diasPagoMenos,
+      pctEmitirMenos: s.pctEmitirMenos,
       enPolitica: enPolitica[k]!,
       metodo: e.pol.m ?? '',
       driver: e.pol.d ?? '',

@@ -69,6 +69,8 @@ export function explicacionPolitica(data: PlanComprasMp): string {
   ].join('\n\n');
 }
 
+const TIP_DRIVERS = 'Algunos insumos no se proyectan con la producción de colchones o sillones sino con el total de su grupo: pocket, EPS, sommier y tela living. Acá se carga cuánto se proyecta de cada grupo; el cálculo lo reparte entre los insumos del grupo según la parte que consumió cada uno en los últimos meses cerrados. Arrancan con los valores de la planilla (600 pocket por mes, 150 EPS por semana, 15 % de sommier, 10,2 m por sillón). Al guardar se recalculan el Plan, el Presupuesto + y −, el Mín/máx a Odoo e Inventario inmovilizado.';
+
 function MatrizPolitica({ p, editar, onChange }: { p: ParametrosPolitica; editar: boolean; onChange: (p: ParametrosPolitica) => void }) {
   const setLt = (a: Abast, v: string) => onChange({ ...p, leadTimeDias: { ...p.leadTimeDias, [a]: Number(v.replace(',', '.')) } });
   const setSeg = (a: Abast, c: 'A' | 'B' | 'C', v: string) => onChange({ ...p, seguridadSemanas: { ...p.seguridadSemanas, [a]: { ...p.seguridadSemanas[a], [c]: Number(v.replace(',', '.')) } } });
@@ -266,6 +268,19 @@ export default function PlanComprasPolitica({ data, onGuardado }: { data: PlanCo
             <input type="checkbox" disabled={!editando} checked={p.leadTimeDesdeOdoo} onChange={(e) => setP({ ...p, leadTimeDesdeOdoo: e.target.checked })} />
             <Tip text="Tildado: los insumos sin lead time propio en la planilla toman el «Plazo de entrega» de su proveedor en Odoo (ficha del producto › Compra), si es mayor que cero. Destildado: toman el de la política por origen (como la planilla). Antes de tildarlo conviene revisar esos plazos en Odoo: cambian el mínimo de muchos insumos. Una excepción siempre gana. Pasá el mouse por el lead time de cada insumo para ver qué dice Odoo." className="cursor-help border-b border-dotted border-slate-600">Lead time de cada insumo desde Odoo (plazo de entrega del proveedor)</Tip>
           </label>
+          <div className="border-t border-slate-800 pt-2">
+            <Tip text={TIP_DRIVERS} className="cursor-help border-b border-dotted border-slate-600 font-medium text-slate-200">Drivers de grupo</Tip>
+            <div className="mt-2 grid grid-cols-[auto_auto] items-center gap-x-3 gap-y-2">
+              <Tip text={`Pocket x18: cuántas unidades del grupo pocket se proyectan por mes. Es el total del grupo; cada insumo con driver «Pocket x18» se lleva la parte que consumió en los últimos meses cerrados. Ej.: si un insumo fue el 30 % del consumo del grupo, su consumo proyectado = 30 % × ${N(p.pocketPorMes)} por mes. El mes en curso toma solo los días que faltan.`} className="cursor-help border-b border-dotted border-slate-600">Pocket por mes (u)</Tip>
+              <Campo editar={editando} value={String(p.pocketPorMes)} onChange={(v) => setP({ ...p, pocketPorMes: Number(v.replace(',', '.')) })} />
+              <Tip text={`EPS: cuántas unidades del grupo EPS se proyectan por semana. Se pasa a mes × 52 ÷ 12 (${N(p.epsPorSemana)} por semana = ${N(p.epsPorSemana * 52 / 12)} por mes) y se reparte entre los insumos con driver «EPS» según lo que consumió cada uno en los últimos meses cerrados.`} className="cursor-help border-b border-dotted border-slate-600">EPS por semana (u)</Tip>
+              <Campo editar={editando} value={String(p.epsPorSemana)} onChange={(v) => setP({ ...p, epsPorSemana: Number(v.replace(',', '.')) })} />
+              <Tip text={`Sommier: qué parte de las ventas de colchones del plan lleva sommier. Sommier del mes = ventas de colchones × ${N(p.pctSommier * 100)} %; eso se reparte entre los insumos con driver «Sommier» según lo que consumió cada uno en los últimos meses cerrados.`} className="cursor-help border-b border-dotted border-slate-600">% de sommier</Tip>
+              <span className="flex items-center gap-1"><Campo editar={editando} value={String(Math.round(p.pctSommier * 10000) / 100)} onChange={(v) => setP({ ...p, pctSommier: Number(v.replace(',', '.')) / 100 })} />%</span>
+              <Tip text={`Tela living: metros de tela por cada sillón equivalente del plan de producción. Metros del mes = sillones × ${N(p.metrosTelaPorSillon)}; se reparte entre las telas con driver «Tela Living» según lo que consumió cada una en los últimos meses cerrados.`} className="cursor-help border-b border-dotted border-slate-600">Metros de tela por sillón</Tip>
+              <Campo editar={editando} value={String(p.metrosTelaPorSillon)} onChange={(v) => setP({ ...p, metrosTelaPorSillon: Number(v.replace(',', '.')) })} />
+            </div>
+          </div>
         </div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
