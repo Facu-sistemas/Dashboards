@@ -1,7 +1,7 @@
 import { readGroup, searchReadAll } from './client';
 import { withTtlCache } from '@/lib/cache';
 import { getArgentinaTodayIso } from './oee';
-import { EMPRESAS_GRUPO, TRAMOS, partnersExcluidosMedicion, tipoDeCompania, type ClaveTramo } from './finanzas-credito';
+import { TRAMOS, partnersExcluidosMedicion, tipoDeCompania, type ClaveTramo } from './finanzas-credito';
 
 /**
  * Histórico de Finanzas > Riesgo de crédito reconstruido hacia atrás desde Odoo, una vez por semana desde el 1° de enero.
@@ -78,20 +78,20 @@ async function calcular(): Promise<PuntoHistorico[]> {
     }),
     readGroup({
       model: 'account.move.line',
-      domain: [['account_id.account_type', '=', 'asset_receivable'], ['parent_state', '=', 'posted'], ['date', '<=', desde], ['partner_id', 'not in', EMPRESAS_GRUPO]],
+      domain: [['account_id.account_type', '=', 'asset_receivable'], ['parent_state', '=', 'posted'], ['date', '<=', desde], ['partner_id', 'not in', excluidos]],
       fields: ['balance'],
       groupBy: [],
     }) as unknown as Promise<{ balance: number }[]>,
     readGroup({
       model: 'account.move.line',
-      domain: [['account_id.account_type', '=', 'asset_receivable'], ['parent_state', '=', 'posted'], ['date', '>', desde], ['partner_id', 'not in', EMPRESAS_GRUPO]],
+      domain: [['account_id.account_type', '=', 'asset_receivable'], ['parent_state', '=', 'posted'], ['date', '>', desde], ['partner_id', 'not in', excluidos]],
       fields: ['balance'],
       groupBy: ['date:day'],
       lazy: false,
     }) as unknown as Promise<({ balance: number; __range?: Record<string, { from: string | false }> } & Record<string, unknown>)[]>,
     searchReadAll<Cheque>({
       model: 'account.third.check',
-      domain: [['payment_date', '>=', desde], ['partner_id', 'not in', EMPRESAS_GRUPO]],
+      domain: [['payment_date', '>=', desde], ['partner_id', 'not in', excluidos]],
       fields: ['amount', 'date_abstract_payment', 'payment_date', 'state', 'reject_date'],
     }),
   ]);
@@ -158,5 +158,5 @@ async function calcular(): Promise<PuntoHistorico[]> {
 }
 
 export function getHistoricoCredito(): Promise<PuntoHistorico[]> {
-  return withTtlCache('finanzas-credito:historico:v2', 30 * 60 * 1000, calcular);
+  return withTtlCache('finanzas-credito:historico:v3', 30 * 60 * 1000, calcular);
 }

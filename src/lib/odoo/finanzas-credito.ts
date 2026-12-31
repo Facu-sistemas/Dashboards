@@ -36,8 +36,12 @@ const coincide = (empresa: Empresa, companyId: number) => empresa === 'todas' ||
 /** Partners que el filtro de Andy deja afuera, más las empresas del grupo (Frontera Living S.A y Presupuesto). */
 export const EMPRESAS_GRUPO = [1, 7];
 
-/** Contactos que Andy deja afuera de su medición de cobranzas (filtro "P/ tablero medición" de Odoo). */
-const NOMBRES_EXCLUIDOS = ['BONO ALBERTO', 'BONO GASTON', 'BONO FRANCO', 'BONO LUCAS', 'BONO JACQUELINE', 'BOVO OLGA', 'FIDEICOMISO INMOBILIARIO COMPLEJO DOS CHANAR', 'FIDEICOMISO INMOBILIARIO COMPLEJO UNO CHANAR', 'Presupuesto'];
+/** Contactos que Andy deja afuera de su medición de cobranzas (IDs del filtro "P/ tablero medición" de Odoo, id 490). */
+const IDS_EXCLUIDOS = [29486, 28444, 29597, 29631, 31880, 36072, 29985, 37415, 31322, 7];
+/** Además del filtro de Odoo: FIDEICOMISO EL CHAÑAR III (pedido de Facu, 31/12/2026). */
+const IDS_EXCLUIDOS_EXTRA = [273273];
+/** Los mismos por nombre exacto (con Ñ, como están en Odoo), para agarrar también sus contactos duplicados o archivados. */
+const NOMBRES_EXCLUIDOS = ['BONO ALBERTO', 'BONO GASTON', 'BONO FRANCO', 'BONO LUCAS', 'BONO JACQUELINE', 'BOVO OLGA', 'FIDEICOMISO INMOBILIARIO COMPLEJO DOS CHAÑAR', 'FIDEICOMISO INMOBILIARIO COMPLEJO UNO CHAÑAR', 'Presupuesto'];
 /** ...y los contactos cuya referencia contiene alguna de estas palabras. */
 const REFERENCIAS_EXCLUIDAS = ['EMPLEADO', 'VENTA ONLINE'];
 
@@ -50,7 +54,7 @@ export function partnersExcluidosMedicion(): Promise<number[]> {
   return withTtlCache('finanzas-credito:partners-excluidos', 60 * 60 * 1000, async () => {
     const dominio: OdooDomain = ['|', '|', ['name', 'in', NOMBRES_EXCLUIDOS], ['ref', 'ilike', REFERENCIAS_EXCLUIDAS[0]!], ['ref', 'ilike', REFERENCIAS_EXCLUIDAS[1]!]];
     const ps = await searchReadAll<{ id: number }>({ model: 'res.partner', domain: dominio, fields: ['id'], context: { active_test: false } });
-    return [...new Set([...EMPRESAS_GRUPO, ...ps.map((p) => p.id)])];
+    return [...new Set([...EMPRESAS_GRUPO, ...IDS_EXCLUIDOS, ...IDS_EXCLUIDOS_EXTRA, ...ps.map((p) => p.id)])];
   });
 }
 
