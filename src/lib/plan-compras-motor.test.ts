@@ -122,4 +122,36 @@ describe('presupuesto en menos sale de las mismas unidades que la pestaña −',
     });
     expect(probados).toBeGreaterThan(50);
   });
+  it('IVA: importación sin IVA, presupuesto (−) sin IVA, el resto con IVA (también las OC emitidas)', () => {
+    const conOc = entradas.map((e) => ({ ...e, pctMenos: 0.3, ocLlegan: [5, 3, 0, 0] as [number, number, number, number], ocPago: { pagada: 0, dias: 0, iva: 0 } }));
+    const res = calcularMotor(conOc, prm);
+    let imp = 0, local = 0;
+    res.forEach((s, i) => {
+      const n = conOc[i]!.pol.n;
+      const sumaMas = s.presupuestoPagoMas.reduce((a, v) => a + v, 0);
+      const sumaMenos = s.presupuestoPagoMenos.reduce((a, v) => a + v, 0);
+      const sinIva = s.presupuestoPagoSinIva.reduce((a, v) => a + v, 0);
+      const masSinIva = sinIva - sumaMenos;
+      const f = s.compraTipo === 'Importación' ? 1 : 1 + prm.pago.iva;
+      if (masSinIva <= 0) return;
+      expect(cerca(sumaMas, masSinIva * f), `${n}: ${sumaMas} vs ${masSinIva * f}`).toBe(true);
+      if (s.compraTipo === 'Importación') imp++; else local++;
+    });
+    expect(imp).toBeGreaterThan(0);
+    expect(local).toBeGreaterThan(0);
+  });
+  it('las OC ya emitidas también van al costo del producto, no al precio de la OC (pedido de Compras 31/12)', () => {
+    const conOc = entradas.map((e) => ({ ...e, pctMenos: 0.3, ocLlegan: [5, 3, 0, 0] as [number, number, number, number], precioOc: e.costo * 0.5, ocPago: { pagada: 0, dias: 0, iva: 0 } }));
+    const res = calcularMotor(conOc, prm);
+    let probados = 0;
+    res.forEach((s, i) => {
+      const e = conOc[i]!;
+      if (!(e.costo > 0)) return;
+      const esperado = s.presupuesto.slice(0, 13).reduce((a, u) => a + u, 0) * e.costo;
+      const total = s.presupuestoPagoSinIva.reduce((a, v) => a + v, 0);
+      expect(cerca(total, esperado), `${e.pol.n}: ${total} vs ${esperado}`).toBe(true);
+      probados++;
+    });
+    expect(probados).toBeGreaterThan(50);
+  });
 });

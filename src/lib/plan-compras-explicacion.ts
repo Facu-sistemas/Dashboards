@@ -176,7 +176,7 @@ function ocLlegan(f: FilaInsumo, k: number, ctx: ContextoExplicacion, pesos: boo
   l.push(`Este mes: ${u(x)} ${unidad(f)}.`);
   if (pesos) {
     const v = f.ocLleganPesos[k] ?? 0;
-    l.push(`En $ = ${u(x)} × precio real de esas OC en Odoo (promedio de las líneas pendientes, al dólar de Odoo) = ${p(v)}${x > 0 ? ` (${p2(v / x)} por ${unidad(f)})` : ''}. Sin IVA.`);
+    l.push(`En $ = ${u(x)} × ${p2(f.costo)} (costo del producto en Odoo, no el precio de la OC) = ${p(v)}. Sin IVA.`);
   }
   return l.join('\n');
 }
@@ -272,13 +272,22 @@ function presupuestoPesos(fila: FilaInsumo, k: number, ctx: ContextoExplicacion)
   const cond = f.pctEmitir >= 1 ? `todo ${alEmitir}` : f.pctEmitir <= 0 ? `todo ${saldo}` : `${fn(f.pctEmitir * 100, 0)} % ${alEmitir} y el resto ${saldo}`;
   l.push(`Condición del proveedor: ${cond}. Lo que ya tendría que estar pagado cae en el mes en curso.${f.condicionPago ? ` De dónde sale: ${f.condicionPago}` : ''}`);
   if (parte) {
-    const iva = factorIva > 1 ? ' con IVA' : ' sin IVA';
-    l.push(`OC ya emitidas que se pagan este mes (su parte en ${parte === 'menos' ? 'menos' : 'más'}): ${p(pagoOc)}${parte === 'mas' ? ' con IVA salvo importación' : ' sin IVA'} (precio real de cada OC, en el mes en que llega más los días de la condición de la ficha de su proveedor en Odoo${parte === 'menos' ? ', empresa Presupuesto' : ', empresa Frontera Living'}, no el término que quedó en la OC; lo ya pagado al emitirla se descuenta).`);
-    if (aportes.length) l.push(`Compra nueva que paga este mes (costo de Odoo): ${aportes.join(' + ')} = ${p(base)} sin IVA${factorIva > 1 ? ` × ${fn(factorIva, 2)} (IVA) = ${p(base * factorIva)}` : ''}.`);
+    const iva = factorIva > 1 ? ` con IVA (${fn(IVA * 100, 0)} %)` : parte === 'menos' ? ' sin IVA (en menos no lleva)' : ' sin IVA (importación)';
+    const uOc = (parte === 'menos' ? fila.presupuestoOcUMenos : fila.presupuestoOcUMas)?.[k];
+    const empresaOc = parte === 'menos' ? 'empresa Presupuesto' : 'empresa Frontera Living';
+    if (uOc != null && Math.abs(uOc) > 0.0005) {
+      const sinIvaOc = uOc * f.costo;
+      l.push(`OC ya emitidas que se pagan este mes (su parte en ${parte === 'menos' ? 'menos' : 'más'}): ${u(uOc)} ${unidad(f)} × ${p2(f.costo)} (costo del producto en Odoo, no el precio de la OC) = ${p(sinIvaOc)} sin IVA${factorIva > 1 ? ` × ${fn(factorIva, 2)} (IVA ${fn(IVA * 100, 0)} %) = ${p(sinIvaOc * factorIva)}` : parte === 'menos' ? ' (en menos no lleva IVA)' : ' (importación: no lleva IVA)'}. Se pagan en el mes en que llegan más los días de la condición de la ficha de su proveedor (${empresaOc}), no el término que quedó en la OC; lo ya pagado al emitirla se descuenta.`);
+    } else if (Math.abs(pagoOc) >= 1) {
+      l.push(`OC ya emitidas que se pagan este mes (su parte en ${parte === 'menos' ? 'menos' : 'más'}): ${p(pagoOc)}${factorIva > 1 ? ' con IVA' : ' sin IVA'} (sus unidades × el costo del producto en Odoo, ${p2(f.costo)}; condición de la ficha de su proveedor, ${empresaOc}).`);
+    } else {
+      l.push('Ninguna OC ya emitida se paga este mes.');
+    }
+    if (aportes.length) l.push(`Compra nueva que paga este mes (costo de Odoo): ${aportes.join(' + ')} = ${p(base)} sin IVA${factorIva > 1 ? ` × ${fn(factorIva, 2)} (IVA ${fn(IVA * 100, 0)} %) = ${p(base * factorIva)}` : parte === 'menos' ? ' (en menos no lleva IVA)' : ' (importación: no lleva IVA)'}.`);
     else l.push('Ninguna compra nueva paga este mes.');
-    l.push(`Total en ${parte === 'menos' ? 'menos' : 'más'} = ${p(pagoOc)} + ${p(base * factorIva)} = ${p(totalParte ?? 0)}${iva}.`);
+    l.push(`Total en ${parte === 'menos' ? 'menos' : 'más'} = OC ${p(pagoOc)} + compra nueva ${p(base * factorIva)} = ${p(totalParte ?? 0)}${iva}.`);
   } else {
-    l.push(`OC ya emitidas que se pagan este mes: ${p(pagoOc)} sin IVA (precio real de cada OC, en el mes en que llega más los días de su término de pago en Odoo; lo ya pagado al emitirla se descuenta). Es lo mismo que cuenta «Pago».`);
+    l.push(`OC ya emitidas que se pagan este mes: ${p(pagoOc)} sin IVA (sus unidades × el costo del producto en Odoo, no el precio de la OC; en el mes en que llega más los días de la condición de la ficha de su proveedor; lo ya pagado al emitirla se descuenta).`);
     if (aportes.length) l.push(`Compra nueva que paga este mes (costo de Odoo): ${aportes.join(' + ')} = ${p(base)} sin IVA.`);
     else l.push('Ninguna compra nueva paga este mes.');
     l.push(`Total sin IVA = ${p(pagoOc)} + ${p(base)} = ${p(pagoOc + base)}. En + se suma el IVA (salvo importación); en − va sin IVA.`);
@@ -288,11 +297,16 @@ function presupuestoPesos(fila: FilaInsumo, k: number, ctx: ContextoExplicacion)
 
 function pago(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
   const mes = ctx.meses[k]?.etiqueta ?? `mes ${k + 1}`;
-  const total = f.pago[k] ?? 0;
+  const parte = ctx.parte;
+  const pm = Math.min(1, Math.max(0, f.pctMenos ?? 0));
+  // En las pestañas + y − se explica la parte de la pestaña: + con IVA salvo importación, − sin IVA, en la proporción del % en menos.
+  const fr = parte === 'menos' ? pm : parte === 'mas' ? 1 - pm : 1;
+  const total = (parte === 'menos' ? f.pagoMenos[k] : parte === 'mas' ? f.pagoMas[k] : f.pago[k]) ?? 0;
   const leadMeses = redondear(f.leadTimeDias / 30);
   const mesesPago = redondear(f.diasPago / 30);
   const pPrin = f.precioPrincipal.precioArs;
-  const factorIva = f.compraTipo === '+' ? 1 + IVA : 1;
+  const conIva = parte === 'menos' ? false : parte === 'mas' ? f.compraTipo !== 'Importación' : f.compraTipo === '+';
+  const factorIva = conIva ? 1 + IVA : 1;
   let anticipo = 0;
   let saldo = 0;
   const cae = (x: number, j: number) => (j === 0 ? x <= 0 : x === j);
@@ -304,16 +318,17 @@ function pago(f: FilaInsumo, k: number, ctx: ContextoExplicacion): string {
     if (cae(j + mesesPago, k)) { saldo += (1 - f.pctEmitir) * base; aportes.push(`saldo de la compra de ${et} (${p(base)} × ${fn((1 - f.pctEmitir) * 100, 0)} %)`); }
     if (cae(j - leadMeses, k)) { anticipo += f.pctEmitir * base; aportes.push(`anticipo al emitir la OC de ${et} (${p(base)} × ${fn(f.pctEmitir * 100, 0)} %)`); }
   }
-  const compras = factorIva * (anticipo + saldo);
+  const compras = fr * factorIva * (anticipo + saldo);
   const resto = total - compras;
-  const l = [`Pago de ${mes}: cuándo sale la plata`];
+  const l = [parte ? `Pago de ${mes}, parte en ${parte === 'menos' ? 'menos (sin factura)' : 'más (con factura)'}: cuándo sale la plata` : `Pago de ${mes}: cuándo sale la plata`];
+  if (parte) l.push(`${parte === 'menos' ? `Parte en menos = ${fn(pm * 100, 1)} % de cada compra (campo «Porcentaje» del proveedor en Odoo), sin IVA.` : `Parte en más = ${fn((1 - pm) * 100, 1)} % de cada compra (lo que no va en menos), ${conIva ? `con ${fn(IVA * 100, 0)} % de IVA` : 'sin IVA por ser importación'}.`}`);
   const esUltima = k >= 13;
   if (esUltima) l.push('Última columna: lo que se paga después de los 13 meses del horizonte.');
-  l.push(`Condición del proveedor: compra «${f.compraTipo}»${f.compraTipo === '+' ? ` (suma ${fn(IVA * 100, 0)} % de IVA)` : ''}, ${f.diasPago < 0 ? `saldo ${fn(-f.diasPago, 0)} días antes de la llegada (${-mesesPago} mes antes)` : `plazo ${fn(f.diasPago, 0)} días (${mesesPago} mes)`}, ${fn(f.pctEmitir * 100, 0)} % al emitir la OC, lead time ${fn(f.leadTimeDias, 0)} días (${leadMeses} mes).${f.condicionPago ? ` Condición: ${f.condicionPago}` : ''}`);
+  l.push(`Condición del proveedor: compra «${f.compraTipo}»${conIva ? ` (suma ${fn(IVA * 100, 0)} % de IVA)` : ' (sin IVA)'}, ${f.diasPago < 0 ? `saldo ${fn(-f.diasPago, 0)} días antes de la llegada (${-mesesPago} mes antes)` : `plazo ${fn(f.diasPago, 0)} días (${mesesPago} mes)`}, ${fn(f.pctEmitir * 100, 0)} % al emitir la OC, lead time ${fn(f.leadTimeDias, 0)} días (${leadMeses} mes).${f.condicionPago ? ` Condición: ${f.condicionPago}` : ''}`);
   if (aportes.length) l.push(`Compras nuevas que pagan este mes: ${aportes.join(' + ')}.`);
   else l.push('Ninguna compra nueva paga este mes.');
-  if (compras > 0.5) l.push(`Compras${f.compraTipo === '+' ? ` × ${fn(factorIva, 2)} (IVA)` : ''} = ${p(compras)}.`);
-  if (Math.abs(resto) >= 1) l.push(`+ OC que ya están en camino (en el mes en que llegan más los días de su término de pago de Odoo; las de pago anticipado, en el mes en que llegan) y/o compras al respaldo local = ${p(resto)}.`);
+  if (compras > 0.5) l.push(`Compras${fr < 1 ? ` × ${fn(fr * 100, 1)} %` : ''}${conIva ? ` × ${fn(factorIva, 2)} (IVA)` : ''} = ${p(compras)}.`);
+  if (Math.abs(resto) >= 1) l.push(`+ OC que ya están en camino (en el mes en que llegan más los días de su término de pago de Odoo; las de pago anticipado, en el mes en que llegan) (sus unidades × el costo del producto en Odoo, no el precio de la OC) y/o compras al respaldo local${parte === 'menos' ? ', sin IVA' : parte === 'mas' ? (conIva ? ', con IVA' : ', sin IVA por ser importación') : ''} = ${p(resto)}.`);
   l.push(`Pago del mes = ${p(total)}.`);
   return l.join('\n');
 }

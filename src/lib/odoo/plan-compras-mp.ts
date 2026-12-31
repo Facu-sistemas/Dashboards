@@ -734,7 +734,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       proveedoresOdoo: precios[k]!.lista,
       compraPesos: s.compra.slice(0, MESES_HORIZONTE).map((c, m) => Math.round((c - (s.respaldo[m] ?? 0)) * precios[k]!.p.precioArs + (s.respaldo[m] ?? 0) * (precios[k]!.r?.precioArs ?? e.costo))),
       ocEmitirPesos: s.ocEmitirPrincipal.map((u, m) => Math.round(u * precios[k]!.p.precioArs + (s.ocEmitirRespaldo[m] ?? 0) * (precios[k]!.r?.precioArs ?? e.costo))),
-      ocLleganPesos: e.ocLlegan.map((u, m) => Math.round(u * (precios[k]!.ocMes[m] ?? precios[k]!.oc))),
+      // Al costo del producto en Odoo, no al precio de la OC (pedido de Compras 31/12).
+      ocLleganPesos: e.ocLlegan.map((u) => Math.round(u * e.costo)),
       consumoHistorico: e.consumoHistorico,
       consumoHistoricoMeses: (e.consumoHistoricoMeses ?? []).map(r2),
       coeficiente: s.coeficiente,
@@ -752,6 +753,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       presupuestoPagoOc: s.presupuestoPagoOc.map((v) => Math.round(v)),
       presupuestoPagoSinIva: s.presupuestoPagoSinIva.map((v) => Math.round(v)),
       presupuestoPagoOcSinIva: s.presupuestoPagoOcSinIva.map((v) => Math.round(v)),
+      presupuestoOcUMas: s.presupuestoOcUMas.map((v) => Math.round(v * 1000) / 1000),
+      presupuestoOcUMenos: s.presupuestoOcUMenos.map((v) => Math.round(v * 1000) / 1000),
       respaldo: s.respaldo.slice(0, MESES_HORIZONTE).map(r2),
       mesesCubiertos: s.mesesCubiertos,
       alertaQuiebre: s.alertaQuiebre,

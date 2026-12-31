@@ -79,13 +79,22 @@ describe('presupuesto ($) por pestaña', () => {
     const t = explicarCeldaSerie(fm, 'presupuestoP', 0, { ...ctx, parte: 'menos' as const });
     expect(t).toContain('en menos (sin factura)');
     expect(t).toContain('(3 × $5)');
-    expect(t).toContain('Total en menos = $0 + $15 = $15 sin IVA');
+    expect(t).toContain('Total en menos = OC $0 + compra nueva $15 = $15 sin IVA');
   });
   it('en más explica el resto, con IVA', () => {
     const t = explicarCeldaSerie(fm, 'presupuestoP', 0, { ...ctx, parte: 'mas' as const });
     expect(t).toContain('(4 × $5)');
-    expect(t).toContain('× 1,21 (IVA)');
+    expect(t).toContain('× 1,21 (IVA 21 %)');
     expect(t).toContain('= $24 con IVA');
+  });
+  it('las OC ya emitidas muestran unidades × costo y el IVA (en más) o sin IVA (en menos)', () => {
+    const fo = { ...fm, presupuestoOcUMas: [10, 0, 0, 0], presupuestoOcUMenos: [4, 0, 0, 0], presupuestoPagoMas: [84.7, 0, 0, 0], presupuestoPagoMenos: [35, 0, 0, 0] } as unknown as FilaInsumo;
+    const mas = explicarCeldaSerie(fo, 'presupuestoP', 0, { ...ctx, parte: 'mas' as const });
+    expect(mas).toContain('10 u × $5 (costo del producto en Odoo, no el precio de la OC) = $50 sin IVA × 1,21 (IVA 21 %) = $61');
+    const menos = explicarCeldaSerie(fo, 'presupuestoP', 0, { ...ctx, parte: 'menos' as const });
+    expect(menos).toContain('4 u × $5 (costo del producto en Odoo, no el precio de la OC) = $20 sin IVA (en menos no lleva IVA)');
+    const imp = explicarCeldaSerie({ ...fo, compraTipo: 'Importación' } as FilaInsumo, 'presupuestoP', 0, { ...ctx, parte: 'mas' as const });
+    expect(imp).toContain('= $50 sin IVA (importación: no lleva IVA)');
   });
 });
 
@@ -97,7 +106,7 @@ describe('condición de pago de la parte en menos', () => {
     const t = explicarCeldaSerie(fm, 'presupuestoP', 0, { ...ctx, parte: 'menos' as const });
     expect(t).toContain('todo al llegar');
     expect(t).toContain('De dónde sale: «PROVEEDORES - Contado» de la empresa Presupuesto.');
-    expect(t).toContain('Total en menos = $0 + $15 = $15 sin IVA');
+    expect(t).toContain('Total en menos = OC $0 + compra nueva $15 = $15 sin IVA');
   });
   it('en más sigue con el de Frontera Living', () => {
     const t = explicarCeldaSerie(fm, 'presupuestoP', 0, { ...ctx, parte: 'mas' as const });

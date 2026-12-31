@@ -136,6 +136,9 @@ export interface SalidaInsumo {
   /** 14 meses: pago del presupuesto en más + en menos, todo sin IVA, y de eso lo que es de OC ya emitidas (Compras > Cumplimiento presupuesto). */
   presupuestoPagoSinIva: number[];
   presupuestoPagoOcSinIva: number[];
+  /** Unidades de OC ya emitidas que se pagan en cada mes (parte en más y en menos), para mostrar la cuenta en el hover. */
+  presupuestoOcUMas: number[];
+  presupuestoOcUMenos: number[];
   consumoSemanal: number;
   seguridadU: number;
   puntoPedidoU: number;
@@ -332,11 +335,13 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const cae = (x: number, j: number) => (j === 0 ? x <= 0 : x === j); // la primera columna junta todo lo que no llega a tiempo
     const pPrin = e.precioPrincipal ?? e.costo;
     const pResp = e.precioRespaldo ?? e.costo;
-    const pOc = e.precioOc ?? e.costo;
+    // Las OC en camino se valorizan al costo del producto en Odoo, no al precio de la OC (pedido de Compras 31/12).
+    const pOc = e.costo;
     // fr = parte de la compra que se cuenta (1 = todo); iv = qué IVA lleva: 'tipo' como siempre (según compraTipo), 'si' con IVA salvo importación, 'no' sin IVA.
     const calcPago = (fr: number, iv: 'tipo' | 'si' | 'no'): number[] => {
       const conIva = iv === 'tipo' ? compraTipo === '+' : iv === 'si' ? compraTipo !== 'Importación' : false;
-      const ivaOc = iv === 'no' ? 1 : factorIvaOc;
+      // En la pestaña + (iv 'si') manda la regla de Compras: importación sin IVA, el resto con IVA (también las OC en camino). En − nunca lleva IVA.
+      const ivaOc = iv === 'no' ? 1 : iv === 'si' ? (compraTipo === 'Importación' ? 1 : 1 + iva) : factorIvaOc;
       const ivaResp = iv === 'no' ? 1 : respaldo === 'Local' ? 1 + iva : 1;
       const pago: number[] = [];
       for (let j = 0; j < N_PAGO - 1; j++) {
@@ -388,16 +393,27 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
       meses: N_COMPRA,
     });
     const condPresu = { precio: e.costo, leadMeses, mesesPago, pctEmitir, mesesHorizonte: N_PAGO - 1 };
-    // Las OC ya emitidas son parte de lo que llega: se pagan como en «Pago» (precio real de la OC, término de Odoo, lo ya pagado descontado).
+    // Las OC ya emitidas son parte de lo que llega. Se valorizan al costo del producto en Odoo, igual que la compra nueva (pedido de Compras 31/12),
+    // no al precio de la OC; el IVA, como la compra nueva (+ con IVA salvo importación). Lo ya pagado al emitirla se descuenta.
     // Las OC del presupuesto se pagan con la condición de la ficha de su proveedor (pedido de Compras 31/12), no con el término que quedó en la OC.
     const mesesOcPresuMas = redondear((oc.diasPresu ?? oc.dias) / 30);
     const mesesOcPresuMenos = redondear((oc.diasPresuMenos ?? oc.diasPresu ?? oc.dias) / 30);
+    const factorIvaPresu = compraTipo === 'Importación' ? 1 : 1 + iva;
     const pagoOcPresu = (unidadesOc: number[], conIva: boolean, mesesPagoOcP = mesesOcPresuMas): number[] => {
       const out = Array.from({ length: N_PAGO }, () => 0);
       for (let i = 0; i < N_OC_LLEGAN; i++) {
         const m = i + mesesPagoOcP;
         const col = m <= 0 ? 0 : m >= N_PAGO - 1 ? N_PAGO - 1 : m;
-        out[col] = (out[col] ?? 0) + faltaPagar * (conIva ? factorIvaOc : 1) * pOc * (unidadesOc[i] ?? 0);
+        out[col] = (out[col] ?? 0) + faltaPagar * (conIva ? factorIvaPresu : 1) * e.costo * (unidadesOc[i] ?? 0);
+      }
+      return out;
+    };
+    const ocUPorMes = (unidadesOc: number[], mesesPagoOcP: number): number[] => {
+      const out = Array.from({ length: N_PAGO }, () => 0);
+      for (let i = 0; i < N_OC_LLEGAN; i++) {
+        const m = i + mesesPagoOcP;
+        const col = m <= 0 ? 0 : m >= N_PAGO - 1 ? N_PAGO - 1 : m;
+        out[col] = (out[col] ?? 0) + faltaPagar * (unidadesOc[i] ?? 0);
       }
       return out;
     };
@@ -423,6 +439,7 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     return {
       compraTipo, diasPago, pctEmitir, diasPagoMenos, pctEmitirMenos, pago, pagoMas, pagoMenos,
       presupuesto: presupuestoU, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos, presupuestoPagoOc, presupuestoPagoSinIva, presupuestoPagoOcSinIva,
+      presupuestoOcUMas: ocUPorMes(ocMas, mesesOcPresuMas), presupuestoOcUMenos: ocUPorMes(ocMenos, mesesOcPresuMenos),
       abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,
       consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,
     };

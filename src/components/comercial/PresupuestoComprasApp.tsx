@@ -27,13 +27,13 @@ const sum = <T,>(xs: T[], fn: (x: T) => number) => xs.reduce((a, x) => a + fn(x)
 type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'presupuestoU' | 'presupuestoP';
 const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
   { v: 'presupuestoU', label: 'Presupuesto (u)', pesos: false, tip: 'Todo lo que tiene que llegar cada mes para producir: las OC ya emitidas que llegan ese mes + la compra nueva que haga falta (consumo proyectado − stock al cierre del mes anterior − esas OC, redondeado para arriba al lote de compra y al mínimo del proveedor). Sin stock de seguridad. Lo que sobra por el lote pasa al mes siguiente.' },
-  { v: 'presupuestoP', label: 'Presupuesto ($)', pesos: true, tip: 'Lo que se paga cada mes por el presupuesto: las OC ya emitidas a su precio real y con su término de pago de Odoo (como en «Pago»), y la compra nueva × costo del producto en Odoo según la condición del proveedor: anticipado, a X días, o «Pago sobre la OC» (% al emitir y el saldo antes de llegar). En + con IVA salvo importación; en − sin IVA.' },
+  { v: 'presupuestoP', label: 'Presupuesto ($)', pesos: true, tip: 'Lo que se paga cada mes por el presupuesto, todo al costo del producto en Odoo: las OC ya emitidas (con la condición de la ficha de su proveedor, no el precio ni el término de la OC) y la compra nueva, según la condición del proveedor: anticipado, a X días, o «Pago sobre la OC» (% al emitir y el saldo antes de llegar). En + con IVA salvo importación; en − sin IVA.' },
   { v: 'ocEmitirU', label: 'OC a emitir (u)', pesos: false, tip: 'Cantidad a pedir en cada mes: la compra corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el mes en curso.' },
   { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × precio de su proveedor: la parte del principal a su precio (el de la pestaña Compra de Odoo si cotiza en dólares, o el editado) y la del respaldo local a su precio. Sin IVA ni arancel.' },
   { v: 'compraU', label: 'Compra al llegar (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para no bajar de la seguridad: consumo hasta la próxima revisión + seguridad − lo que hay, redondeado al múltiplo y al mínimo por compra.' },
   { v: 'compraP', label: 'Compra al llegar ($)', pesos: true, tip: 'Compra al llegar × precio de su proveedor (principal y respaldo, cada uno a su precio). Sin IVA.' },
   { v: 'ocLleganU', label: 'OC por llegar (u)', pesos: false, tip: 'OC ya emitidas en Odoo que todavía no llegaron, por mes de llegada prevista (mes en curso y los 3 siguientes; lo vencido o más lejano cae en el mes siguiente al actual). El detalle de cada OC está en Plan de ventas y compras MP › Detalle por insumo.' },
-  { v: 'ocLleganP', label: 'OC por llegar ($)', pesos: true, tip: 'OC por llegar × precio real de esas OC en Odoo (promedio de las líneas pendientes, en pesos al dólar de Odoo). Sin IVA.' },
+  { v: 'ocLleganP', label: 'OC por llegar ($)', pesos: true, tip: 'OC por llegar × costo del producto en Odoo (no el precio de la OC). Sin IVA.' },
   { v: 'consumoU', label: 'Consumo proyectado (u)', pesos: false, tip: 'Coeficiente del insumo × driver del mes (producción de colchones, sillones, ventas de colchones, etc. según el plan de abajo). El mes en curso cuenta solo lo que falta.' },
   { v: 'consumoP', label: 'Consumo proyectado ($)', pesos: true, tip: 'Consumo proyectado (u) × costo vigente del insumo (el de Odoo o el fijado en la política). Sin IVA.' },
   { v: 'stockCierreU', label: 'Stock al cierre (u)', pesos: false, tip: 'Stock de hoy + OC en camino + compras − consumo, al cierre de cada mes.' },
@@ -45,16 +45,16 @@ const GUIA_SERIES = (parte: Parte) => [
   `Qué muestra cada serie (pestaña ${parte === 'mas' ? '+, con factura' : '−, sin factura'}):`,
   '',
   '• Presupuesto (u): todo lo que tiene que llegar cada mes = OC ya emitidas que llegan + compra nueva (consumo proyectado − stock al cierre del mes anterior − esas OC, al lote de compra para arriba —sin lote, a unidades enteras si se cuenta por unidad— y al mínimo). Sin seguridad. Se divide.',
-  '• Presupuesto ($): lo que se paga cada mes por eso: las OC ya emitidas con su precio y término de Odoo, y la compra nueva × costo del producto según la condición del proveedor (anticipado, a X días o sobre la OC). Con el % exacto.',
+  '• Presupuesto ($): lo que se paga cada mes por eso: las OC ya emitidas y la compra nueva, todo × costo del producto en Odoo y según la condición de la ficha del proveedor (anticipado, a X días o sobre la OC). Con el % exacto.',
   '• OC a emitir (u): cuánto pedir cada mes = la compra al llegar adelantada el lead time del proveedor. Lo que ya no llega a tiempo se pide en el mes en curso. Se divide.',
   '• OC a emitir ($): lo mismo × precio del proveedor, sin IVA. Se divide.',
   '• Compra al llegar (u): lo que tiene que entrar cada mes para no bajar de la seguridad = consumo + seguridad − stock − OC en camino, al múltiplo y mínimo de compra. Se divide.',
   '• Compra al llegar ($): lo mismo × precio, sin IVA. Se divide.',
   '• OC por llegar (u): OC ya emitidas en Odoo que todavía no entraron, por mes de llegada prevista (sin las OC vencidas ignoradas). Se divide.',
-  '• OC por llegar ($): lo mismo al precio real de esas OC, sin IVA. Se divide.',
+  '• OC por llegar ($): lo mismo × costo del producto en Odoo, sin IVA. Se divide.',
   '• Consumo proyectado (u / $): coeficiente del insumo × plan del mes. NO se divide: es físico.',
   '• Stock al cierre (u): stock + OC en camino + compras − consumo. NO se divide: es físico.',
-  `• Pago ($): anticipo al emitir y el resto a los días de pago del proveedor, más lo que falta de las OC en camino. ${parte === 'mas' ? 'En +: con IVA (salvo importación).' : 'En −: sin IVA.'} Con el % exacto.`,
+  `• Pago ($): anticipo al emitir y el resto a los días de pago del proveedor, más lo que falta de las OC en camino (al costo del producto en Odoo). ${parte === 'mas' ? 'En +: con IVA (salvo importación).' : 'En −: sin IVA.'} Con el % exacto.`,
   '',
   'Se divide = parte en − (el % del proveedor en Odoo, redondeado para arriba a unidades enteras) y parte en + (el resto).',
 ].join('\n');
@@ -404,7 +404,7 @@ function Contenido({ parte }: { parte: Parte }) {
         : serie === 'presupuestoP'
           ? `Parte en ${NOMBRE_PARTE[parte]}: las mismas unidades que «Presupuesto (u)» de esta pestaña (el total de cada mes × ${pctTxt(f.pctMenos)} en menos, redondeado para arriba a unidades enteras; en más, el resto) × costo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. Se pagan según la condición del proveedor, así que la plata puede caer en otro mes que las unidades. ${f.pctMenosDetalle}\n\n`
           : serie === 'pagoP'
-          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de las compras y OC del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\nLa cuenta de abajo es la del pago completo.\n\n`
+          ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de las compras y OC del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\n\n`
           : `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} del total de abajo (en menos redondeado para arriba a unidades enteras; en más, el resto). ${f.pctMenosDetalle}\n\n`;
       return exacto + nota + explicarCeldaSerie(f, serie, k, ctxExp);
     }

@@ -200,6 +200,9 @@ export interface FilaInsumo {
   /** Pago del presupuesto (más + menos) sin IVA, y de eso lo de OC ya emitidas: lo usa Compras > Cumplimiento presupuesto. */
   presupuestoPagoSinIva: number[];
   presupuestoPagoOcSinIva: number[];
+  /** Unidades de OC ya emitidas que se pagan en cada mes, parte en más y en menos (para el hover). */
+  presupuestoOcUMas?: number[];
+  presupuestoOcUMenos?: number[];
   diasPago: number;
   /** Parte de la compra que se paga al emitir la OC (0 a 1). */
   pctEmitir: number;
