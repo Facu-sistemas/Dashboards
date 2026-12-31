@@ -15,7 +15,7 @@ import { getObjetivosGerencia } from './gerencia-objetivos';
 import { getDiasHabiles } from './business-calendar';
 import { getBaseInsumos, type InsumoBase } from './base-insumos';
 import { ocsPendientes } from './aviso-quiebre-vivo';
-import { deudaDesdeExcel, DEUDA_EXCEL_FECHA, type DeudaInsumo } from '../deuda-proveedores-excel';
+import { deudaDesdeExcel, DEUDA_EXCEL_FECHA, redondearDeuda } from '../deuda-proveedores-excel';
 import { indexar, plano } from './presupuesto-mp-vivo';
 import {
   CONSUMO_COLCHONES_CATEG_IDS,
@@ -661,8 +661,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
 
   // Lo que se debe a los proveedores: tal cual los Excel «Pagos por mes» de Compras (datos fijos, no se lee Odoo), por insumo y mes de pago:
   // + Frontera Living, − Presupuesto. Lo que no es materia prima va a «Otros».
-  const { porInsumo: deuda, otros: deudaOtros } = deudaDesdeExcel(new Set(insumos.map((i) => i.productId)), mesesMotor);
-  const redDeuda = (d: DeudaInsumo) => ({ mas: d.mas.map((v) => Math.round(v)), menos: d.menos.map((v) => Math.round(v)), facturas: d.facturas.map((x) => ({ ...x, importe: Math.round(x.importe) })) });
+  // Redondeado a pesos: «Otros» absorbe la diferencia del redondeo, así insumos + Otros dan justo el total del Excel.
+  const { porInsumo: deuda, otros: deudaOtros } = (({ porInsumo, otros }) => redondearDeuda(porInsumo, otros))(deudaDesdeExcel(new Set(insumos.map((i) => i.productId)), mesesMotor));
 
   const filas: FilaInsumo[] = insumos.map((i, k) => {
     const e = entradas[k]!;
@@ -798,7 +798,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       presupuestoPagoOcSinIva: s.presupuestoPagoOcSinIva.map((v) => Math.round(v)),
       presupuestoOcUMas: s.presupuestoOcUMas.map((v) => Math.round(v * 1000) / 1000),
       presupuestoOcUMenos: s.presupuestoOcUMenos.map((v) => Math.round(v * 1000) / 1000),
-      ...(dd ? (({ mas, menos, facturas }) => ({ deudaMas: mas, deudaMenos: menos, deudaFacturas: facturas }))(redDeuda(dd)) : {}),
+      ...(dd ? (({ mas, menos, facturas }) => ({ deudaMas: mas, deudaMenos: menos, deudaFacturas: facturas }))(dd) : {}),
       presupuestoUMenos: s.presupuestoUMenos.map(r2),
       ocLleganMenos: s.ocLleganMenos.map(r2),
       respaldo: s.respaldo.slice(0, MESES_HORIZONTE).map(r2),
@@ -841,7 +841,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     politicaOrigen: { editada: politica.editada, actualizadoPor: politica.actualizadoPor, actualizadoEn: politica.actualizadoEn, tablaDisponible: politica.tablaDisponible },
     excepciones: politica.excepciones,
     tipoCambioUsd,
-    deudaOtros: redDeuda(deudaOtros),
+    deudaOtros,
     deudaFecha: DEUDA_EXCEL_FECHA,
     preciosEditablesDisponible: preciosEd.disponible,
     avisos,

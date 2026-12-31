@@ -12,6 +12,7 @@ import type { ExportPresupuesto } from './presupuesto-compras-export';
 import OcIgnoradasPlegable from './OcIgnoradasPlegable';
 import TbodyTip from './TbodyTip';
 import { explicarCeldaSerie, explicarPolitica, explicarTotalFila } from '@/lib/plan-compras-explicacion';
+import { tieneDeudaEnParte } from '@/lib/deuda-proveedores-excel';
 
 // Presupuesto de compras: la hoja ABC de la planilla Presupuesto_MP_Compras, dinámica. Una fila por insumo con su identificación,
 // la política y una serie mensual a elección (OC a emitir, compra, consumo, stock, pago), con filtros por clase, categoría y origen.
@@ -211,7 +212,7 @@ function Contenido({ parte }: { parte: Parte }) {
   })();
   const idxAnio = meses.map((m, i) => (m.mes.startsWith(anioPlan) ? i : -1)).filter((i) => i >= 0);
   const planOdoo = base?.meses ?? [];
-  // Lo que se debe a los proveedores (facturas sin pagar de Odoo, materia prima) de esta pestaña, por mes de pago.
+  // Lo que se debe a los proveedores (tal cual los Excel «Pagos por mes»: + Frontera Living, − Presupuesto) de esta pestaña, por mes de pago.
   // Lo vencido viene en el mes en curso; si ese mes no se muestra en la tabla del año, se pasa al primero que se muestra. Lo posterior, al último.
   const primerVisible = idxAnio[0] ?? 0;
   const deudaParteArr = (d: number[]): number[] => {
@@ -263,12 +264,13 @@ function Contenido({ parte }: { parte: Parte }) {
   const filas = useMemo(() => {
     const t = buscar.trim().toLowerCase();
     return (data?.filas ?? [])
-      .filter((f) => fraccion(f, parte) > 0)
+      // Con «Ver lo que se debe» también entran los insumos con deuda en esta pestaña aunque su proveedor principal no tenga % en ella.
+      .filter((f) => fraccion(f, parte) > 0 || (verDeuda && tieneDeudaEnParte(f, parte)))
       .filter((f) => (tipo === 'todo' || f.tipo === tipo) && (!categoria || f.categoria === categoria) && (!clase || f.clase === clase) && (!origen || f.origen === origen) && (!t || f.nombre.toLowerCase().includes(t) || f.proveedor.toLowerCase().includes(t)))
       .sort((a, b) => a.categoria.localeCompare(b.categoria, 'es') || (ORDEN_CLASE[a.clase] ?? 9) - (ORDEN_CLASE[b.clase] ?? 9) || b.consumoHorizontePesos - a.consumoHorizontePesos);
-  }, [data, tipo, categoria, clase, origen, buscar, parte]);
+  }, [data, tipo, categoria, clase, origen, buscar, parte, verDeuda]);
   /** Cuadro de OC: los mismos filtros y, si se pide, solo los que tienen valor en la serie elegida. */
-  const filasOc = useMemo(() => (soloConValor ? filas.filter((f) => serieV(f).some((x) => Math.abs(x) > 0.004)) : filas), [filas, soloConValor, serie, nm, parte]);
+  const filasOc = useMemo(() => (soloConValor ? filas.filter((f) => serieV(f).some((x) => Math.abs(x) > 0.004) || (verDeuda && tieneDeudaEnParte(f, parte))) : filas), [filas, soloConValor, serie, nm, parte, verDeuda]);
 
   const porId = useMemo(() => new Map((data?.filas ?? []).map((f) => [f.productId, f])), [data]);
 

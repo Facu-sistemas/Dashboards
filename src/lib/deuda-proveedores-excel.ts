@@ -147,3 +147,35 @@ export function deudaDesdeExcel(insumos: Set<number>, meses: string[], facturas:
   otros.facturas.sort(orden);
   return { porInsumo, otros };
 }
+
+/**
+ * Si la fila tiene algo que se debe en esa pestaña ('mas' = +, 'menos' = −). Sirve para que, con «Ver lo que se debe», un insumo con
+ * deuda en − aparezca aunque su proveedor principal no tenga % en menos (las telas de La Casa del Tapicero, por ejemplo): si no, la
+ * deuda quedaba solo en el total del tilde y no en la tabla ni en los totales del mes.
+ */
+export function tieneDeudaEnParte(f: { deudaMas?: number[]; deudaMenos?: number[] }, parte: 'mas' | 'menos'): boolean {
+  return ((parte === 'menos' ? f.deudaMenos : f.deudaMas) ?? []).some((x) => Math.abs(x) >= 0.5);
+}
+
+/**
+ * Redondea a pesos enteros cada insumo y deja que «Otros» absorba la diferencia del redondeo en cada mes y pestaña,
+ * así la suma de la tabla (insumos + Otros) da justo el total del Excel redondeado (− $12.366.066, + $1.034.613.498).
+ */
+export function redondearDeuda(porInsumo: Map<number, DeudaInsumo>, otros: DeudaInsumo): { porInsumo: Map<number, DeudaInsumo>; otros: DeudaInsumo } {
+  const red = (d: DeudaInsumo): DeudaInsumo => ({ mas: d.mas.map((v) => Math.round(v)), menos: d.menos.map((v) => Math.round(v)), facturas: d.facturas.map((x) => ({ ...x, importe: Math.round(x.importe) })) });
+  const out = new Map<number, DeudaInsumo>();
+  for (const [k, d] of porInsumo) out.set(k, red(d));
+  const o = red(otros);
+  for (const lado of ['mas', 'menos'] as const) {
+    const n = otros[lado].length;
+    let crudo = 0, redondo = 0;
+    for (let i = 0; i < n; i++) {
+      crudo += otros[lado][i]!;
+      redondo += o[lado][i]!;
+      for (const [k, d] of porInsumo) { crudo += d[lado][i]!; redondo += out.get(k)![lado][i]!; }
+      const ajuste = Math.round(crudo) - redondo;
+      if (ajuste) { o[lado][i]! += ajuste; redondo += ajuste; }
+    }
+  }
+  return { porInsumo: out, otros: o };
+}
