@@ -199,12 +199,16 @@ function presupuestoUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion)
   const prev = k === 0 ? f.stock : (f.presupuestoCierre[k - 1] ?? 0);
   const oc = f.ocLlegan[k] ?? 0;
   const cons = f.consumo[k] ?? 0;
-  const falta = cons - (prev + oc);
+  const seg = f.presupuestoSeguridad?.[k] ?? 0;
+  const falta = cons + seg - (prev + oc);
   const total = f.presupuesto[k] ?? 0;
   const v = Math.max(0, total - oc);
   const l = [`Presupuesto de ${mes}: todo lo que tiene que llegar en el mes (OC ya emitidas + compra nueva)`];
   l.push(`OC ya emitidas que llegan en ${mes}: ${u(oc)} ${unidad(f)}${oc > 0 ? ' (entran al presupuesto y se pagan con la condición de la ficha del proveedor de cada OC)' : ''}.`);
-  l.push(`Compra nueva: consumo proyectado ${u(cons)} − (stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} ${u(prev)} + OC que llegan ${u(oc)}) = ${falta > 0 ? `faltan ${u(falta)}` : `sobran ${u(-falta)}`}.`);
+  l.push(seg > 0
+    ? `Stock de seguridad al cierre de ${mes}: ${fn(f.seguridadSemanas, 1)} sem × consumo semanal del mes siguiente (${u(f.consumo[k + 1] ?? 0)} ÷ ${fn(SEMANAS_POR_MES, 2)}) = ${u(seg)} ${unidad(f)}.`
+    : 'Este insumo no lleva stock de seguridad (0 semanas en la política, sin consumo o «no se compra»).');
+  l.push(`Compra nueva: consumo proyectado ${u(cons)} + seguridad ${u(seg)} − (stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} ${u(prev)} + OC que llegan ${u(oc)}) = ${falta > 0 ? `faltan ${u(falta)}` : `sobran ${u(-falta)}`}.`);
   if (v <= 0) {
     l.push(falta > 0 ? 'Este insumo no se compra (discontinuado, consignado o «no se compra»): no se presupuesta.' : 'Alcanza con lo que hay y lo que ya viene: no hace falta comprar.');
   } else {
@@ -215,7 +219,7 @@ function presupuestoUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion)
     l.push(`Compra nueva = ${u(v)} ${unidad(f)}. Lo que sobra por el lote queda en stock para el mes siguiente.`);
   }
   l.push(`Presupuesto = OC ${u(oc)} + compra nueva ${u(v)} = ${u(total)} ${unidad(f)}.`);
-  l.push(`Stock al cierre con el presupuesto: ${u(prev)} + ${u(oc)} + ${u(v)} − ${u(cons)} = ${u(f.presupuestoCierre[k] ?? 0)}. Sin stock de seguridad.`);
+  l.push(`Stock al cierre con el presupuesto: ${u(prev)} + ${u(oc)} + ${u(v)} − ${u(cons)} = ${u(f.presupuestoCierre[k] ?? 0)}${seg > 0 ? ` (seguridad ${u(seg)})` : ''}.`);
   return l.join('\n');
 }
 

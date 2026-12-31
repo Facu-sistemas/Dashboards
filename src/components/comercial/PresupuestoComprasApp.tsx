@@ -26,7 +26,7 @@ const sum = <T,>(xs: T[], fn: (x: T) => number) => xs.reduce((a, x) => a + fn(x)
 
 type Serie = 'ocEmitirU' | 'ocEmitirP' | 'compraU' | 'compraP' | 'ocLleganU' | 'ocLleganP' | 'consumoU' | 'consumoP' | 'stockCierreU' | 'pagoP' | 'presupuestoU' | 'presupuestoP';
 const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
-  { v: 'presupuestoU', label: 'Presupuesto (u)', pesos: false, tip: 'Todo lo que tiene que llegar cada mes para producir: las OC ya emitidas que llegan ese mes + la compra nueva que haga falta (consumo proyectado − stock al cierre del mes anterior − esas OC, redondeado para arriba al lote de compra y al mínimo del proveedor). Sin stock de seguridad. Lo que sobra por el lote pasa al mes siguiente.' },
+  { v: 'presupuestoU', label: 'Presupuesto (u)', pesos: false, tip: 'Todo lo que tiene que llegar cada mes para producir: las OC ya emitidas que llegan ese mes + la compra nueva que haga falta (consumo proyectado + stock de seguridad al cierre − stock al cierre del mes anterior − esas OC, redondeado para arriba al lote de compra y al mínimo del proveedor). La seguridad es la de la política (semanas × consumo semanal del mes siguiente), la misma de «Compra al llegar». Lo que sobra por el lote pasa al mes siguiente.' },
   { v: 'presupuestoP', label: 'Presupuesto ($)', pesos: true, tip: 'Lo que se paga cada mes por el presupuesto, todo al costo del producto en Odoo: las OC ya emitidas (con la condición de la ficha de su proveedor, no el precio ni el término de la OC) y la compra nueva, según la condición del proveedor: anticipado, a X días, o «Pago sobre la OC» (% al emitir y el saldo antes de llegar). En + con IVA salvo importación; en − sin IVA.' },
   { v: 'ocEmitirU', label: 'OC a emitir (u)', pesos: false, tip: 'Cantidad a pedir en cada mes: la compra corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el mes en curso.' },
   { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × precio de su proveedor: la parte del principal a su precio (el de la pestaña Compra de Odoo si cotiza en dólares, o el editado) y la del respaldo local a su precio. Sin IVA ni arancel.' },
@@ -44,7 +44,7 @@ const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
 const GUIA_SERIES = (parte: Parte) => [
   `Qué muestra cada serie (pestaña ${parte === 'mas' ? '+, con factura' : '−, sin factura'}):`,
   '',
-  '• Presupuesto (u): todo lo que tiene que llegar cada mes = OC ya emitidas que llegan + compra nueva (consumo proyectado − stock al cierre del mes anterior − esas OC, al lote de compra para arriba —sin lote, a unidades enteras si se cuenta por unidad— y al mínimo). Sin seguridad. Se divide.',
+  '• Presupuesto (u): todo lo que tiene que llegar cada mes = OC ya emitidas que llegan + compra nueva (consumo proyectado + stock de seguridad − stock al cierre del mes anterior − esas OC, al lote de compra para arriba —sin lote, a unidades enteras si se cuenta por unidad— y al mínimo). Se divide.',
   '• Presupuesto ($): lo que se paga cada mes por eso: las OC ya emitidas y la compra nueva, todo × costo del producto en Odoo y según la condición de la ficha del proveedor (anticipado, a X días o sobre la OC). Con el % exacto.',
   '• OC a emitir (u): cuánto pedir cada mes = la compra al llegar adelantada el lead time del proveedor. Lo que ya no llega a tiempo se pide en el mes en curso. Se divide.',
   '• OC a emitir ($): lo mismo × precio del proveedor, sin IVA. Se divide.',

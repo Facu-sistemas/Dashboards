@@ -130,10 +130,12 @@ export interface SalidaInsumo {
   /** El mismo pago separado por el % en menos del proveedor: la parte en más (con IVA salvo importación) y la parte en menos (sin IVA). */
   pagoMas: number[];
   pagoMenos: number[];
-  /** 16 meses: presupuesto en unidades = OC ya emitidas que llegan + compra nueva (consumo − stock al cierre del mes anterior − esas OC, al lote y mínimo de compra), sin seguridad. */
+  /** 16 meses: presupuesto en unidades = OC ya emitidas que llegan + compra nueva (consumo + seguridad − stock al cierre del mes anterior − esas OC, al lote y mínimo de compra). */
   presupuesto: number[];
   /** 16 meses: stock al cierre con ese presupuesto. */
   presupuestoCierre: number[];
+  /** 16 meses: stock de seguridad que el presupuesto deja al cierre de cada mes. */
+  presupuestoSeguridad: number[];
   /** 14 meses: pago del presupuesto (OC ya emitidas a su precio y término, como en «Pago», + compra nueva × costo según la condición del proveedor); parte en más (con IVA salvo importación) y en menos (sin IVA). */
   presupuestoPagoMas: number[];
   presupuestoPagoMenos: number[];
@@ -392,11 +394,14 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const pagoMas = calcPago(1 - pm, 'si');
     const pagoMenos = calcPago(pm, 'no');
 
-    // 6) Presupuesto (pedido de Compras 30/12): consumo − stock al cierre anterior, al lote de compra; en pesos al costo y según la condición de pago.
+    // 6) Presupuesto (pedido de Compras 30/12): consumo + seguridad − stock al cierre anterior, al lote de compra; en pesos al costo y según la condición de pago.
+    // La seguridad al cierre de cada mes (31/12) es la misma de «Compra al llegar»: semanas de seguridad × consumo semanal del mes siguiente.
+    const presupuestoSeguridad = Array.from({ length: N_COMPRA }, (_, k) => (seguridadSem * (cons[k + 1] ?? 0)) / D4);
     const presu = presupuestoUnidades({
       stock: e.stock,
       ocLlegan: e.ocLlegan,
       consumo: cons,
+      seguridad: presupuestoSeguridad,
       multiplo: mu > 0 ? mu : e.unidadEntera ? 1 : 0,
       minimo: mi,
       seCompra: pol.h !== 'No' && metodo !== 'Discontinuado' && metodo !== 'Consignado',
@@ -452,7 +457,7 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
 
     return {
       compraTipo, diasPago, pctEmitir, diasPagoMenos, pctEmitirMenos, pago, pagoMas, pagoMenos,
-      presupuesto: presupuestoU, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos, presupuestoPagoOc, presupuestoPagoSinIva, presupuestoPagoOcSinIva,
+      presupuesto: presupuestoU, presupuestoCierre: presu.cierre, presupuestoSeguridad, presupuestoPagoMas, presupuestoPagoMenos, presupuestoPagoOc, presupuestoPagoSinIva, presupuestoPagoOcSinIva,
       presupuestoOcUMas: ocUPorMes(ocMas, mesesOcMas), presupuestoOcUMenos: ocUPorMes(ocMenos, mesesOcMenos),
       presupuestoUMenos: presu.unidades.map((u, k) => nuevaMenos[k]! + (k < N_OC_LLEGAN ? ocMenos[k]! : 0)), ocLleganMenos: ocMenos,
       abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,

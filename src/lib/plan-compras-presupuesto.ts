@@ -1,6 +1,8 @@
 // Presupuesto de compras (pedido de Compras, 30/12/2026):
-//   unidades[mes] = compra nueva: consumo proyectado del mes − stock al cierre del mes anterior − OC que llegan ese mes,
-//                   llevado al lote de compra (múltiplo, para arriba) y al mínimo por compra del proveedor. Sin stock de seguridad.
+//   unidades[mes] = compra nueva: consumo proyectado del mes + stock de seguridad al cierre − stock al cierre del mes anterior − OC que llegan ese mes,
+//                   llevado al lote de compra (múltiplo, para arriba) y al mínimo por compra del proveedor.
+//                   La seguridad se sumó a pedido de Compras el 31/12/2026 (antes era sin seguridad): semanas de seguridad × consumo semanal del mes siguiente,
+//                   la misma que usa «Compra al llegar».
 //                   (El motor le suma las OC ya emitidas: el presupuesto es todo lo que llega.)
 //   pesos         = esas unidades × costo del producto, en el mes en que se pagan según la condición del proveedor
 //                   (% al emitir la OC = lead time antes de la llegada; el resto a los días de pago desde la llegada; negativo = antes de llegar).
@@ -13,6 +15,8 @@ export interface EntradaPresupuestoU {
   ocLlegan: number[];
   /** Consumo proyectado de cada mes. */
   consumo: number[];
+  /** Stock de seguridad que tiene que quedar al cierre de cada mes (falta o 0 = sin seguridad). */
+  seguridad?: number[];
   /** Lote de compra: se compra de a esta cantidad (0 = cantidad exacta). */
   multiplo: number;
   /** Mínimo por compra (0 = sin mínimo). */
@@ -41,8 +45,9 @@ export function presupuestoUnidades(e: EntradaPresupuestoU): SalidaPresupuestoU 
   for (let k = 0; k < e.meses; k++) {
     const oc = fin(e.ocLlegan[k]);
     const cons = Math.max(0, fin(e.consumo[k]));
-    // Lo que falta para cubrir el consumo del mes con lo que quedó del mes anterior y lo que ya viene en camino.
-    const falta = cons - (prev + oc);
+    const seg = Math.max(0, fin(e.seguridad?.[k]));
+    // Lo que falta para cubrir el consumo del mes y dejar la seguridad al cierre, con lo que quedó del mes anterior y lo que ya viene en camino.
+    const falta = cons + seg - (prev + oc);
     let u = 0;
     if (e.seCompra && falta > 1e-9) {
       u = mu > 0 ? Math.ceil(falta / mu - 1e-9) * mu : falta;

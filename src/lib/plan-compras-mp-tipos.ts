@@ -188,10 +188,12 @@ export interface FilaInsumo {
   /** El pago separado: la parte en más (con IVA salvo importación) y la parte en menos (sin IVA). */
   pagoMas: number[];
   pagoMenos: number[];
-  /** Presupuesto (u) por mes del horizonte: OC ya emitidas que llegan + compra nueva (consumo − stock al cierre del mes anterior − esas OC, al lote y mínimo de compra), sin seguridad. */
+  /** Presupuesto (u) por mes del horizonte: OC ya emitidas que llegan + compra nueva (consumo + seguridad − stock al cierre del mes anterior − esas OC, al lote y mínimo de compra). */
   presupuesto: number[];
   /** Stock al cierre de cada mes con ese presupuesto. */
   presupuestoCierre: number[];
+  /** Stock de seguridad que el presupuesto deja al cierre de cada mes. */
+  presupuestoSeguridad?: number[];
   /** Presupuesto ($): pago de las OC ya emitidas (como en «Pago») + compra nueva × costo según la condición del proveedor (14 valores, el último = después del horizonte). */
   presupuestoPagoMas: number[];
   presupuestoPagoMenos: number[];

@@ -48,12 +48,17 @@ describe('explicación del presupuesto', () => {
   const fp = { ...f, multiplo: 25, presupuesto: [0, 0, 75], presupuestoCierre: [60, 10, 25], pctEmitir: 0.3, diasPago: -60, leadTimeDias: 90, condicionPago: 'Pago sobre la OC de Prov en Odoo.' } as unknown as FilaInsumo;
   it('unidades: consumo − (cierre anterior + OC), al lote', () => {
     const t = explicarCeldaSerie(fp, 'presupuestoU', 1, ctx);
-    expect(t).toContain('Compra nueva: consumo proyectado 50 − (stock al cierre del mes anterior 60 + OC que llegan 0) = sobran 10');
+    expect(t).toContain('Compra nueva: consumo proyectado 50 + seguridad 0 − (stock al cierre del mes anterior 60 + OC que llegan 0) = sobran 10');
     expect(t).toContain('Alcanza con lo que hay');
     const t2 = explicarCeldaSerie(fp, 'presupuestoU', 2, ctx);
     expect(t2).toContain('de a 25 (Calculado)');
     expect(t2).toContain('Compra nueva = 75 u');
     expect(t2).toContain('Presupuesto = OC 0 + compra nueva 75 = 75 u');
+  });
+  it('con seguridad: la suma a la compra nueva y explica de dónde sale', () => {
+    const t = explicarCeldaSerie({ ...fp, presupuestoSeguridad: [0, 20, 0] } as FilaInsumo, 'presupuestoU', 1, ctx);
+    expect(t).toContain('Stock de seguridad al cierre de');
+    expect(t).toContain('consumo proyectado 50 + seguridad 20 − (stock al cierre del mes anterior 60 + OC que llegan 0) = faltan 10');
   });
   it('sin lote y por unidad: a enteros', () => {
     const t = explicarCeldaSerie({ ...fp, multiplo: 0 } as FilaInsumo, 'presupuestoU', 2, ctx);

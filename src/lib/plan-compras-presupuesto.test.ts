@@ -137,6 +137,28 @@ describe('presupuestoUnidades', () => {
   });
 });
 
+describe('presupuestoUnidades con stock de seguridad (pedido de Compras 31/12)', () => {
+  it('suma la seguridad al cierre: consumo 100 + seguridad 30 − stock 50 = 80', () => {
+    const r = presupuestoUnidades(entrada({ stock: 50, consumo: [100], seguridad: [30] }));
+    expect(r.unidades).toEqual([80]);
+    expect(r.cierre).toEqual([30]);
+  });
+  it('si el stock ya cubre consumo + seguridad, no compra', () => {
+    expect(presupuestoUnidades(entrada({ stock: 200, consumo: [100], seguridad: [30] })).unidades).toEqual([0]);
+  });
+  it('la seguridad del mes anterior sirve para el mes siguiente: solo se repone lo consumido y la suba de seguridad', () => {
+    const r = presupuestoUnidades(entrada({ stock: 0, consumo: [100, 100], seguridad: [30, 40] }));
+    expect(r.unidades).toEqual([130, 110]);
+    expect(r.cierre).toEqual([30, 40]);
+  });
+  it('con lote de compra redondea consumo + seguridad para arriba', () => {
+    expect(presupuestoUnidades(entrada({ consumo: [55], seguridad: [10], multiplo: 25 })).unidades).toEqual([75]);
+  });
+  it('si no se compra, la seguridad no genera presupuesto', () => {
+    expect(presupuestoUnidades(entrada({ consumo: [55], seguridad: [10], seCompra: false })).unidades).toEqual([0]);
+  });
+});
+
 describe('pagoPresupuesto', () => {
   it('devuelve mesesHorizonte + 1 columnas (la última es «Posterior»)', () => {
     expect(pagoPresupuesto([], cond({ mesesHorizonte: 6 }))).toHaveLength(7);

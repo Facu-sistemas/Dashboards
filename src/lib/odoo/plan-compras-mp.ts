@@ -789,6 +789,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       pagoMenos: s.pagoMenos.map((v) => Math.round(v)),
       presupuesto: s.presupuesto.slice(0, MESES_HORIZONTE).map(r2),
       presupuestoCierre: s.presupuestoCierre.slice(0, MESES_HORIZONTE).map(r2),
+      presupuestoSeguridad: s.presupuestoSeguridad.slice(0, MESES_HORIZONTE).map(r2),
       presupuestoPagoMas: s.presupuestoPagoMas.map((v) => Math.round(v)),
       presupuestoPagoMenos: s.presupuestoPagoMenos.map((v) => Math.round(v)),
       presupuestoPagoOc: s.presupuestoPagoOc.map((v) => Math.round(v)),
