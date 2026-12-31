@@ -155,7 +155,7 @@ function Contenido({ parte }: { parte: Parte }) {
   const [origen, setOrigen] = useState('');
   const [tipo, setTipo] = useState('todo');
   const [buscar, setBuscar] = useState('');
-  const [serie, setSerie] = useState<Serie>('ocEmitirU');
+  const [serie, setSerie] = useState<Serie>('presupuestoP');
   const [soloConValor, setSoloConValor] = useState(false);
   const [limite, setLimite] = useState(200);
   const [limiteOc, setLimiteOc] = useState(200);
