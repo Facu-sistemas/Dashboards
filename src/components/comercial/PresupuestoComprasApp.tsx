@@ -91,7 +91,7 @@ const SIGNO: Record<Parte, string> = { mas: '+', menos: '−' };
 const NOMBRE_PARTE: Record<Parte, string> = { mas: 'más', menos: 'menos' };
 /** Series que no se dividen: consumo y stock son físicos, no dependen de cómo se factura. */
 const TIP_DEUDA = (parte: Parte) =>
-  `Lo que ya se les debe a los proveedores de materia prima: facturas de proveedor publicadas en Odoo con saldo sin pagar, de la empresa ${parte === 'menos' ? 'Presupuesto (pestaña −)' : 'Frontera Living (pestaña +)'}. Cada vencimiento se reparte entre los insumos de la factura según el peso de cada línea; lo que no es materia prima (servicios, consumibles, reventa) queda afuera. Con el tilde, en «Presupuesto ($)» y «Pago» cada celda abre una segunda línea: en rojo lo que se debe que vence ese mes (lo vencido, en el primer mes que se muestra) y entre paréntesis el neto, el valor del mes menos lo que se debe (con − si lo que se debe es mayor). Además aparece la columna «Se debe» con el total de cada insumo. No se pisa con el presupuesto: eso es lo que todavía no llegó; esto, lo que ya llegó y se facturó.`;
+  `Lo que ya se les debe a los proveedores de materia prima: facturas de proveedor publicadas en Odoo con saldo sin pagar, de la empresa ${parte === 'menos' ? 'Presupuesto (pestaña −)' : 'Frontera Living (pestaña +)'}. Cada vencimiento se reparte entre los insumos de la factura según el peso de cada línea; lo que no es materia prima (servicios, consumibles, reventa) queda afuera. Con el tilde, en «Presupuesto ($)» y «Pago» cada celda abre una segunda línea: en rojo lo que se debe que vence ese mes (lo vencido, en el primer mes que se muestra) y entre paréntesis el total, el valor del mes más lo que se debe. Además aparece la columna «Se debe» con el total de cada insumo. No se pisa con el presupuesto: eso es lo que todavía no llegó; esto, lo que ya llegó y se facturó.`;
 
 function explicarDeuda(f: FilaInsumo, parte: Parte, etiquetas: string[], primerVisible: number, nm: number): string {
   const signo = parte === 'menos' ? '−' : '+';
@@ -220,7 +220,7 @@ function Contenido({ parte }: { parte: Parte }) {
     return out;
   };
   const deudaTotal = (f: FilaInsumo) => sum((parte === 'menos' ? f.deudaMenos : f.deudaMas) ?? [], (x) => x);
-  // Con el tilde, en las series de pago en $ cada celda abre una segunda línea: lo que se debe que vence ese mes (en rojo) y el neto (presupuesto − deuda).
+  // Con el tilde, en las series de pago en $ cada celda abre una segunda línea: lo que se debe que vence ese mes (en rojo) y el total (presupuesto + deuda).
   const sumaDeuda = (s: Serie) => verDeuda && SERIES_CON_DEUDA.includes(s);
   const serieV = (f: FilaInsumo, s: Serie = serie): number[] => serieDe(f, s, nm, parte);
 
@@ -429,15 +429,15 @@ function Contenido({ parte }: { parte: Parte }) {
   // En pesos, desde $100.000 se muestra en millones para que el cuadro entre en pantalla; el valor exacto va en el hover.
   const fmtAnio = (x: number) => (Math.abs(x) < 0.005 ? '—' : def.pesos ? (Math.abs(x) >= 100_000 ? `$${M(x)}M` : `$${N(x)}`) : D(x));
   const exactoAnio = (x: number) => (def.pesos && Math.abs(x) >= 100_000 ? `$${N(x)}` : undefined);
-  // Segunda línea de la celda con el tilde «Ver lo que se debe»: −deuda en rojo y, entre paréntesis, el neto (presupuesto − deuda; negativo con signo −).
+  // Segunda línea de la celda con el tilde «Ver lo que se debe»: +deuda en rojo y, entre paréntesis, el total (presupuesto + deuda).
   const fmtPlata = (x: number, enM: boolean) => (enM || Math.abs(x) >= 100_000 ? `$${M(x)}M` : `$${N(x)}`);
   const lineaDeuda = (valor: number, deuda: number, enM = false) => {
     if (!sumaDeuda(serie) || Math.abs(deuda) < 0.5) return null;
-    const neto = valor - deuda;
+    const total = valor + deuda;
     return (
       <div className="text-[10px] leading-tight">
-        <div className="text-accent-rose">−{fmtPlata(deuda, enM)}</div>
-        <div className={neto < 0 ? 'font-medium text-accent-rose' : 'text-slate-400'}>({neto < 0 ? '−' : ''}{fmtPlata(Math.abs(neto), enM)})</div>
+        <div className="text-accent-rose">+{fmtPlata(deuda, enM)}</div>
+        <div className="font-medium text-slate-300">({fmtPlata(total, enM)})</div>
       </div>
     );
   };
@@ -480,7 +480,7 @@ function Contenido({ parte }: { parte: Parte }) {
           : `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} del total de abajo (en menos redondeado para arriba a unidades enteras; en más, el resto). ${f.pctMenosDetalle}\n\n`;
       const dk = sumaDeuda(serie) ? (deudaParte(f)[k] ?? 0) : 0;
       const notaDeuda = Math.abs(dk) >= 0.5
-        ? (() => { const vk = serieV(f)[k] ?? 0; const neto = vk - dk; return `Línea roja: lo que se debe que vence este mes, $${N(dk)} (facturas sin pagar de Odoo; el detalle, en la columna «Se debe»).\nEntre paréntesis, el neto: $${N(vk)} − $${N(dk)} = ${neto < 0 ? `−$${N(-neto)} (negativo: lo que se debe supera lo de este mes)` : `$${N(neto)}`}.\n\n`; })()
+        ? (() => { const vk = serieV(f)[k] ?? 0; return `Línea roja: lo que se debe que vence este mes, $${N(dk)} (facturas sin pagar de Odoo; el detalle, en la columna «Se debe»).\nEntre paréntesis, el total: $${N(vk)} + $${N(dk)} = $${N(vk + dk)}.\n\n`; })()
         : '';
       return exacto + notaDeuda + nota + explicarCeldaSerie(f, serie, k, ctxExp);
     }
