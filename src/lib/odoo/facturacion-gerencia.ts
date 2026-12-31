@@ -145,6 +145,8 @@ export interface FacturacionGerenciaResult {
     /** Unidades del plan de venta (VENTAS CONSENSUADO) por categoría: con los $ de arriba dan el ticket objetivo. */
     planVenta: Record<CategoriaPesos, number[]>;
   };
+  /** Fila «Facturación equivalente Unidades» de la planilla y el real con su fórmula. null si la fila todavía no está cargada. */
+  equivalente: { real: number[]; objetivo: number[]; objetivoAnual: number; porCategoria: Record<CategoriaPesos, number[]> } | null;
   /** Columna "Total" de la planilla de objetivos — el consensuado del año completo, tal cual está cargado en Odoo. */
   objetivoTotalAnual: { sillones: number; colchones: number; block: number; totalPesos: number; sillonesPesos: number; colchonesPesos: number; blockPesos: number; reventaPesos: number };
 }
@@ -454,7 +456,7 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 export async function getFacturacionGerencia(yearParam?: number): Promise<FacturacionGerenciaResult> {
   const hoy = getArgentinaTodayIso();
   const year = yearParam ?? Number(hoy.slice(0, 4));
-  return withTtlCache(`${CACHE_PREFIX_FACTURACION_GERENCIA}v2:${year}:${hoy}`, CACHE_TTL_MS, () => calcularFacturacionGerencia(year));
+  return withTtlCache(`${CACHE_PREFIX_FACTURACION_GERENCIA}v3:${year}:${hoy}`, CACHE_TTL_MS, () => calcularFacturacionGerencia(year));
 }
 
 /** Lectura + clasificación de las facturas del año (cara: ~15 s en Odoo). Cacheada: la usan el resumen y el detalle por cliente. */
@@ -517,7 +519,36 @@ async function calcularFacturacionGerencia(yearParam: number): Promise<Facturaci
     reventaUnidadesAdm,
   } = agg;
 
+  const filaEq = objetivos.facturacionEquivalente;
+  const cantidades = {
+    sillones: toMonthlyArray(sillones.ue, months),
+    colchones: toMonthlyArray(colchones.cant, months),
+    block: toMonthlyArray(blockByMonth, months),
+    reventa: toMonthlyArray(reventaUnidadesAdm, months),
+  };
+  const eqReal = (solo?: CategoriaPesos) =>
+    months.map((_, i) => {
+      const de = (c: CategoriaPesos) => (!solo || solo === c ? (cantidades[c][i] ?? 0) : 0);
+      return filaEq.convertir(i, { sillones: de('sillones'), colchones: de('colchones'), block: de('block'), reventa: de('reventa') });
+    });
+  const totalReal = eqReal();
+  const equivalente =
+    filaEq.mensual.some((v) => v > 0) && totalReal.slice(0, mesesConDatos).every((v) => v !== null)
+      ? {
+          real: totalReal.map((v) => v ?? 0),
+          objetivo: filaEq.mensual,
+          objetivoAnual: filaEq.total,
+          porCategoria: {
+            sillones: eqReal('sillones').map((v) => v ?? 0),
+            colchones: eqReal('colchones').map((v) => v ?? 0),
+            block: eqReal('block').map((v) => v ?? 0),
+            reventa: eqReal('reventa').map((v) => v ?? 0),
+          },
+        }
+      : null;
+
   return {
+    equivalente,
     year,
     months,
     mesesConDatos,

@@ -13,10 +13,12 @@ interface Props {
   filas: FilaIngresoTicket[];
   /** Ticket objetivo de sillón del último mes del período, para mostrar con qué se divide. */
   ticketSillon: number | null;
+  /** Si la columna «Eq. en sillones» no sale de dividir el ingreso, cómo se calcula. */
+  notaEq?: string;
 }
 
 /** Ingreso $, ticket promedio y equivalente en sillones por categoría: es la cuenta del «Total equivalente». */
-export default function IngresoTicketTable({ titulo, fuente, filas, ticketSillon }: Props) {
+export default function IngresoTicketTable({ titulo, fuente, filas, ticketSillon, notaEq }: Props) {
   const celda = 'p-2 text-right tabular-nums';
   const totalIngreso = filas.reduce((s, f) => s + f.ingreso, 0);
   const totalEq = filas.reduce((s, f) => s + f.eq, 0);
@@ -33,7 +35,7 @@ export default function IngresoTicketTable({ titulo, fuente, filas, ticketSillon
               <th className="p-2 text-right font-medium">Ticket promedio</th>
               <th className="p-2 text-right font-medium">Ticket objetivo</th>
               <th className="p-2 text-right font-medium">
-                <Tip text="Ingreso $ de la categoría ÷ ticket objetivo de un sillón. La suma de esta columna es el Total equivalente en sillones." className="cursor-help border-b border-dotted border-slate-500">
+                <Tip text={notaEq ?? 'Ingreso $ de la categoría ÷ ticket objetivo de un sillón. La suma de esta columna es el Total equivalente en sillones.'} className="cursor-help border-b border-dotted border-slate-500">
                   Eq. en sillones
                 </Tip>
               </th>
@@ -64,6 +66,7 @@ export default function IngresoTicketTable({ titulo, fuente, filas, ticketSillon
       <p className="mt-2 text-[10px] text-slate-500">
         {fuente} El ticket promedio es ingreso ÷ unidades (los sillones, por UE). El ticket objetivo sale de la planilla de objetivos de Odoo (consensuado $ ÷ unidades del plan);
         si el período tiene varios meses, es el promedio ponderado por las unidades vendidas.
+        {notaEq && ` ${notaEq}`}
         {ticketSillon !== null && ` El equivalente en sillones divide cada ingreso por el ticket objetivo de un sillón (${pesos(ticketSillon)}).`}
       </p>
     </div>

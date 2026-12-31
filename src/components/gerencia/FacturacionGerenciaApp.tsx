@@ -55,6 +55,7 @@ interface FacturacionGerenciaResult {
     reventaPesos: number[];
     planVenta: PorCategoria<number[]>;
   };
+  equivalente: { real: number[]; objetivo: number[]; objetivoAnual: number; porCategoria: PorCategoria<number[]> } | null;
   objetivoTotalAnual: { sillones: number; colchones: number; block: number; totalPesos: number };
 }
 
@@ -135,14 +136,18 @@ function FacturacionGerenciaInner() {
           const ticketObjetivo = Object.fromEntries(CATEGORIAS_EQ.map((c) => [c, ticketsObjetivo(pesosObjetivo[c], data.objetivo.planVenta[c])])) as PorCategoria<number[]>;
           const facturadoNeto = Object.fromEntries(CATEGORIAS_EQ.map((c) => [c, data.real.categoriasAdm[c].neto])) as PorCategoria<number[]>;
           const unidadesAdm = Object.fromEntries(CATEGORIAS_EQ.map((c) => [c, data.real.categoriasAdm[c].unidades])) as PorCategoria<number[]>;
-          const eqRealMonthly = totalEqMensual(facturadoNeto, ticketObjetivo.sillones);
-          const eqObjMonthly = totalEqMensual(pesosObjetivo, ticketObjetivo.sillones);
+          // Si la planilla tiene la fila «Facturación equivalente Unidades», manda; si no, se sigue calculando por monto.
+          const eqOdoo = data.equivalente;
+          const eqRealMonthly = eqOdoo ? eqOdoo.real : totalEqMensual(facturadoNeto, ticketObjetivo.sillones);
+          const eqObjMonthly = eqOdoo ? eqOdoo.objetivo : totalEqMensual(pesosObjetivo, ticketObjetivo.sillones);
           const totalEq = {
             real: idxs.reduce((a, i) => a + (eqRealMonthly[i] ?? 0), 0),
             obj: objetivoProrrateado(eqObjMonthly, data.diasTranscurridos, data.diasTotal, idxs),
           };
-          const eqObjAnual = eqObjMonthly.reduce((a, v) => a + v, 0);
-          const filasIngreso = filasIngresoTicket({ unidades: unidadesAdm, ingreso: facturadoNeto, ticketObjetivo }, idxs);
+          const eqObjAnual = eqOdoo ? eqOdoo.objetivoAnual : eqObjMonthly.reduce((a, v) => a + v, 0);
+          const filasIngreso = filasIngresoTicket({ unidades: unidadesAdm, ingreso: facturadoNeto, ticketObjetivo }, idxs).map((f) =>
+            eqOdoo ? { ...f, eq: sum(eqOdoo.porCategoria[f.clave], idxs) } : f,
+          );
           const ticketSillonPeriodo = idxs.length > 0 ? (ticketObjetivo.sillones[idxs[idxs.length - 1]!] ?? 0) : 0;
 
           const totalPesos = { real: sum(data.real.totalPesos, idxs), obj: objetivoProrrateado(data.objetivo.totalPesos, data.diasTranscurridos, data.diasTotal, idxs) };
@@ -200,14 +205,15 @@ function FacturacionGerenciaInner() {
                   { label: 'Block kg', tip: fuenteDe('facturacion', 'Block kg'), pct: pctOf(block.real, block.obj), real: block.real, objetivo: block.obj },
                   { label: 'Total equivalente (unid.)', tip: fuenteDe('facturacion', 'Total equivalente (unid.)'), pct: pctOf(totalEq.real, totalEq.obj), real: totalEq.real, objetivo: totalEq.obj, destacado: true },
                 ]}
-                nota={`Facturación en unidades (facturas de cliente posteadas) · Barra hasta 180% · línea = 100%. ${NOTA_EQUIVALENCIA}`}
+                nota={`Facturación en unidades (facturas de cliente posteadas) · Barra hasta 180% · línea = 100%. ${eqOdoo ? 'Total equivalente = fórmula de «Facturación equivalente Unidades» de la planilla de Odoo.' : NOTA_EQUIVALENCIA}`}
               />
 
               <IngresoTicketTable
                 titulo="Facturado $ y ticket promedio por categoría"
                 fuente="Facturado = sin IVA ni recargo de flete, de las facturas de cliente posteadas (criterio de Administración: suma accesorios y resta bonificaciones y notas de crédito)."
                 filas={filasIngreso}
-                ticketSillon={ticketSillonPeriodo > 0 ? ticketSillonPeriodo : null}
+                ticketSillon={!eqOdoo && ticketSillonPeriodo > 0 ? ticketSillonPeriodo : null}
+                notaEq={eqOdoo ? 'Aporte de cada categoría según la fórmula de «Facturación equivalente Unidades» de la planilla de Odoo.' : undefined}
               />
 
               <div className="flex flex-col gap-4">

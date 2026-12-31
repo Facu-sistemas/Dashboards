@@ -10,6 +10,6 @@ export const GET: APIRoute = async ({ url }) => {
   const year = Number(url.searchParams.get('year')) || undefined;
   return handleApiRoute(async () => {
     const r = await getFacturacionGerencia(year);
-    return guardarUltimo(`facturacion-gerencia:${r.year}`, r);
+    return guardarUltimo(`facturacion-gerencia-v2:${r.year}`, r);
   });
 };

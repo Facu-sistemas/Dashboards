@@ -4,6 +4,7 @@ import { COLCHONES_CATEG_IDS, LIVING_CATEG_IDS, getArgentinaTodayIso } from './o
 import { getObjetivosGerencia } from './gerencia-objetivos';
 import { getDiasHabiles } from './business-calendar';
 import { getEquivalenteByTemplate } from './producto-equivalente';
+import { EQ_COL_PROD } from '@/components/gerencia/equivalencias';
 
 /**
  * "Producción" (Gerencia General) — real figures come from `mrp.production`
@@ -36,6 +37,8 @@ export interface ProduccionGerenciaResult {
   diasTotal: number[];
   real: { sillonesUE: number[]; sillonesCant: number[]; colchonesUE: number[]; colchonesCant: number[] };
   objetivo: { sillones: number[]; colchones: number[] };
+  /** Objetivo = fila «Consensuado equivalente Unidades»; real = su fórmula, o sillones UE + colchones ÷ EQ_COL_PROD si está cargada a mano. */
+  equivalente: { real: number[]; objetivo: number[]; objetivoAnual: number };
   /** Columna "Total" de la planilla de objetivos — el consensuado del año completo, tal cual está cargado en Odoo. */
   objetivoTotalAnual: { sillones: number; colchones: number };
 }
@@ -98,7 +101,16 @@ export async function getProduccionGerencia(yearParam?: number): Promise<Producc
   const cantOf = (r: Row) => r.qty_produced;
   const unidadesEqOf = (r: Row) => r.x_studio_unidades_eq;
 
+  const sillonesEq = toMonthlyArray(bucketByMonth(livingRows, unidadesEqOf), months);
+  const colchonesUnid = toMonthlyArray(bucketByMonth(colchonesRows, cantOf), months);
+  const equivalenteReal = months.map((_, i) => {
+    const sil = sillonesEq[i] ?? 0;
+    const col = colchonesUnid[i] ?? 0;
+    return objetivos.produccionEquivalente.convertir(i, { sillones: sil, colchones: col, block: 0, reventa: 0 }) ?? sil + col / EQ_COL_PROD;
+  });
+
   return {
+    equivalente: { real: equivalenteReal, objetivo: objetivos.produccionEquivalente.mensual, objetivoAnual: objetivos.produccionEquivalente.total },
     year,
     months,
     mesesConDatos,

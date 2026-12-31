@@ -4,5 +4,5 @@ import { getArgentinaTodayIso } from './odoo/oee';
 
 /** Lo último calculado, sin consultar a Odoo: la página sale al instante y el navegador lo refresca. */
 export function buildFacturacionGerenciaDehydratedState(): Promise<DehydratedState> {
-  return estadoGuardado([{ queryKey: ['facturacion-gerencia'], nombre: `facturacion-gerencia:${getArgentinaTodayIso().slice(0, 4)}` }]);
+  return estadoGuardado([{ queryKey: ['facturacion-gerencia'], nombre: `facturacion-gerencia-v2:${getArgentinaTodayIso().slice(0, 4)}` }]);
 }

@@ -71,6 +71,14 @@ export interface VentasGerenciaResult {
     /** Ingreso $ por categoría: cantidad × precio unitario con descuento de la nota de venta. */
     ingresoPesos: PorCategoria<number[]>;
   };
+  /** «Plan de venta equivalente Unidades» de la planilla y el real convertido con su misma fórmula. */
+  equivalente: {
+    real: number[];
+    objetivo: number[];
+    objetivoAnual: number;
+    /** Aporte de cada categoría al real, mes a mes. */
+    porCategoria: PorCategoria<number[]>;
+  };
   objetivo: {
     sillones: number[];
     colchones: number[];
@@ -207,7 +215,27 @@ export async function getVentasGerencia(yearParam?: number): Promise<VentasGeren
     reventa: objetivos.ventas.reventaCant,
   };
 
+  const realUnidades: PorCategoria<number[]> = {
+    sillones: toMonthlyArray(sillones.ue, months),
+    colchones: toMonthlyArray(colchones.cant, months),
+    block: toMonthlyArray(block.cant, months),
+    reventa: toMonthlyArray(reventa.cant, months),
+  };
+  const nada = { sillones: 0, colchones: 0, block: 0, reventa: 0 };
+  /** Real equivalente de un mes con la fórmula de Odoo; `solo` deja una sola categoría (para el desglose). */
+  const equivalenteReal = (i: number, solo?: keyof typeof nada) => {
+    const cant = { sillones: realUnidades.sillones[i] ?? 0, colchones: realUnidades.colchones[i] ?? 0, block: realUnidades.block[i] ?? 0, reventa: realUnidades.reventa[i] ?? 0 };
+    return objetivos.planEquivalente.convertir(i, solo ? { ...nada, [solo]: cant[solo] } : cant) ?? 0;
+  };
+  const porMes = (solo?: keyof typeof nada) => months.map((_, i) => equivalenteReal(i, solo));
+
   return {
+    equivalente: {
+      real: porMes(),
+      objetivo: objetivos.planEquivalente.mensual,
+      objetivoAnual: objetivos.planEquivalente.total,
+      porCategoria: { sillones: porMes('sillones'), colchones: porMes('colchones'), block: porMes('block'), reventa: porMes('reventa') },
+    },
     year,
     months,
     mesesConDatos,

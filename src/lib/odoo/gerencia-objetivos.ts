@@ -23,7 +23,29 @@ const MONTH_COL_START = 2; // column C (0-indexed) = Enero
 const MONTH_COL_END = 13; // column N = Diciembre
 const TOTAL_COL = 14; // column O = Total del año, tal cual está cargado en la planilla (no recalculado acá)
 
+/** Unidades por categoría, en la medida de la planilla: sillones en UE, colchones y reventa en unidades, block en kg. */
+export interface CantidadesPlan {
+  sillones: number;
+  colchones: number;
+  block: number;
+  reventa: number;
+}
+
+/** Una fila de «equivalente unidades» de la planilla, tal cual la calcula Odoo. */
+export interface FilaEquivalente {
+  mensual: number[];
+  total: number;
+  /** Pasa cantidades a equivalente con la MISMA fórmula de la celda del mes (0 = enero). null si la celda no es una fórmula sobre las filas por categoría. */
+  convertir: (mes: number, cantidades: CantidadesPlan) => number | null;
+}
+
 export interface ObjetivosGerencia {
+  /** «Plan de venta equivalente Unidades» (VENTAS CONSENSUADO). */
+  planEquivalente: FilaEquivalente;
+  /** «Consensuado equivalente Unidades» (PRODUCCION CONSENSUADO). */
+  produccionEquivalente: FilaEquivalente;
+  /** «Facturación equivalente Unidades» (FACTURACION CONSENSUADO). En cero si la fila todavía no está en la planilla. */
+  facturacionEquivalente: FilaEquivalente;
   /** 12 entries, Ene..Dic, salvo que se indique lo contrario. */
   /** `reventa` en $ (hoja "Facturacion($)"); `reventaCant`, las unidades del plan (hoja "Gerencia General"). */
   ventas: { sillones: number[]; colchones: number[]; block: number[]; reventa: number[]; reventaCant: number[] };
@@ -62,6 +84,8 @@ function parseNumberEsAr(raw: string | undefined): number {
 }
 
 interface Row {
+  /** Número de fila en la hoja (1-based). */
+  fila: number;
   label: string;
   values: number[];
   total: number;
@@ -113,7 +137,7 @@ function readRows(doc: SheetDoc, nombres: string[] = HOJAS_GERENCIA, opcional = 
       values.push(numero(`${String.fromCharCode(65 + c)}${r}`, rowCells?.get(c)));
     }
     const total = numero(`${String.fromCharCode(65 + TOTAL_COL)}${r}`, rowCells?.get(TOTAL_COL));
-    rows.push({ label, values, total });
+    rows.push({ fila: r, label, values, total });
   }
   return rows;
 }
@@ -247,7 +271,50 @@ export async function getObjetivosGerencia(year: number = Number(getArgentinaTod
   const pesosBlockRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado block $', 'concensuado block $');
   const pesosReventaRow = find(rowsPesos, 0, rowsPesos.length, 'consensuado reventa $', 'concensuado reventa $');
 
+  // Totales equivalentes: el objetivo se toma de la fila de la planilla y su fórmula se reutiliza para el real, así los factores
+  // que se cambien en Odoo (colchones por sillón, kg de block, reventa) valen para los dos.
+  const hoja = hojaDe(doc, hojaAnual ? nombreAnio : HOJAS_GERENCIA);
+  const filasVentas = [ventasSillonesRow, ventasColchonesRow, ventasBlockRow, ventasReventaCantRow] as const;
+  const filaEquivalente = (equivalente: Row | undefined, propias: readonly (Row | undefined)[]): FilaEquivalente => {
+    const evaluar = (mes: number, cantidades: CantidadesPlan): number | null => {
+      if (!hoja || !equivalente) return null;
+      const col = String.fromCharCode(65 + MONTH_COL_START + mes);
+      const celda = `${col}${equivalente.fila}`;
+      if (!hoja.cells?.[celda]?.content?.trim().startsWith('=')) return null;
+      const porCategoria = [cantidades.sillones, cantidades.colchones, cantidades.block, cantidades.reventa];
+      // Si la fórmula apunta a las filas de Ventas (p. ej. la reventa, que solo está ahí), también va la cantidad real.
+      const reemplazos = new Map<string, number>();
+      porCategoria.forEach((valor, k) => {
+        for (const row of [filasVentas[k], propias[k]]) if (row) reemplazos.set(`${col}${row.fila}`, valor);
+      });
+      const nombrePropio = normalize(hoja.name);
+      const leer = (nombre: string, c: string) => {
+        const reemplazo = normalize(nombre) === nombrePropio ? reemplazos.get(c) : undefined;
+        return reemplazo !== undefined ? String(reemplazo) : hojaDe(doc, [normalize(nombre)])?.cells?.[c]?.content;
+      };
+      return valorDeCelda(hoja.name ?? '', celda, leer, (raw) => (raw !== undefined && Number.isFinite(Number(raw)) ? Number(raw) : parseNumberEsAr(raw)));
+    };
+    const convertir = (mes: number, cantidades: CantidadesPlan) => {
+      // Con todo en cero tiene que dar cero: si no, la fórmula no depende solo de las cantidades y no sirve para el real.
+      const base = evaluar(mes, { sillones: 0, colchones: 0, block: 0, reventa: 0 });
+      return base !== null && Math.abs(base) < 1e-6 ? evaluar(mes, cantidades) : null;
+    };
+    return { mensual: values(equivalente), total: total(equivalente), convertir };
+  };
+
   return {
+    planEquivalente: filaEquivalente(find(rows, 0, produccionStart, 'plan de venta equivalente unidades'), filasVentas),
+    produccionEquivalente: filaEquivalente(find(rows, produccionStart, facturacionStart, 'consensuado equivalente unidades'), [
+      produccionSillonesRow,
+      produccionColchonesRow,
+      find(rows, produccionStart, facturacionStart, 'consensuado block equivalente'),
+    ]),
+    // La fila de Facturación quedó con el rótulo «Concensuado en $» (12/2026): se acepta, y también «Facturación equivalente
+    // Unidades» si se renombra. Si tiene $ cargados a mano (formato viejo), `convertir` da null y no se usa.
+    facturacionEquivalente: filaEquivalente(
+      find(rows, facturacionStart, rows.length, 'facturacion equivalente unidades', 'consensuado equivalente unidades', 'concensuado en $', 'consensuado en $'),
+      [facturacionSillonesRow, facturacionColchonesRow, facturacionBlockRow, find(rows, facturacionStart, rows.length, 'consensuado reventa')],
+    ),
     ventas: { sillones: values(ventasSillonesRow), colchones: values(ventasColchonesRow), block: values(ventasBlockRow), reventa: values(pesosReventaRow), reventaCant: values(ventasReventaCantRow) },
     produccion: { sillones: values(produccionSillonesRow), colchones: values(produccionColchonesRow) },
     facturacionUnidades: { sillones: values(facturacionSillonesRow), colchones: values(facturacionColchonesRow), block: values(facturacionBlockRow) },
