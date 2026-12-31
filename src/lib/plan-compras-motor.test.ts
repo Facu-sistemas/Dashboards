@@ -122,6 +122,23 @@ describe('presupuesto en menos sale de las mismas unidades que la pestaña −',
     });
     expect(probados).toBeGreaterThan(50);
   });
+  it('las OC ya emitidas van con el % de su proveedor y la compra nueva con el del principal (caso VIVO NEGRO)', () => {
+    // OC de un proveedor 100 % en menos; el principal tiene 20 %.
+    const conOc = entradas.map((e) => ({ ...e, pctMenos: 0.2, ocLlegan: [0, 9, 0, 0] as [number, number, number, number], ocLleganMenos: [0, 9, 0, 0] }));
+    const res = calcularMotor(conOc, prm);
+    let probados = 0;
+    res.forEach((s, i) => {
+      const n = conOc[i]!.pol.n;
+      expect(s.ocLleganMenos[1], n).toBe(9);
+      for (let k = 0; k < 13; k++) {
+        const nueva = Math.max(0, s.presupuesto[k]! - (k < 4 ? conOc[i]!.ocLlegan[k]! : 0));
+        const esperado = Math.min(nueva, Math.ceil(nueva * 0.2 - 1e-9)) + (k === 1 ? 9 : 0);
+        expect(s.presupuestoUMenos[k], `${n} mes ${k}`).toBe(esperado);
+      }
+      probados++;
+    });
+    expect(probados).toBeGreaterThan(50);
+  });
   it('IVA: importación sin IVA, presupuesto (−) sin IVA, el resto con IVA (también las OC emitidas)', () => {
     const conOc = entradas.map((e) => ({ ...e, pctMenos: 0.3, ocLlegan: [5, 3, 0, 0] as [number, number, number, number], ocPago: { pagada: 0, dias: 0, iva: 0 } }));
     const res = calcularMotor(conOc, prm);

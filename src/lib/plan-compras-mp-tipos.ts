@@ -203,6 +203,9 @@ export interface FilaInsumo {
   /** Unidades de OC ya emitidas que se pagan en cada mes, parte en más y en menos (para el hover). */
   presupuestoOcUMas?: number[];
   presupuestoOcUMenos?: number[];
+  /** Unidades en menos por mes: del presupuesto (OC con el % de su proveedor + compra nueva con el del principal) y de las OC por llegar. */
+  presupuestoUMenos?: number[];
+  ocLleganMenos?: number[];
   diasPago: number;
   /** Parte de la compra que se paga al emitir la OC (0 a 1). */
   pctEmitir: number;
@@ -259,6 +262,8 @@ export interface ProveedorOdoo {
 export interface OcPendienteInsumo {
   orden: string;
   proveedor: string;
+  /** % en menos del proveedor de esta OC (campo «Porcentaje» de su ficha en Odoo), de 0 a 1. */
+  pctMenos?: number;
   /** Pendiente de recibir, en la unidad del producto. */
   pendiente: number;
   pedida: number;

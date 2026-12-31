@@ -48,6 +48,9 @@ export interface PagoOcEnCamino {
   /** Para el presupuesto: días de pago según la ficha del proveedor de cada OC (no el término de la OC). En más, el de Frontera Living; en menos, el de Presupuesto. */
   diasPresu?: number;
   diasPresuMenos?: number;
+  /** Lo mismo por mes de llegada (4 meses): cada mes con la condición de los proveedores de las OC que llegan ese mes. Manda sobre diasPresu. */
+  diasPresuMes?: (number | undefined)[];
+  diasPresuMenosMes?: (number | undefined)[];
 }
 
 export interface EntradaInsumo {
@@ -70,6 +73,9 @@ export interface EntradaInsumo {
   precioOc?: number;
   /** Parte de la compra que va «en menos» (sin factura), de 0 a 1: % de la ficha del proveedor en Odoo. Sin dato = 0 (todo en más). */
   pctMenos?: number;
+  /** Unidades de las OC ya emitidas que van en menos, por mes de llegada: cada OC con el % de SU proveedor (pedido de Compras 31/12).
+   *  Sin dato, las OC se reparten con pctMenos como la compra nueva. */
+  ocLleganMenos?: number[];
   /** true si el insumo se cuenta (unidades, pares…): sin lote, el presupuesto se redondea para arriba al entero. */
   unidadEntera?: boolean;
   /** Insumo nuevo (menos de 3 meses con movimiento y primera entrada de stock hace menos de 2 meses): sin clase ABC, no entra al ranking. */
@@ -139,6 +145,10 @@ export interface SalidaInsumo {
   /** Unidades de OC ya emitidas que se pagan en cada mes (parte en más y en menos), para mostrar la cuenta en el hover. */
   presupuestoOcUMas: number[];
   presupuestoOcUMenos: number[];
+  /** Unidades del presupuesto en menos por mes: OC con el % de su proveedor + compra nueva con el % del proveedor principal. En más, el resto. */
+  presupuestoUMenos: number[];
+  /** OC por llegar en menos por mes (con el % del proveedor de cada OC). */
+  ocLleganMenos: number[];
   consumoSemanal: number;
   seguridadU: number;
   puntoPedidoU: number;
@@ -399,19 +409,22 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const mesesOcPresuMas = redondear((oc.diasPresu ?? oc.dias) / 30);
     const mesesOcPresuMenos = redondear((oc.diasPresuMenos ?? oc.diasPresu ?? oc.dias) / 30);
     const factorIvaPresu = compraTipo === 'Importación' ? 1 : 1 + iva;
-    const pagoOcPresu = (unidadesOc: number[], conIva: boolean, mesesPagoOcP = mesesOcPresuMas): number[] => {
+    // Meses de pago de las OC de cada mes de llegada: la condición de los proveedores de las OC de ese mes (si viene), si no el promedio del insumo.
+    const mesesOcMas = Array.from({ length: N_OC_LLEGAN }, (_, i) => (oc.diasPresuMes?.[i] != null ? redondear(oc.diasPresuMes[i]! / 30) : mesesOcPresuMas));
+    const mesesOcMenos = Array.from({ length: N_OC_LLEGAN }, (_, i) => (oc.diasPresuMenosMes?.[i] != null ? redondear(oc.diasPresuMenosMes[i]! / 30) : mesesOcPresuMenos));
+    const pagoOcPresu = (unidadesOc: number[], conIva: boolean, mesesPagoOcP: number | number[] = mesesOcMas): number[] => {
       const out = Array.from({ length: N_PAGO }, () => 0);
       for (let i = 0; i < N_OC_LLEGAN; i++) {
-        const m = i + mesesPagoOcP;
+        const m = i + (Array.isArray(mesesPagoOcP) ? mesesPagoOcP[i]! : mesesPagoOcP);
         const col = m <= 0 ? 0 : m >= N_PAGO - 1 ? N_PAGO - 1 : m;
         out[col] = (out[col] ?? 0) + faltaPagar * (conIva ? factorIvaPresu : 1) * e.costo * (unidadesOc[i] ?? 0);
       }
       return out;
     };
-    const ocUPorMes = (unidadesOc: number[], mesesPagoOcP: number): number[] => {
+    const ocUPorMes = (unidadesOc: number[], mesesPagoOcP: number[]): number[] => {
       const out = Array.from({ length: N_PAGO }, () => 0);
       for (let i = 0; i < N_OC_LLEGAN; i++) {
-        const m = i + mesesPagoOcP;
+        const m = i + mesesPagoOcP[i]!;
         const col = m <= 0 ? 0 : m >= N_PAGO - 1 ? N_PAGO - 1 : m;
         out[col] = (out[col] ?? 0) + faltaPagar * (unidadesOc[i] ?? 0);
       }
@@ -419,11 +432,12 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     };
     const sumar = (a: number[], b: number[]) => a.map((v, j) => v + (b[j] ?? 0));
     const presupuestoU = presu.unidades.map((u, k) => u + (k < N_OC_LLEGAN ? e.ocLlegan[k]! : 0));
-    // Parte en menos en unidades, igual que la pestaña −: el total del mes × % en menos, redondeado para arriba (la de más es el resto).
-    // Así los pesos de cada pestaña salen de las mismas unidades que muestra «Presupuesto (u)». Primero se le asigna a las OC y lo que queda, a la compra nueva.
+    // Parte en menos en unidades (pedido de Compras 31/12): las OC ya emitidas con el % del proveedor de cada OC (ocLleganMenos, ya confirmadas);
+    // la compra nueva, que es proyección, con el % del proveedor principal, redondeado para arriba. La de más es el resto.
+    // Así los pesos de cada pestaña salen de las mismas unidades que muestra «Presupuesto (u)».
     const partirMenos = (total: number) => (pm <= 0 ? 0 : pm >= 1 ? total : Math.min(total, Math.ceil(total * pm - 1e-9)));
-    const ocMenos = e.ocLlegan.slice(0, N_OC_LLEGAN).map((u) => partirMenos(u));
-    const nuevaMenos = presu.unidades.map((u, k) => Math.max(0, Math.min(u, partirMenos(presupuestoU[k]!) - (ocMenos[k] ?? 0))));
+    const ocMenos = e.ocLlegan.slice(0, N_OC_LLEGAN).map((u, k) => Math.max(0, Math.min(u, e.ocLleganMenos?.[k] ?? partirMenos(u))));
+    const nuevaMenos = presu.unidades.map((u) => partirMenos(u));
     const ocMas = e.ocLlegan.slice(0, N_OC_LLEGAN).map((u, k) => u - ocMenos[k]!);
     const nuevaMas = presu.unidades.map((u, k) => u - nuevaMenos[k]!);
     const presupuestoPagoMas = sumar(pagoPresupuesto(nuevaMas, { ...condPresu, factorIva: compraTipo === 'Importación' ? 1 : 1 + iva, fraccion: 1 }), pagoOcPresu(ocMas, true));
@@ -431,15 +445,16 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const diasPagoMenos = typeof e.proveedorMenos?.dias === 'number' ? e.proveedorMenos.dias : diasPago;
     const pctEmitirMenos = typeof e.proveedorMenos?.pe === 'number' ? e.proveedorMenos.pe : pctEmitir;
     const condPresuMenos = { ...condPresu, mesesPago: redondear(diasPagoMenos / 30), pctEmitir: pctEmitirMenos };
-    const presupuestoPagoMenos = sumar(pagoPresupuesto(nuevaMenos, { ...condPresuMenos, factorIva: 1, fraccion: 1 }), pagoOcPresu(ocMenos, false, mesesOcPresuMenos));
+    const presupuestoPagoMenos = sumar(pagoPresupuesto(nuevaMenos, { ...condPresuMenos, factorIva: 1, fraccion: 1 }), pagoOcPresu(ocMenos, false, mesesOcMenos));
     const presupuestoPagoOc = pagoOcPresu(e.ocLlegan, false);
-    const presupuestoPagoOcSinIva = sumar(pagoOcPresu(ocMas, false), pagoOcPresu(ocMenos, false, mesesOcPresuMenos));
+    const presupuestoPagoOcSinIva = sumar(pagoOcPresu(ocMas, false), pagoOcPresu(ocMenos, false, mesesOcMenos));
     const presupuestoPagoSinIva = sumar(sumar(pagoPresupuesto(nuevaMas, { ...condPresu, factorIva: 1, fraccion: 1 }), pagoOcPresu(ocMas, false)), presupuestoPagoMenos);
 
     return {
       compraTipo, diasPago, pctEmitir, diasPagoMenos, pctEmitirMenos, pago, pagoMas, pagoMenos,
       presupuesto: presupuestoU, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos, presupuestoPagoOc, presupuestoPagoSinIva, presupuestoPagoOcSinIva,
-      presupuestoOcUMas: ocUPorMes(ocMas, mesesOcPresuMas), presupuestoOcUMenos: ocUPorMes(ocMenos, mesesOcPresuMenos),
+      presupuestoOcUMas: ocUPorMes(ocMas, mesesOcMas), presupuestoOcUMenos: ocUPorMes(ocMenos, mesesOcMenos),
+      presupuestoUMenos: presu.unidades.map((u, k) => nuevaMenos[k]! + (k < N_OC_LLEGAN ? ocMenos[k]! : 0)), ocLleganMenos: ocMenos,
       abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,
       consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,
     };

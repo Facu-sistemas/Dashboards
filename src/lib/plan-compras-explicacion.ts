@@ -203,7 +203,7 @@ function presupuestoUnidades(f: FilaInsumo, k: number, ctx: ContextoExplicacion)
   const total = f.presupuesto[k] ?? 0;
   const v = Math.max(0, total - oc);
   const l = [`Presupuesto de ${mes}: todo lo que tiene que llegar en el mes (OC ya emitidas + compra nueva)`];
-  l.push(`OC ya emitidas que llegan en ${mes}: ${u(oc)} ${unidad(f)}${oc > 0 ? ' (entran al presupuesto y se pagan con su término de Odoo)' : ''}.`);
+  l.push(`OC ya emitidas que llegan en ${mes}: ${u(oc)} ${unidad(f)}${oc > 0 ? ' (entran al presupuesto y se pagan con la condición de la ficha del proveedor de cada OC)' : ''}.`);
   l.push(`Compra nueva: consumo proyectado ${u(cons)} − (stock ${k === 0 ? 'de hoy' : 'al cierre del mes anterior'} ${u(prev)} + OC que llegan ${u(oc)}) = ${falta > 0 ? `faltan ${u(falta)}` : `sobran ${u(-falta)}`}.`);
   if (v <= 0) {
     l.push(falta > 0 ? 'Este insumo no se compra (discontinuado, consignado o «no se compra»): no se presupuesta.' : 'Alcanza con lo que hay y lo que ya viene: no hace falta comprar.');
@@ -231,14 +231,15 @@ function presupuestoPesos(fila: FilaInsumo, k: number, ctx: ContextoExplicacion)
   const columna = (x: number) => (x <= 0 ? 0 : x >= n ? n : x);
   const parte = ctx.parte;
   const pm = Math.min(1, Math.max(0, f.pctMenos ?? 0));
-  // Igual que el motor: unidades en menos = total del mes × %, redondeado para arriba; primero a las OC, el resto a la compra nueva. En más, lo demás.
+  // Igual que el motor: la compra nueva (proyección) va en menos con el % del proveedor principal, redondeado para arriba; en más, lo demás.
+  // Las OC ya emitidas se reparten con el % de su propio proveedor (vienen calculadas en presupuestoOcUMas / presupuestoOcUMenos).
   const partirMenos = (t: number) => (pm <= 0 ? 0 : pm >= 1 ? t : Math.min(t, Math.ceil(t * pm - 1e-9)));
   const nuevaDe = (j: number) => {
     const oc = f.ocLlegan[j] ?? 0;
     const tot = f.presupuesto[j] ?? 0;
     const nueva = Math.max(0, tot - oc);
     if (!parte) return nueva;
-    const menos = Math.max(0, Math.min(nueva, partirMenos(tot) - partirMenos(oc)));
+    const menos = partirMenos(nueva);
     return parte === 'menos' ? menos : nueva - menos;
   };
   const aportes: string[] = [];
@@ -261,8 +262,8 @@ function presupuestoPesos(fila: FilaInsumo, k: number, ctx: ContextoExplicacion)
   if (parte) {
     const pctTxt = `${fn(pm * 100, 1)} %`;
     l.push(parte === 'menos'
-      ? `Unidades en menos de cada mes = las de «Presupuesto (u)» × ${pctTxt}, redondeado para arriba a unidades enteras (primero a las OC ya emitidas, el resto a la compra nueva).`
-      : `Unidades en más de cada mes = las de «Presupuesto (u)» menos la parte en menos (${pctTxt}, redondeada para arriba), así las dos pestañas suman el total.`);
+      ? `Unidades en menos: las OC ya emitidas con el % en menos de SU proveedor (están confirmadas) y la compra nueva × ${pctTxt} del proveedor principal, redondeado para arriba (es proyección).`
+      : `Unidades en más: lo que no va en menos (OC según el % de su proveedor, compra nueva según el ${pctTxt} del principal), así las dos pestañas suman el total.`);
   }
   if (k >= n) l.push('Última columna: lo que se paga después de los 13 meses del horizonte.');
   l.push(`Costo del producto en Odoo: ${p2(f.costo)} por ${unidad(f)}, sin IVA.`);

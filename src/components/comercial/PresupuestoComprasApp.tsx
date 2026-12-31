@@ -114,18 +114,24 @@ function serieDe(f: FilaInsumo, s: Serie, nm: number, parte: Parte): number[] {
   const xu = (v: number[]) => v.map((n) => partirU(n, f, parte));
   const xp = (pesos: number[], u: number[]) => pesos.map((n, i) => partirP(n, u[i] ?? 0, f, parte));
   const ocL = Array.from({ length: nm }, (_, i) => f.ocLlegan[i] ?? 0);
+  // OC ya emitidas: cada una con el % de su proveedor; el presupuesto suma eso + la compra nueva con el % del proveedor principal (calculado en el motor).
+  const ocLParte = f.ocLleganMenos ? ocL.map((u, i) => (parte === 'menos' ? (f.ocLleganMenos![i] ?? 0) : u - (f.ocLleganMenos![i] ?? 0))) : xu(ocL);
+  const presuParte = (n: number) => {
+    const t = f.presupuesto.slice(0, n);
+    return f.presupuestoUMenos ? t.map((u, i) => (parte === 'menos' ? (f.presupuestoUMenos![i] ?? 0) : u - (f.presupuestoUMenos![i] ?? 0))) : xu(t);
+  };
   switch (s) {
     case 'ocEmitirU': return xu(f.ocEmitir.slice(0, nm));
     case 'ocEmitirP': return xp(f.ocEmitirPesos.slice(0, nm), f.ocEmitir);
     case 'compraU': return xu(f.compra.slice(0, nm));
     case 'compraP': return xp(f.compraPesos.slice(0, nm), f.compra);
-    case 'ocLleganU': return xu(ocL);
-    case 'ocLleganP': return xp(Array.from({ length: nm }, (_, i) => f.ocLleganPesos[i] ?? 0), ocL);
+    case 'ocLleganU': return ocLParte;
+    case 'ocLleganP': return ocLParte.map((u) => u * f.costo);
     case 'consumoU': return f.consumo.slice(0, nm);
     case 'consumoP': return f.consumo.slice(0, nm).map((c) => c * f.costo);
     case 'stockCierreU': return f.stockCierre.slice(0, nm);
     case 'pagoP': return (parte === 'menos' ? f.pagoMenos : f.pagoMas).slice(0, nm);
-    case 'presupuestoU': return xu(f.presupuesto.slice(0, nm));
+    case 'presupuestoU': return presuParte(nm);
     case 'presupuestoP': return (parte === 'menos' ? f.presupuestoPagoMenos : f.presupuestoPagoMas).slice(0, nm);
   }
 }
@@ -399,10 +405,26 @@ function Contenido({ parte }: { parte: Parte }) {
       const k = Number(resto);
       const exacto = def.pesos ? `Valor exacto: $${N(serieDe(f, serie, nm, parte)[k] ?? 0)}\n\n` : '';
       const fr = fraccion(f, parte);
+      const ocTxt = f.ocLista.length
+        ? ` OC en camino: ${f.ocLista.slice(0, 5).map((o) => `${o.orden} (${o.proveedor || '—'}, ${pctTxt(o.pctMenos ?? 0)} en menos)`).join('; ')}${f.ocLista.length > 5 ? '…' : ''}.`
+        : '';
+      const ocMk = f.ocLleganMenos?.[k] ?? 0;
+      const ocTk = f.ocLlegan[k] ?? 0;
+      const ocParteK = parte === 'menos' ? ocMk : ocTk - ocMk;
       const nota = SIN_DIVIDIR.includes(serie)
         ? ''
+        : serie === 'presupuestoU' && f.presupuestoUMenos
+          ? (() => {
+              const tot = f.presupuesto[k] ?? 0;
+              const nueva = Math.max(0, tot - ocTk);
+              const nuevaM = Math.max(0, (f.presupuestoUMenos[k] ?? 0) - ocMk);
+              const nuevaParte = parte === 'menos' ? nuevaM : nueva - nuevaM;
+              return `Parte en ${NOMBRE_PARTE[parte]}: OC ya emitidas ${N(ocParteK)} de ${N(ocTk)} (confirmadas: cada OC con el % en menos de SU proveedor) + compra nueva ${N(nuevaParte)} de ${N(nueva)} (proyección: ${pctTxt(f.pctMenos)} en menos del proveedor principal, redondeado para arriba${parte === 'mas' ? '; en más, el resto' : ''}) = ${N(ocParteK + nuevaParte)}.${ocTxt} ${f.pctMenosDetalle}\n\n`;
+            })()
+          : (serie === 'ocLleganU' || serie === 'ocLleganP') && f.ocLleganMenos
+            ? `Parte en ${NOMBRE_PARTE[parte]}: ${N(ocParteK)} de ${N(ocTk)}: cada OC con el % en menos de SU proveedor (no el del proveedor principal), redondeado para arriba.${ocTxt}\n\n`
         : serie === 'presupuestoP'
-          ? `Parte en ${NOMBRE_PARTE[parte]}: las mismas unidades que «Presupuesto (u)» de esta pestaña (el total de cada mes × ${pctTxt(f.pctMenos)} en menos, redondeado para arriba a unidades enteras; en más, el resto) × costo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. Se pagan según la condición del proveedor, así que la plata puede caer en otro mes que las unidades. ${f.pctMenosDetalle}\n\n`
+          ? `Parte en ${NOMBRE_PARTE[parte]}: las mismas unidades que «Presupuesto (u)» de esta pestaña (las OC ya emitidas con el % en menos de su proveedor y la compra nueva con el ${pctTxt(f.pctMenos)} del proveedor principal, redondeado para arriba; en más, el resto) × costo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. Se pagan según la condición del proveedor, así que la plata puede caer en otro mes que las unidades. ${f.pctMenosDetalle}\n\n`
           : serie === 'pagoP'
           ? `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} de las compras y OC del insumo${parte === 'menos' ? ', sin IVA' : ', con IVA salvo importación'}. ${f.pctMenosDetalle}\n\n`
           : `Parte en ${NOMBRE_PARTE[parte]}: ${pctTxt(fr)} del total de abajo (en menos redondeado para arriba a unidades enteras; en más, el resto). ${f.pctMenosDetalle}\n\n`;

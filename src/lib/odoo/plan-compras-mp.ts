@@ -323,7 +323,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const ocImportacion: OcImportacion[] = [];
   const costoDe = new Map(base.insumos.map((i) => [i.productId, i.costo]));
   // Para el presupuesto, cada OC se paga con la condición de la ficha de su proveedor (se resuelve más abajo, cuando se leen los términos de las dos empresas).
-  const lineasOcPresu: { productId: number; aPagar: number; proveedor: string; diasOc: number; sobreOc: boolean }[] = [];
+  const lineasOcPresu: { productId: number; aPagar: number; proveedor: string; diasOc: number; sobreOc: boolean; fecha: string }[] = [];
   for (const l of ocLineas) {
     if (l.pendiente <= 0) continue;
     if (!(l.recepcionProgramada || l.fechaPrevista >= primeroDelMes)) continue;
@@ -343,7 +343,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     a.porDias += aPagar * dias;
     a.conIva += esMas ? aPagar : 0;
     acumOc.set(l.productId, a);
-    lineasOcPresu.push({ productId: l.productId, aPagar, proveedor: l.proveedor, diasOc: dias, sobreOc: !!cOc });
+    lineasOcPresu.push({ productId: l.productId, aPagar, proveedor: l.proveedor, diasOc: dias, sobreOc: !!cOc, fecha: l.fechaPrevista });
     if ((prov?.t ?? '') === 'Importación' && l.fechaPrevista) {
       ocImportacion.push({ orden: l.orden, proveedor: l.proveedor, insumo: l.nombrePantalla, llegada: l.fechaPrevista, pendiente: l.pendiente, valor: l.pendiente * (costoDe.get(l.productId) ?? 0), condicion: l.condicionPago });
     }
@@ -404,7 +404,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   for (const l of ocLineas) {
     if (l.pendiente <= 0) continue;
     const arr = ocListaPor.get(l.productId) ?? [];
-    arr.push({ orden: l.orden, proveedor: l.proveedor, pendiente: l.pendiente, pedida: l.pedida, llegada: l.fechaPrevista, remito: l.remitoAbierto, remitoFecha: l.recepcionProgramada });
+    arr.push({ orden: l.orden, proveedor: l.proveedor, pctMenos: pctMenosDe.get(l.proveedor.trim().toLowerCase())?.pct ?? 0, pendiente: l.pendiente, pedida: l.pedida, llegada: l.fechaPrevista, remito: l.remitoAbierto, remitoFecha: l.recepcionProgramada });
     ocListaPor.set(l.productId, arr);
   }
   for (const arr of ocListaPor.values()) arr.sort((a, b) => (a.llegada || '9').localeCompare(b.llegada || '9'));
@@ -415,12 +415,22 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     return t ? (t.anticipado ? 0 : t.dias) : undefined;
   };
   const acumOcPresu = new Map<number, { aPagar: number; porDias: number; porDiasMenos: number }>();
+  // Por mes de llegada (mismos 4 meses que «OC por llegar»): los días de la ficha de los proveedores de las OC de ese mes,
+  // ponderados por lo que cada OC aporta a la parte (en más: lo que no va en menos; en menos: el % en menos de su proveedor).
+  const mesOc = (fecha: string) => (fecha && fecha >= hoy ? ([0, 2, 3].find((m) => fecha.slice(0, 7) === mesesMotor[m]) ?? 1) : 1);
+  const acumOcPresuMes = new Map<number, { wMas: number[]; dMas: number[]; wMenos: number[]; dMenos: number[] }>();
   for (const l of lineasOcPresu) {
     const mas = l.sobreOc ? l.diasOc : (diasFicha(terminoProv, l.proveedor) ?? l.diasOc);
     const menos = l.sobreOc ? l.diasOc : (diasFicha(terminoProvMenos, l.proveedor) ?? mas);
     const a = acumOcPresu.get(l.productId) ?? { aPagar: 0, porDias: 0, porDiasMenos: 0 };
     a.aPagar += l.aPagar; a.porDias += l.aPagar * mas; a.porDiasMenos += l.aPagar * menos;
     acumOcPresu.set(l.productId, a);
+    const pct = pctMenosDe.get(l.proveedor.trim().toLowerCase())?.pct ?? 0;
+    const m = mesOc(l.fecha);
+    const am = acumOcPresuMes.get(l.productId) ?? { wMas: [0, 0, 0, 0], dMas: [0, 0, 0, 0], wMenos: [0, 0, 0, 0], dMenos: [0, 0, 0, 0] };
+    am.wMas[m]! += l.aPagar * (1 - pct); am.dMas[m]! += l.aPagar * (1 - pct) * mas;
+    am.wMenos[m]! += l.aPagar * pct; am.dMenos[m]! += l.aPagar * pct * menos;
+    acumOcPresuMes.set(l.productId, am);
   }
   const ocPagoDe = (productId: number): PagoOcEnCamino => {
     const a = acumOc.get(productId);
@@ -429,7 +439,10 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const ap = acumOcPresu.get(productId);
     const diasPresu = ap && ap.aPagar > 0 ? ap.porDias / ap.aPagar : undefined;
     const diasPresuMenos = ap && ap.aPagar > 0 ? ap.porDiasMenos / ap.aPagar : undefined;
-    return { pagada: a.enCamino > 0 ? a.pagadas / a.enCamino : 0, dias: aPagar > 0 ? a.porDias / aPagar : 0, iva: aPagar > 0 ? a.conIva / aPagar : 0, diasPresu, diasPresuMenos };
+    const am = acumOcPresuMes.get(productId);
+    const diasPresuMes = am ? am.wMas.map((w, m) => (w > 0 ? am.dMas[m]! / w : undefined)) : undefined;
+    const diasPresuMenosMes = am ? am.wMenos.map((w, m) => (w > 0 ? am.dMenos[m]! / w : undefined)) : undefined;
+    return { pagada: a.enCamino > 0 ? a.pagadas / a.enCamino : 0, dias: aPagar > 0 ? a.porDias / aPagar : 0, iva: aPagar > 0 ? a.conIva / aPagar : 0, diasPresu, diasPresuMenos, diasPresuMes, diasPresuMenosMes };
   };
 
   // Buckets de OC por llegar (Datos L, M, N, O): lo que vence en el mes en curso, en el +1, +2 y +3; lo vencido o más lejano cae en el 2.º mes.
@@ -444,6 +457,27 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const O = Math.min(AT - L - Math.min(AT - L, AV) - N, AX);
     const M = AT - L - N - O;
     return [Math.max(0, L), Math.max(0, M), Math.max(0, N), Math.max(0, O)];
+  };
+
+  // Parte en menos de las OC ya emitidas (pedido de Compras 31/12): cada OC con el % de SU proveedor (campo «Porcentaje» de la ficha en Odoo),
+  // no con el del proveedor principal del insumo. Por mes de llegada, ponderado por unidades si llegan OC de varios proveedores; redondeado para arriba.
+  const provDeOrden = new Map(ocLineasTodas.map((l) => [l.orden.trim(), l.proveedor]));
+  const pctDeOrden = (orden: string): number => {
+    const p = provDeOrden.get(orden.trim());
+    return (p ? pctMenosDe.get(p.trim().toLowerCase())?.pct : undefined) ?? 0;
+  };
+  const ocLleganMenosDe = (i: InsumoBase, buckets: number[], pctInsumo: number): number[] => {
+    const lineas = (ocs.get(i.productId) ?? []).filter((o) => !(listaIgnorar.has(o.orden.trim()) && (!o.fecha || o.fecha < hoy)));
+    const mesDe = (o: { fecha?: string | null }) => (o.fecha && o.fecha >= hoy ? ([0, 2, 3].find((m) => o.fecha!.slice(0, 7) === mesesMotor[m]) ?? 1) : 1);
+    const ponderado = (ls: typeof lineas): number | undefined => {
+      const tu = ls.reduce((s, o) => s + o.u, 0);
+      return tu > 0 ? ls.reduce((s, o) => s + o.u * pctDeOrden(o.orden), 0) / tu : undefined;
+    };
+    const general = ponderado(lineas) ?? pctInsumo;
+    return buckets.map((b, m) => {
+      const w = ponderado(lineas.filter((o) => mesDe(o) === m)) ?? general;
+      return w <= 0 ? 0 : w >= 1 ? b : Math.min(b, Math.ceil(b * w - 1e-9));
+    });
   };
 
   const consumoDe = (productId: number, esReventa: boolean, meses: string[]): number => {
@@ -598,7 +632,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
         condicionMenosDeInsumo.push(hitC ? 'La misma que en más («Pago sobre la OC» vale para las dos partes).' : `${hitM ? `El término «${hitM.termino}» de la empresa Presupuesto no se pudo leer` : 'Sin término de pago en la empresa Presupuesto de Odoo'}: se usa el mismo que en más.`);
       }
     }
-    entradas.push({ nuevo: esNuevo, unidadEntera: esUnidadDiscreta(i.unidad ?? ''), pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketOc(i), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: provPago, proveedorMenos: provPagoMenos, ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
+    const bucketsOc = bucketOc(i);
+    entradas.push({ nuevo: esNuevo, unidadEntera: esUnidadDiscreta(i.unidad ?? ''), pctMenos: pctDeInsumo[pctDeInsumo.length - 1]!.pct, pol, costo: costoBase, stock: i.disponible, ocLlegan: bucketsOc, ocLleganMenos: ocLleganMenosDe(i, bucketsOc, pctDeInsumo[pctDeInsumo.length - 1]!.pct), consumoHistorico: hist, consumoHistoricoMeses: histMeses, proveedor: provPago, proveedorMenos: provPagoMenos, ocPago: ocPagoDe(i.productId), precioPrincipal: precioP.precioArs, precioRespaldo: costoBase, precioOc: oc && oc.u > 0 ? oc.pesos / oc.u : precioP.precioArs });
     insumos.push(i);
     enPolitica.push(!nueva);
   }
@@ -755,6 +790,8 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
       presupuestoPagoOcSinIva: s.presupuestoPagoOcSinIva.map((v) => Math.round(v)),
       presupuestoOcUMas: s.presupuestoOcUMas.map((v) => Math.round(v * 1000) / 1000),
       presupuestoOcUMenos: s.presupuestoOcUMenos.map((v) => Math.round(v * 1000) / 1000),
+      presupuestoUMenos: s.presupuestoUMenos.map(r2),
+      ocLleganMenos: s.ocLleganMenos.map(r2),
       respaldo: s.respaldo.slice(0, MESES_HORIZONTE).map(r2),
       mesesCubiertos: s.mesesCubiertos,
       alertaQuiebre: s.alertaQuiebre,
