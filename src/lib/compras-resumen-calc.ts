@@ -16,6 +16,52 @@ export interface LineaPresupuesto {
   pedido: number;
   /** Precio unitario del presupuesto: con él se valoriza también lo recibido, para que un cambio de costo no parezca más o menos compra. */
   precio: number;
+  /** true: nuevo y pedido son lo que se PAGA ese mes (sin IVA) y lo comprado se compara en el mes en que se paga. Desde enero 2027 (Plan). */
+  enPago?: boolean;
+}
+
+/** Condición de pago de un insumo: lo recibido se reparte en los meses en que se paga. Meses ya redondeados (días ÷ 30). */
+export interface CondicionPagoInsumo {
+  /** Lead time en meses: el % al emitir la OC se pagó esos meses antes de la llegada. */
+  leadMeses: number;
+  /** Parte en menos (0 a 1). */
+  pctMenos: number;
+  /** Parte en más: % al emitir (0 a 1) y meses de pago desde la llegada (negativo = antes). Condición de Frontera Living. */
+  mas: { pe: number; mesesPago: number };
+  /** Parte en menos: condición de la empresa Presupuesto. */
+  menos: { pe: number; mesesPago: number };
+}
+
+const sumarMeses = (mes: string, n: number) => {
+  const d = new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+};
+
+/**
+ * Lo recibido llevado al mes en que se paga: cada remito se parte en más y menos (% en menos del proveedor) y cada parte se paga
+ * el % al emitir la OC «lead time» meses antes de la llegada y el resto a los meses de pago de su condición. Sin condición, el mismo mes.
+ */
+export function recepcionesAlMesDePago(recepciones: Recepcion[], condicion: (id: number) => CondicionPagoInsumo | undefined): Recepcion[] {
+  const out = new Map<string, Recepcion>();
+  const poner = (r: Recepcion, mes: string, u: number) => {
+    if (Math.abs(u) < 1e-9) return;
+    const k = `${r.id}:${mes}`;
+    const x = out.get(k) ?? { ...r, mes, u: 0 };
+    x.u += u;
+    out.set(k, x);
+  };
+  for (const r of recepciones) {
+    const c = condicion(r.id);
+    if (!c) { poner(r, r.mes, r.u); continue; }
+    const pm = Math.min(1, Math.max(0, c.pctMenos));
+    for (const [parte, fr] of [[c.mas, 1 - pm], [c.menos, pm]] as const) {
+      if (fr <= 0) continue;
+      const pe = Math.min(1, Math.max(0, parte.pe));
+      poner(r, sumarMeses(r.mes, -c.leadMeses), r.u * fr * pe);
+      poner(r, sumarMeses(r.mes, parte.mesesPago), r.u * fr * (1 - pe));
+    }
+  }
+  return [...out.values()];
 }
 
 /** Lo recibido de proveedores en un mes (neto de devoluciones), en unidades del producto. */
@@ -88,14 +134,17 @@ export function lineasDelLibro(libro: Libro, mes: string, cruzar: (sku: string) 
   return libro.rows.map((r) => armar(String(r[sku]), String(r[cat]), n(r, costo), n(r, aprob), n(r, entr))).filter((l) => l.nuevo + l.pedido > 0);
 }
 
-/** Presupuesto de un mes según el Plan (la misma cuenta que la columna «Compra» de Inventario por categoría) + lo ya pedido que llega ese mes. */
+/** Presupuesto de un mes según el Plan: lo que se paga ese mes por el presupuesto (compra nueva + OC ya emitidas), sin IVA. */
 export function lineasDelPlan(plan: Pick<PlanComprasMp, 'meses' | 'filas'>, mes: string): LineaPresupuesto[] | null {
   const i = plan.meses.findIndex((m) => m.mes === mes);
   if (i < 0) return null;
   return plan.filas
     .map((f) => {
       const precio = f.precioPrincipal.precioArs || f.costo;
-      return { id: f.productId, nombre: f.nombre, categoria: f.categoria, reventa: f.tipo === 'Reventa', nuevo: f.compraPesos[i] ?? 0, pedido: Math.round((f.ocLlegan[i] ?? 0) * precio), precio };
+      // Lo que se paga ese mes por el presupuesto (Presupuesto ($) en más + en menos, sin IVA): OC ya emitidas y compra nueva.
+      const total = f.presupuestoPagoSinIva?.[i] ?? 0;
+      const pedido = f.presupuestoPagoOcSinIva?.[i] ?? 0;
+      return { id: f.productId, nombre: f.nombre, categoria: f.categoria, reventa: f.tipo === 'Reventa', nuevo: Math.max(0, total - pedido), pedido, precio, enPago: true };
     })
     .filter((l) => l.nuevo + l.pedido > 0);
 }
@@ -147,6 +196,8 @@ export interface MesResumen extends TotalesMes {
   estado: 'cerrado' | 'en curso' | 'futuro';
   origen: OrigenPresupuesto;
   tomadaEn?: string;
+  /** 'pago': presupuesto y comprado en el mes en que se pagan (desde enero 2027); 'llegada': en el mes en que llega (libro). */
+  base: 'pago' | 'llegada';
 }
 
 export interface ComprasResumen {

@@ -2,8 +2,9 @@ import { cumplimientoCompras } from '@/lib/odoo/compras-resumen';
 import type { Resolver } from './tipos';
 
 /**
- * Cumplimiento del presupuesto de compras (%) = recibido de proveedores ÷ presupuesto del mes × 100. Es la misma cuenta que
- * Compras > Resumen. En el mes en curso es lo recibido hasta hoy. Solo lectura.
+ * Cumplimiento del presupuesto de compras (%) = comprado ÷ presupuesto del mes × 100. Es la misma cuenta que Compras > Cumplimiento
+ * presupuesto: hasta dic 2026 por mes de llegada (libro); desde ene 2027, lo que se paga en el mes según la condición del proveedor
+ * (presupuesto = «Presupuesto ($)» sin IVA; comprado = remitos llevados al mes en que se pagan). Solo lectura.
  */
 export const presupuestoCompras: Resolver = async ({ mes }) => {
   const c = await cumplimientoCompras(mes);

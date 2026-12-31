@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cruzarMes, lineasDelLibro, lineasDelPlan, type LineaPresupuesto, type Recepcion } from './compras-resumen-calc';
+import { cruzarMes, lineasDelLibro, lineasDelPlan, type LineaPresupuesto, type Recepcion, recepcionesAlMesDePago } from './compras-resumen-calc';
 
 const linea = (x: Partial<LineaPresupuesto>): LineaPresupuesto => ({ id: 1, nombre: 'A', categoria: 'Madera', reventa: false, nuevo: 100, pedido: 0, precio: 10, ...x });
 const rec = (x: Partial<Recepcion>): Recepcion => ({ id: 1, nombre: 'A', categoria: 'Madera', reventa: false, mes: '2026-12', u: 5, costo: 99, ...x });
@@ -32,10 +32,28 @@ describe('presupuesto del mes', () => {
     expect(lineasDelLibro(libro, '2026-10', () => undefined)).toMatchObject([{ id: null, categoria: 'Otros', nuevo: 300 }]);
     expect(lineasDelLibro(libro, '2027-05', () => undefined)).toBeNull();
   });
-  it('lee el plan: compra del mes + OC que llegan', () => {
-    const f = { productId: 1, nombre: 'A', categoria: 'Madera', tipo: 'Reventa', costo: 9, precioPrincipal: { precioArs: 10 }, compraPesos: [0, 70], ocLlegan: [1, 3, 0, 0] };
+  it('lee el plan: lo que se paga en el mes (presupuesto sin IVA), separando lo de OC ya emitidas', () => {
+    const f = { productId: 1, nombre: 'A', categoria: 'Madera', tipo: 'Reventa', costo: 9, precioPrincipal: { precioArs: 10 }, presupuestoPagoSinIva: [5, 100], presupuestoPagoOcSinIva: [0, 30] };
     const plan = { meses: [{ mes: '2026-12' }, { mes: '2027-01' }], filas: [f] } as never;
-    expect(lineasDelPlan(plan, '2027-01')).toEqual([{ id: 1, nombre: 'A', categoria: 'Madera', reventa: true, nuevo: 70, pedido: 30, precio: 10 }]);
+    expect(lineasDelPlan(plan, '2027-01')).toEqual([{ id: 1, nombre: 'A', categoria: 'Madera', reventa: true, nuevo: 70, pedido: 30, precio: 10, enPago: true }]);
     expect(lineasDelPlan(plan, '2030-01')).toBeNull();
+  });
+});
+
+describe('comprado en el mes en que se paga', () => {
+  const r = { id: 1, nombre: 'BASE EPS', categoria: 'Bases', reventa: false, mes: '2027-01', u: 100, costo: 10 };
+  it('sin condición queda en el mes del remito', () => {
+    expect(recepcionesAlMesDePago([r], () => undefined)).toEqual([r]);
+  });
+  it('parte en más a 1 mes y en menos al llegar (30 % en menos)', () => {
+    const out = recepcionesAlMesDePago([r], () => ({ leadMeses: 0, pctMenos: 0.3, mas: { pe: 0, mesesPago: 1 }, menos: { pe: 0, mesesPago: 0 } }));
+    expect(out.find((x) => x.mes === '2027-01')!.u).toBeCloseTo(30);
+    expect(out.find((x) => x.mes === '2027-02')!.u).toBeCloseTo(70);
+  });
+  it('el % al emitir cae lead time meses antes de la llegada; el saldo antes de llegar también', () => {
+    const out = recepcionesAlMesDePago([r], () => ({ leadMeses: 3, pctMenos: 0, mas: { pe: 0.3, mesesPago: -2 }, menos: { pe: 0, mesesPago: 0 } }));
+    expect(out.find((x) => x.mes === '2026-10')!.u).toBeCloseTo(30);
+    expect(out.find((x) => x.mes === '2026-11')!.u).toBeCloseTo(70);
+    expect(out.reduce((s, x) => s + x.u, 0)).toBeCloseTo(100);
   });
 });

@@ -11,7 +11,8 @@ import { leerEquivalencias } from '@/lib/supabase/presupuesto-mp-equivalencias';
 import { leerEstadoPresupuestoMp } from '@/lib/supabase/presupuesto-mp-estado';
 import { guardarFotoPresupuesto, leerFotosPresupuesto } from '@/lib/supabase/presupuesto-compras-fotos';
 import snapshot from '@/data/presupuesto-mp.json';
-import { cruzarMes, lineasDelLibro, lineasDelPlan, nombreCategoria, PRIMER_MES, usaLibro, type ComprasResumen, type MesResumen, type PresupuestoMes, type Recepcion, type TotalesMes } from '@/lib/compras-resumen-calc';
+import { cruzarMes, lineasDelLibro, lineasDelPlan, nombreCategoria, PRIMER_MES, recepcionesAlMesDePago, usaLibro, type ComprasResumen, type CondicionPagoInsumo, type MesResumen, type PresupuestoMes, type Recepcion, type TotalesMes } from '@/lib/compras-resumen-calc';
+import type { PlanComprasMp } from '@/lib/plan-compras-mp-tipos';
 
 export const CACHE_PREFIX_COMPRAS_RESUMEN = 'compras-resumen:';
 const CACHE_TTL_MS = 10 * 60 * 1000;
@@ -96,11 +97,28 @@ async function presupuestoDe(mes: string, actual: string): Promise<PresupuestoMe
   return foto ? { origen: 'foto', tomadaEn: foto.tomadaEn, lineas: foto.lineas } : { origen: 'ninguno', lineas: [] };
 }
 
+const mesesDe = (dias: number) => Math.sign(dias) * Math.round(Math.abs(dias) / 30);
+/** Condición de pago de cada insumo según el Plan de hoy: más = Frontera Living, menos = empresa Presupuesto (la misma que usa «Presupuesto ($)»). */
+function condicionesDePago(plan: Pick<PlanComprasMp, 'filas'>): Map<number, CondicionPagoInsumo> {
+  return new Map(plan.filas.map((f) => [f.productId, {
+    leadMeses: mesesDe(f.leadTimeDias),
+    pctMenos: f.pctMenos,
+    mas: { pe: f.pctEmitir, mesesPago: mesesDe(f.diasPago) },
+    menos: { pe: f.pctEmitirMenos ?? f.pctEmitir, mesesPago: mesesDe(f.diasPagoMenos ?? f.diasPago) },
+  }]));
+}
+
+/** Lo comprado que se compara con el presupuesto del mes: en el mes en que se paga si el presupuesto es de pagos; si no, en el mes del remito. */
+function compradoDelMes(p: PresupuestoMes, mes: string, recepciones: Recepcion[], alPago: Recepcion[]): Recepcion[] {
+  return (p.lineas.some((l) => l.enPago) ? alPago : recepciones).filter((r) => r.mes === mes);
+}
+
 /** Presupuesto contra compra real de un mes (la cuenta de la tarjeta del Tablero central). */
 export async function cumplimientoCompras(mes: string): Promise<{ origen: PresupuestoMes['origen']; totales: TotalesMes } | null> {
   if (mes < PRIMER_MES) return null;
-  const [p, rec] = await Promise.all([presupuestoDe(mes, getArgentinaTodayIso().slice(0, 7)), getRecepciones()]);
-  return { origen: p.origen, totales: cruzarMes(p, rec.filter((r) => r.mes === mes)).totales };
+  const [p, rec, plan] = await Promise.all([presupuestoDe(mes, getArgentinaTodayIso().slice(0, 7)), getRecepciones(), getPlanComprasMp()]);
+  const cond = condicionesDePago(plan);
+  return { origen: p.origen, totales: cruzarMes(p, compradoDelMes(p, mes, rec, recepcionesAlMesDePago(rec, (id) => cond.get(id)))).totales };
 }
 
 export async function getComprasResumen(mesPedido?: string): Promise<ComprasResumen> {
@@ -108,11 +126,14 @@ export async function getComprasResumen(mesPedido?: string): Promise<ComprasResu
   const [plan, recepciones, { disponible }] = await Promise.all([getPlanComprasMp(), getRecepciones(), getFotos()]);
   const lista = monthsBetween(PRIMER_MES, plan.meses[plan.meses.length - 1]?.mes ?? actual);
   const mes = mesPedido && lista.includes(mesPedido) ? mesPedido : actual;
+  const cond = condicionesDePago(plan);
+  const alPago = recepcionesAlMesDePago(recepciones, (id) => cond.get(id));
   const cruces = await Promise.all(
     lista.map(async (m) => {
       const p = await presupuestoDe(m, actual);
-      const c = cruzarMes(p, recepciones.filter((r) => r.mes === m));
-      const resumen: MesResumen = { mes: m, estado: m < actual ? 'cerrado' : m === actual ? 'en curso' : 'futuro', origen: p.origen, tomadaEn: p.tomadaEn, ...c.totales };
+      const c = cruzarMes(p, compradoDelMes(p, m, recepciones, alPago));
+      const base: MesResumen['base'] = p.lineas.some((l) => l.enPago) ? 'pago' : 'llegada';
+      const resumen: MesResumen = { mes: m, estado: m < actual ? 'cerrado' : m === actual ? 'en curso' : 'futuro', origen: p.origen, tomadaEn: p.tomadaEn, base, ...c.totales };
       return { resumen, categorias: c.categorias, precio: new Map(p.lineas.map((l) => [l.id, l.precio])) };
     }),
   );
@@ -133,8 +154,9 @@ export async function getComprasResumen(mesPedido?: string): Promise<ComprasResu
 
   // Al precio del presupuesto, igual que lo recibido.
   const i0 = plan.meses.findIndex((m) => m.mes === actual);
+  // En los meses por pago no se suma «lo que falta llegar»: lo que llega no es lo que se paga.
   const porLlegar =
-    mes === actual && i0 >= 0
+    mes === actual && i0 >= 0 && elegido.resumen.base === 'llegada'
       ? plan.filas.filter((f) => elegido.resumen.origen !== 'libro' || f.tipo !== 'Reventa').reduce((s, f) => s + (f.ocLlegan[i0] ?? 0) * (elegido.precio.get(f.productId) || f.precioPrincipal.precioArs || f.costo), 0)
       : null;
   return {

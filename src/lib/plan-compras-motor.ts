@@ -133,6 +133,9 @@ export interface SalidaInsumo {
   presupuestoPagoMenos: number[];
   /** 14 meses: de eso, lo que es pago de OC ya emitidas (todo el insumo, sin IVA), para el hover. */
   presupuestoPagoOc: number[];
+  /** 14 meses: pago del presupuesto en más + en menos, todo sin IVA, y de eso lo que es de OC ya emitidas (Compras > Cumplimiento presupuesto). */
+  presupuestoPagoSinIva: number[];
+  presupuestoPagoOcSinIva: number[];
   consumoSemanal: number;
   seguridadU: number;
   puntoPedidoU: number;
@@ -414,10 +417,12 @@ export function calcularMotor(entradas: EntradaInsumo[], prm: ParametrosMotor): 
     const condPresuMenos = { ...condPresu, mesesPago: redondear(diasPagoMenos / 30), pctEmitir: pctEmitirMenos };
     const presupuestoPagoMenos = sumar(pagoPresupuesto(nuevaMenos, { ...condPresuMenos, factorIva: 1, fraccion: 1 }), pagoOcPresu(ocMenos, false, mesesOcPresuMenos));
     const presupuestoPagoOc = pagoOcPresu(e.ocLlegan, false);
+    const presupuestoPagoOcSinIva = sumar(pagoOcPresu(ocMas, false), pagoOcPresu(ocMenos, false, mesesOcPresuMenos));
+    const presupuestoPagoSinIva = sumar(sumar(pagoPresupuesto(nuevaMas, { ...condPresu, factorIva: 1, fraccion: 1 }), pagoOcPresu(ocMas, false)), presupuestoPagoMenos);
 
     return {
       compraTipo, diasPago, pctEmitir, diasPagoMenos, pctEmitirMenos, pago, pagoMas, pagoMenos,
-      presupuesto: presupuestoU, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos, presupuestoPagoOc,
+      presupuesto: presupuestoU, presupuestoCierre: presu.cierre, presupuestoPagoMas, presupuestoPagoMenos, presupuestoPagoOc, presupuestoPagoSinIva, presupuestoPagoOcSinIva,
       abastecimiento: abast, leadDias, clase, seguridadSem, coeficiente: coefs[i]!, consumo: cons, compra, respaldo: resp, stockCierre: cierre, ocEmitir, ocEmitirPrincipal, ocEmitirRespaldo,
       consumoHorizontePesos: horizontePesos[i]!, consumoSemanal, seguridadU, puntoPedidoU, stockMaximoU, estado, mesesCubiertos, alertaQuiebre,
     };

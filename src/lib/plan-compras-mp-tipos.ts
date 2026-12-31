@@ -197,6 +197,9 @@ export interface FilaInsumo {
   presupuestoPagoMenos: number[];
   /** De eso, el pago de las OC ya emitidas (todo el insumo, sin IVA). */
   presupuestoPagoOc: number[];
+  /** Pago del presupuesto (más + menos) sin IVA, y de eso lo de OC ya emitidas: lo usa Compras > Cumplimiento presupuesto. */
+  presupuestoPagoSinIva: number[];
+  presupuestoPagoOcSinIva: number[];
   diasPago: number;
   /** Parte de la compra que se paga al emitir la OC (0 a 1). */
   pctEmitir: number;

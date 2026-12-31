@@ -24,15 +24,15 @@ const COLOR = { verde: 'text-status-green', amarillo: 'text-status-yellow', rojo
 const colorPct = (x: number | null) => COLOR[estadoDe(IND, x, IND.objetivo)];
 
 const TIP = {
-  presupuesto: 'Compra presupuestada para el mes = compra nueva + lo que ya estaba pedido (OC) para llegar ese mes.\nHasta diciembre 2026: libro de presupuesto de materia prima aprobado en noviembre (compra aprobada + entrante).\nDesde enero 2027: Plan de ventas y compras MP, la misma cuenta que la columna «Compra» de Inventario por categoría, guardada la noche antes de que empiece el mes.',
-  real: 'Lo que entró: remitos validados de proveedores en Odoo (stock.move) menos las devoluciones, de Materia Prima y Reventa, según la fecha del remito. Unidades × precio del presupuesto (o el costo de hoy en Odoo si el insumo no estaba presupuestado), para que un cambio de precio no parezca más o menos compra.',
+  presupuesto: 'Hasta diciembre 2026: compra presupuestada para llegar en el mes = compra nueva + lo que ya estaba pedido (OC), del libro de presupuesto de materia prima aprobado en noviembre (compra aprobada + entrante).\nDesde enero 2027: lo que se PAGA en el mes por el presupuesto = «Presupuesto ($)» del Plan, en más + en menos, sin IVA (compra nueva + OC ya emitidas, cada una con la condición de pago del proveedor: más = Frontera Living, menos = empresa Presupuesto). Guardado la noche antes de que empiece el mes.',
+  real: 'Lo que entró: remitos validados de proveedores en Odoo (stock.move) menos las devoluciones, de Materia Prima y Reventa. Unidades × precio del presupuesto (o el costo de hoy en Odoo si el insumo no estaba presupuestado), para que un cambio de precio no parezca más o menos compra.\nHasta diciembre 2026: en el mes del remito.\nDesde enero 2027: en el mes en que se paga, con la misma condición que el presupuesto: cada remito se parte en más y menos (% en menos del proveedor); de cada parte, el % al emitir la OC cae «lead time» meses antes de la llegada y el resto a los días de pago del proveedor (más: Frontera Living; menos: empresa Presupuesto). Lo pagado por adelantado de algo que todavía no llegó no se ve hasta que llega.',
   desvio: 'Comprado − presupuesto. Positivo: se compró de más.',
   pct: `Cumplimiento = comprado ÷ presupuesto × 100. Verde hasta ${IND.objetivo}%, amarillo hasta ${IND.objetivo * (1 + IND.tolerancia)}%, rojo si lo supera (la misma regla que el Tablero central).`,
   inmovilizado: 'Capital inmovilizado HOY (no el del mes elegido): stock sin consumo o sin movimiento hace 3 meses, más lo que supera el máximo de la política. Es la columna «Inmovilizado» de Compras > Inventario inmovilizado.',
   pctInm: 'Inmovilizado ÷ stock de la categoría, en $, hoy.',
   proyeccion: 'Comprado hasta hoy + OC de Odoo con llegada prevista de hoy a fin de mes, sobre el presupuesto. Las OC vencidas no se cuentan.',
-  nuevo: 'Compra nueva del mes, según el libro o el Plan.',
-  pedido: 'Lo que ya estaba pedido (OC) para llegar ese mes. En octubre 2026 el libro lo guarda sumado dentro de compra nueva.',
+  nuevo: 'Compra nueva del mes, según el libro (hasta dic 2026, lo que llega) o el Plan (desde ene 2027, lo que se paga, sin IVA).',
+  pedido: 'OC ya emitidas: hasta dic 2026, lo que llega ese mes (en octubre 2026 el libro lo guarda sumado dentro de compra nueva); desde ene 2027, lo que se paga ese mes de esas OC, sin IVA, con la condición de la ficha de su proveedor.',
 };
 
 const ORIGEN: Record<MesResumen['origen'], string> = {
