@@ -32,7 +32,7 @@ const SERIES: { v: Serie; label: string; pesos: boolean; tip: string }[] = [
   { v: 'ocEmitirP', label: 'OC a emitir ($)', pesos: true, tip: 'OC a emitir × precio de su proveedor: la parte del principal a su precio (el de la pestaña Compra de Odoo si cotiza en dólares, o el editado) y la del respaldo local a su precio. Sin IVA ni arancel.' },
   { v: 'compraU', label: 'Compra al llegar (u)', pesos: false, tip: 'Lo que tiene que llegar cada mes para no bajar de la seguridad: consumo hasta la próxima revisión + seguridad − lo que hay, redondeado al múltiplo y al mínimo por compra.' },
   { v: 'compraP', label: 'Compra al llegar ($)', pesos: true, tip: 'Compra al llegar × precio de su proveedor (principal y respaldo, cada uno a su precio). Sin IVA.' },
-  { v: 'ocLleganU', label: 'OC por llegar (u)', pesos: false, tip: 'OC ya emitidas en Odoo que todavía no llegaron, por mes de llegada prevista (como la planilla: mes en curso y los 3 siguientes; lo vencido o más lejano cae en el mes siguiente al actual). El detalle de cada OC está en Plan de ventas y compras MP › Detalle por insumo.' },
+  { v: 'ocLleganU', label: 'OC por llegar (u)', pesos: false, tip: 'OC ya emitidas en Odoo que todavía no llegaron, por mes de llegada prevista (mes en curso y los 3 siguientes; lo vencido o más lejano cae en el mes siguiente al actual). El detalle de cada OC está en Plan de ventas y compras MP › Detalle por insumo.' },
   { v: 'ocLleganP', label: 'OC por llegar ($)', pesos: true, tip: 'OC por llegar × precio real de esas OC en Odoo (promedio de las líneas pendientes, en pesos al dólar de Odoo). Sin IVA.' },
   { v: 'consumoU', label: 'Consumo proyectado (u)', pesos: false, tip: 'Coeficiente del insumo × driver del mes (producción de colchones, sillones, ventas de colchones, etc. según el plan de abajo). El mes en curso cuenta solo lo que falta.' },
   { v: 'consumoP', label: 'Consumo proyectado ($)', pesos: true, tip: 'Consumo proyectado (u) × costo vigente del insumo (el de Odoo o el fijado en la política). Sin IVA.' },
@@ -66,7 +66,7 @@ const TIP = {
   lead: 'Lead time: días desde que se emite la OC hasta que llega. Sale de la política por abastecimiento o de una excepción del insumo.',
   seg: 'Seguridad: semanas de consumo que se quieren tener siempre en stock, según la clase y el abastecimiento.',
   ppSem: 'Punto de pedido en semanas = lead time (sem) + seguridad (sem).',
-  mult: 'Múltiplo de compra: se compra de a esta cantidad (ej. pallets, rollos). De la planilla, de Odoo o de una excepción.',
+  mult: 'Múltiplo de compra: se compra de a esta cantidad (ej. pallets, rollos). De Odoo, de una excepción o cargado por Compras.',
   min: 'Mínimo por compra del proveedor.',
   pctResp: '% por respaldo = compra por respaldo ÷ compra total del horizonte.',
   ppU: 'Punto de pedido (u) = consumo del lead time + seguridad. Cuando la posición (stock + OC en camino) lo toca, se emite la OC.',
@@ -602,7 +602,7 @@ function Contenido({ parte }: { parte: Parte }) {
       <details className="group rounded-lg border border-slate-800">
         <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold text-slate-200">
           <span className="text-slate-500 transition-transform group-open:rotate-90">▸</span>
-          <Tip text="Los dos cuadros de arriba juntos en una sola tabla, como la hoja ABC de la planilla: identificación, política, stock, la serie elegida en «Ver por mes» y el inmovilizado y faltante. Usa los mismos filtros." className="cursor-help border-b border-dotted border-slate-600">Tabla completa (como la hoja ABC)</Tip>
+          <Tip text="Los dos cuadros de arriba juntos en una sola tabla, una fila por insumo: identificación, política, stock, la serie elegida en «Ver por mes» y el inmovilizado y faltante. Usa los mismos filtros." className="cursor-help border-b border-dotted border-slate-600">Tabla completa (como la hoja ABC)</Tip>
           <span className="text-xs font-normal text-slate-500">{N(filasOc.length)} insumos · {def.label}</span>
         </summary>
         <div className="border-t border-slate-800 p-3">

@@ -56,7 +56,7 @@ const TIP = {
   clase: 'Clase ABC por consumo proyectado en pesos de todo el horizonte (consumo × costo), sobre materia prima y reventa juntas: A = el primer tramo del total acumulado, B el siguiente, C el resto (cortes en «Política de inventario»). Sin consumo = no tiene consumo proyectado. Se recalcula sola cuando cierra un mes o cambia el plan. Pasá el mouse por la clase de cada insumo para ver su % acumulado.',
   origen: 'Origen cargado en la política de Compras (Local, Brasil o China); un insumo nuevo toma el país de su primer proveedor en Odoo. «China c/ respaldo local» tiene seguridad propia.',
   seg: 'Semanas de seguridad según abastecimiento y clase (matriz de «Política de inventario»), o las de la excepción del insumo. En cero si el insumo no se repone o no tiene consumo. Seguridad en unidades = semanas × consumo semanal (consumo del mes que viene ÷ 4,33). Pasá el mouse por cada número para ver la cuenta.',
-  pp: 'Punto de pedido = (lead time en semanas + seguridad en semanas) × consumo semanal. Lead time: excepción, si no el plazo de entrega del proveedor en Odoo, si no el de la planilla, si no el de la política por origen.',
+  pp: 'Punto de pedido = (lead time en semanas + seguridad en semanas) × consumo semanal. Lead time: excepción, si no el plazo de entrega del proveedor en Odoo, si no el propio del insumo cargado por Compras, si no el de la política por origen.',
   minmax: 'Para la regla de reabastecimiento de Odoo (pestaña «Mín/máx a Odoo»). Mínimo = punto de pedido. Máximo = punto de pedido + 1 mes de consumo (o los fijos de la excepción). En unidades del producto.',
   stock: 'Cantidad disponible para uso en Odoo (free_qty), la misma columna de la descarga Base de insumos. Stock en $ = unidades × costo (el manual de la política, o el estándar de Odoo).',
   oc: 'Unidades pendientes de recibir en órdenes de compra confirmadas, la misma lectura de la descarga de OC pendientes. Se reparten en los 4 primeros meses según su fecha prevista; lo vencido cuenta en el segundo mes.',
@@ -71,7 +71,7 @@ const TIP = {
   proyectado: 'Stock al cierre de cada mes × costo vigente, suponiendo que se compra solo según la política: el exceso baja a medida que se consume.',
   quiebre: 'Meses que cubre el stock más lo ya pedido sin compras nuevas, contra el lead time del origen. «No llega a tiempo»: se termina antes de que pueda llegar una compra nueva (aun con el respaldo). «Requiere compra urgente al respaldo»: solo llega a tiempo el respaldo local o de Brasil. Mes de quiebre = primer mes sin cobertura.',
   motivo: 'Por qué está inmovilizado el capital: sin movimiento en 3 meses, línea discontinuada, exceso que no se absorbe con el consumo de un año, o exceso que se absorbe consumiendo (baja solo si no se compra más).',
-  tipo: 'Compras «+» (con IVA, OC en Frontera Living), «−» (OC sin IVA, que se facturan en la compañía Presupuesto) e Importación (China y Brasil). Sale de la hoja Proveedores de la planilla; el proveedor es el primero de Odoo.',
+  tipo: 'Compras «+» (con IVA, OC en Frontera Living), «−» (OC sin IVA, que se facturan en la compañía Presupuesto) e Importación (China y Brasil). Sale de lo que Compras cargó para cada proveedor; el proveedor es el primero de Odoo.',
 };
 
 export function Th({ tip, children, className = '' }: { tip?: string; children: React.ReactNode; className?: string }) {
@@ -475,7 +475,7 @@ function Contenido() {
         <div className="mb-2"><OcIgnoradasPlegable datos={data.ocIgnoradas} /></div>
         {data.sinCruce?.length > 0 && (
           <div className="mb-2 rounded border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-            <Tip text="Están en la hoja de la planilla Presupuesto_MP_Compras pero no hay un producto en Odoo con ese nombre (ni con el código anterior). También pasa cuando en Odoo hay dos productos con el mismo nombre: no se puede saber cuál es. Para que entre: corregir el nombre en la planilla, reactivar el producto o dejar uno solo con ese nombre en Odoo." className="cursor-help border-b border-dotted border-amber-600">{data.sinCruce.length === 1 ? '1 insumo de la planilla no está en Odoo' : `${data.sinCruce.length} insumos de la planilla no están en Odoo`}</Tip>
+            <Tip text="Están en la lista de insumos de Compras pero no hay un producto en Odoo con ese nombre (ni con el código anterior). También pasa cuando en Odoo hay dos productos con el mismo nombre: no se puede saber cuál es. Para que entre: corregir el nombre en la lista de Compras, reactivar el producto o dejar uno solo con ese nombre en Odoo." className="cursor-help border-b border-dotted border-amber-600">{data.sinCruce.length === 1 ? '1 insumo de Compras no está en Odoo' : `${data.sinCruce.length} insumos de la planilla no están en Odoo`}</Tip>
             {' '}(quedan afuera del plan): {data.sinCruce.map((x, i) => <Fragment key={x.nombre}>{i > 0 && ', '}<b className="font-semibold">{x.nombre}</b>{[x.categoria, x.origen, x.metodo].filter(Boolean).length > 0 && <span className="text-amber-300/70"> ({[x.categoria, x.origen, x.metodo].filter(Boolean).join(' · ')})</span>}{x.repetidoEnOdoo?.length > 1 && <span> — en Odoo hay {x.repetidoEnOdoo.length} productos con ese nombre (ID {x.repetidoEnOdoo.join(' y ')}) y no se sabe cuál es: hay que renombrar o archivar el que sobra</span>}</Fragment>)}.
           </div>
         )}
@@ -561,7 +561,7 @@ function Contenido() {
                               )}
                             </div>
                             <div className="grid gap-1 rounded border border-slate-800 p-2 sm:grid-cols-2">
-                              <b className="sm:col-span-2 text-slate-200">De dónde sale cada dato de su política <span className="font-normal text-slate-500">(color: <span className={COLOR_FUENTE.Excepción}>excepción</span> · <span className={COLOR_FUENTE.Odoo}>Odoo</span> · <span className={COLOR_FUENTE.Planilla}>planilla</span> · <span className={COLOR_FUENTE.Política}>política</span> · <span className={COLOR_FUENTE.Calculado}>calculado</span>)</span></b>
+                              <b className="sm:col-span-2 text-slate-200">De dónde sale cada dato de su política <span className="font-normal text-slate-500">(color: <span className={COLOR_FUENTE.Excepción}>excepción</span> · <span className={COLOR_FUENTE.Odoo}>Odoo</span> · <span className={COLOR_FUENTE.Política}>política</span> · <span className={COLOR_FUENTE.Calculado}>calculado</span>)</span></b>
                               {([
                                 ['Lead time', `${N(f.leadTimeDias)} días${f.leadTimeReal ? ` · real: mediana ${f.leadTimeReal.mediana}, 8 de 10 en ≤ ${f.leadTimeReal.p80}` : ''}`, f.fuentes.leadTime],
                                 ['Clase', f.clase, f.fuentes.clase],
@@ -600,7 +600,7 @@ function Contenido() {
           <button type="button" onClick={() => setLimite((l) => l + 300)} className="mt-2 rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800">Mostrar más ({N(filasDetalle.length - limite)} restantes)</button>
         )}
         <p className="mt-2 text-xs text-slate-500">
-          Mismo motor que la planilla Presupuesto_MP_Escenarios: coeficiente por driver, clase ABC, seguridad, compra mes a mes y OC a emitir un lead time antes. Lo que carga Compras a mano (método, driver, múltiplos, origen) viene de esa planilla; el plan, el stock, el costo, las OC y el consumo son de Odoo de hoy. ● = insumo que la planilla no tiene. El pago en $ usa los plazos y anticipos de la hoja Proveedores y la condición real de las OC en camino; el arancel es un porcentaje que completás en «Comercio exterior».
+          Coeficiente por driver, clase ABC, seguridad, compra mes a mes y OC a emitir un lead time antes. Lo que carga Compras a mano (método, driver, múltiplos, origen) viene de su lista de insumos; el plan, el stock, el costo, las OC y el consumo son de Odoo de hoy. ● = insumo nuevo, que Compras todavía no cargó. El pago en $ usa los plazos y anticipos cargados para cada proveedor y la condición real de las OC en camino; el arancel es un porcentaje que completás en «Comercio exterior».
         </p>
       </section>
 

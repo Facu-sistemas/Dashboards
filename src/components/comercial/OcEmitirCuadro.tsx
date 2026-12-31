@@ -9,9 +9,9 @@ const M = (x: number) => (x / 1e6).toLocaleString('es-AR', { minimumFractionDigi
 const TIP_OC = 'OC a emitir: la compra de cada mes corrida un lead time hacia atrás. Lo que llega en el mes m se pide en m − lead time; lo que ya no llega a tiempo se pide en el primer mes. En $ = unidades × costo. Sale de Compras > Plan de ventas y compras MP, sobre todos los insumos (materia prima y reventa).';
 const TIP_TIPO: Record<string, string> = {
   Total: 'Suma de compras en +, en − e importación.',
-  'Compras en +': 'Con IVA, OC en Frontera Living. Sale de la hoja Proveedores de la planilla; el proveedor es el primero de Odoo.',
-  'Compras en −': 'OC sin IVA, que se facturan en la compañía Presupuesto. Sale de la hoja Proveedores de la planilla.',
-  Importación: 'China y Brasil. Sale de la hoja Proveedores de la planilla.',
+  'Compras en +': 'Con IVA, OC en Frontera Living. Sale de lo que Compras cargó para cada proveedor; el proveedor es el primero de Odoo.',
+  'Compras en −': 'OC sin IVA, que se facturan en la compañía Presupuesto. Sale de lo que Compras cargó para cada proveedor.',
+  Importación: 'China y Brasil. Sale de lo que Compras cargó para cada proveedor.',
 };
 const TIPOS: [string, CompraTipo | undefined][] = [['Total', undefined], ['Compras en +', '+'], ['Compras en −', '−'], ['Importación', 'Importación']];
 

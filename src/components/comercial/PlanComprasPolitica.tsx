@@ -37,7 +37,7 @@ export function Punto({ tipo, text }: { tipo: keyof typeof COLOR_MARCA; text: st
 /** Qué significa cada bolita (va arriba de las listas). */
 export function LeyendaMarcas({ nuevo = false }: { nuevo?: boolean }) {
   const items: [keyof typeof COLOR_MARCA, string][] = [['excepcion', 'Excepción: no sigue la regla general (pasá el mouse para ver el motivo)'], ['tarde', 'Llega tarde: en Odoo 8 de cada 10 OC tardan más que el lead time del plan']];
-  if (nuevo) items.push(['nuevo', 'No está en la política de la planilla: entra como nuevo']);
+  if (nuevo) items.push(['nuevo', 'Compras todavía no lo cargó: entra como nuevo']);
   return (
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
       {items.map(([t, l]) => <span key={t} className="inline-flex items-center gap-1.5"><span className={`inline-block h-2.5 w-2.5 rounded-full ${COLOR_MARCA[t]}`} />{l}</span>)}
@@ -64,12 +64,12 @@ export function explicacionPolitica(data: PlanComprasMp): string {
     `2) Consumo proyectado: coeficiente × el plan de Comercial de cada mes (${m[0]!.etiqueta} a ${m[m.length - 1]!.etiqueta}). Si Comercial cambia el plan en Odoo, cambia el consumo.`,
     `3) Clase ABC: consumo proyectado × costo de todo ese horizonte. Se ordenan los insumos de mayor a menor y se acumula: A hasta el ${Math.round(p.claseAHasta * 100)} % del total, B hasta el ${Math.round(p.claseBHasta * 100)} %, C el resto. Un A puede pasar a B el mes que viene si baja su consumo o el plan.`,
     `4) Seguridad y punto de pedido: se usa el consumo del mes que viene (${m[1]?.etiqueta ?? ''}) ÷ 4,33 = consumo semanal. Seguridad = semanas de la matriz (según origen y clase) × consumo semanal. Punto de pedido (= mínimo de Odoo) = (lead time + seguridad) × consumo semanal. Máximo = mínimo + 1 mes de consumo.`,
-    `5) Lead time de cada insumo: la excepción cargada acá; si no, el «Plazo de entrega» del proveedor en Odoo (ficha del producto › Compra) si es mayor que cero; si no, el lead time propio de la planilla; si no, el de la política por origen. Múltiplo y mínimo por compra: la excepción; si no, Odoo (múltiplo de la regla de reabastecimiento y cantidad mínima del proveedor, cuando son mayores que 1); si no, la planilla. Pasá el mouse por cada número para ver de dónde salió y qué dice cada fuente.`,
+    `5) Lead time de cada insumo: la excepción cargada acá; si no, el «Plazo de entrega» del proveedor en Odoo (ficha del producto › Compra) si es mayor que cero; si no, el lead time propio del insumo cargado por Compras; si no, el de la política por origen. Múltiplo y mínimo por compra: la excepción; si no, Odoo (múltiplo de la regla de reabastecimiento y cantidad mínima del proveedor, cuando son mayores que 1); si no, lo cargado por Compras. Pasá el mouse por cada número para ver de dónde salió y qué dice cada fuente.`,
     `6) Plazo real: para cada insumo se mide en Odoo cuánto tardaron de verdad las OC del último año (de la confirmación al primer remito). Si 8 de cada 10 tardan bastante más que el lead time que usa el plan, aparece la bolita roja («llega tarde») y se puede cargar el plazo real como excepción con un clic.`,
   ].join('\n\n');
 }
 
-const TIP_DRIVERS = 'Algunos insumos no se proyectan con la producción de colchones o sillones sino con el total de su grupo: pocket, EPS, sommier y tela living. Acá se carga cuánto se proyecta de cada grupo; el cálculo lo reparte entre los insumos del grupo según la parte que consumió cada uno en los últimos meses cerrados. Arrancan con los valores de la planilla (600 pocket por mes, 150 EPS por semana, 15 % de sommier, 10,2 m por sillón). Al guardar se recalculan el Plan, el Presupuesto + y −, el Mín/máx a Odoo e Inventario inmovilizado.';
+const TIP_DRIVERS = 'Algunos insumos no se proyectan con la producción de colchones o sillones sino con el total de su grupo: pocket, EPS, sommier y tela living. Acá se carga cuánto se proyecta de cada grupo; el cálculo lo reparte entre los insumos del grupo según la parte que consumió cada uno en los últimos meses cerrados. Arrancan con estos valores (600 pocket por mes, 150 EPS por semana, 15 % de sommier, 10,2 m por sillón). Al guardar se recalculan el Plan, el Presupuesto + y −, el Mín/máx a Odoo e Inventario inmovilizado.';
 
 function MatrizPolitica({ p, editar, onChange }: { p: ParametrosPolitica; editar: boolean; onChange: (p: ParametrosPolitica) => void }) {
   const setLt = (a: Abast, v: string) => onChange({ ...p, leadTimeDias: { ...p.leadTimeDias, [a]: Number(v.replace(',', '.')) } });
@@ -79,7 +79,7 @@ function MatrizPolitica({ p, editar, onChange }: { p: ParametrosPolitica; editar
       <thead>
         <tr className="border-b border-slate-800 text-xs text-slate-400">
           <th className="px-2 py-1.5 text-left font-medium">Origen</th>
-          <th className="px-2 py-1.5 text-right font-medium"><Tip text="Días desde que se emite la OC hasta que llega, cuando el insumo no tiene un plazo propio (excepción, Odoo o planilla)." className="cursor-help border-b border-dotted border-slate-600">Lead time (días)</Tip></th>
+          <th className="px-2 py-1.5 text-right font-medium"><Tip text="Días desde que se emite la OC hasta que llega, cuando el insumo no tiene un plazo propio (excepción, Odoo o cargado por Compras)." className="cursor-help border-b border-dotted border-slate-600">Lead time (días)</Tip></th>
           {(['A', 'B', 'C'] as const).map((c) => <th key={c} className="px-2 py-1.5 text-right font-medium"><Tip text={`Semanas de stock de seguridad para los insumos clase ${c} de cada origen.`} className="cursor-help border-b border-dotted border-slate-600">Seguridad {c} (sem)</Tip></th>)}
         </tr>
       </thead>
@@ -237,7 +237,7 @@ export default function PlanComprasPolitica({ data, onGuardado }: { data: PlanCo
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-slate-200"><Tip text={explicacionPolitica(data)} className="cursor-help border-b border-dotted border-slate-600">Política de inventario</Tip></h3>
         <span className="text-xs text-slate-500">
-          {data.politicaOrigen.editada ? `Editada por ${data.politicaOrigen.actualizadoPor ?? '—'} el ${fecha(data.politicaOrigen.actualizadoEn)}` : 'Valores de la planilla Presupuesto_MP_Compras (todavía no se editó en la web)'}
+          {data.politicaOrigen.editada ? `Editada por ${data.politicaOrigen.actualizadoPor ?? '—'} el ${fecha(data.politicaOrigen.actualizadoEn)}` : 'Valores de arranque (todavía no se editó en la web)'}
           {' · '}{editor ? 'Podés editarla.' : 'Solo lectura: la editan Marly, Jacqueline y dev.'}
         </span>
         {editor && !editando && <button type="button" className={`${BTN} ml-auto`} onClick={() => { setP(data.politica); setEditando(true); }}>Editar política</button>}
@@ -289,7 +289,7 @@ export default function PlanComprasPolitica({ data, onGuardado }: { data: PlanCo
 
       <div>
         <div className="mb-1 flex flex-wrap items-center gap-2">
-          <h4 className="text-xs font-semibold text-slate-300"><Tip text="Insumos que no siguen la regla general (ej. MDF por pallet). Lo cargado en una excepción le gana a Odoo, a la planilla y a la política, y siempre lleva el motivo." className="cursor-help border-b border-dotted border-slate-600">Excepciones ({data.excepciones.length})</Tip></h4>
+          <h4 className="text-xs font-semibold text-slate-300"><Tip text="Insumos que no siguen la regla general (ej. MDF por pallet). Lo cargado en una excepción le gana a Odoo y a la política, y siempre lleva el motivo." className="cursor-help border-b border-dotted border-slate-600">Excepciones ({data.excepciones.length})</Tip></h4>
           {editor && (
             <span className="ml-auto flex items-center gap-2">
               <input list="plan-mp-insumos" className="w-72 rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-200" placeholder="Buscar insumo para cargar una excepción…" value={nueva} onChange={(e) => setNueva(e.target.value)} />

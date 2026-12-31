@@ -9,7 +9,7 @@ const f = {
   stock: 100, ocLlegan: [0, 0, 0, 0], ocLista: [], ocEnCamino: 0, costo: 5, seguridadSemanas: 2, leadTimeDias: 30, multiplo: 0, minimoCompra: 0,
   consumo: [40, 50, 60, 60], compra: [0, 30, 60], respaldo: [0, 0, 0], stockCierre: [60, 40, 40], ocEmitir: [60, 60, 0], pago: [0, 0, 0],
   compraPesos: [0, 300, 600], ocEmitirPesos: [600, 600, 0], ocLleganPesos: [0, 0, 0], precioPrincipal: precio, precioRespaldo: null,
-  fuentes: { coeficiente: { de: 'Calculado', detalle: '' }, multiplo: { de: 'Planilla', detalle: '' }, minimoCompra: { de: 'Planilla', detalle: '' } },
+  fuentes: { coeficiente: { de: 'Calculado', detalle: '' }, multiplo: { de: 'Calculado', detalle: '' }, minimoCompra: { de: 'Calculado', detalle: '' } },
   compraTipo: '+', diasPago: 30, pctEmitir: 0, faltaPesos: 0, sobraPesos: 0, motivoInmovilizado: '', puntoPedidoU: 90, maximo: 150, seguridadU: 20, estado: 'En rango', stockPesos: 500,
 } as unknown as FilaInsumo;
 const ctx = { meses, tipoCambioUsd: 1000, historia: { meses: ['2026-08', '2026-09', '2026-10', '2026-11'], colchonesPorMes: [10, 10, 10, 10], sillonesPorMes: [0, 0, 0, 0] } };
@@ -51,7 +51,7 @@ describe('explicación del presupuesto', () => {
     expect(t).toContain('Compra nueva: consumo proyectado 50 − (stock al cierre del mes anterior 60 + OC que llegan 0) = sobran 10');
     expect(t).toContain('Alcanza con lo que hay');
     const t2 = explicarCeldaSerie(fp, 'presupuestoU', 2, ctx);
-    expect(t2).toContain('de a 25 (Planilla)');
+    expect(t2).toContain('de a 25 (Calculado)');
     expect(t2).toContain('Compra nueva = 75 u');
     expect(t2).toContain('Presupuesto = OC 0 + compra nueva 75 = 75 u');
   });

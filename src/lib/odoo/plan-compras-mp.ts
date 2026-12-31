@@ -226,7 +226,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
   const { companyId } = await getFronteraCompany();
 
   const politica: PoliticaGuardada = await leerPolitica().catch(() => ({ tablaDisponible: false, parametros: POLITICA, editada: false, actualizadoPor: null, actualizadoEn: null, excepciones: [] }));
-  if (!politica.tablaDisponible) avisos.push('Falta crear las tablas de la política en Supabase (docs/plan-compras-politica.sql): se usa la política de la planilla y no se puede editar.');
+  if (!politica.tablaDisponible) avisos.push('Falta crear las tablas de la política en Supabase (docs/plan-compras-politica.sql): se usa la política de arranque y no se puede editar.');
   const P = politica.parametros;
   const excDe = new Map(politica.excepciones.map((x) => [x.productId, x]));
 
@@ -364,7 +364,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     .then((ts) => searchReadAll<{ id: number; name: string; property_supplier_payment_term_id: [number, string] | false }>({ model: 'res.partner', domain: [['property_supplier_payment_term_id', 'in', ts.map((t) => t.id)]], fields: ['name', 'property_supplier_payment_term_id'], context: { active_test: false, allowed_company_ids: [empresa] } }))
     .then((r) => new Map(r.filter((p) => p.property_supplier_payment_term_id && typeof p.name === 'string' && p.name.trim()).map((p) => [p.name.trim().toLowerCase(), { termino: (p.property_supplier_payment_term_id as [number, string])[1], nombre: p.name }])));
   const [terminoProv, terminoProvMenos] = await Promise.all([
-    leerTerminos(EMPRESA_FL).catch((e: unknown) => { avisos.push(`No se pudo leer el término de pago de los proveedores en Odoo: ${e instanceof Error ? e.message : e}. Se usa la hoja Proveedores de la planilla.`); return new Map<string, { termino: string; nombre: string }>(); }),
+    leerTerminos(EMPRESA_FL).catch((e: unknown) => { avisos.push(`No se pudo leer el término de pago de los proveedores en Odoo: ${e instanceof Error ? e.message : e}. Se usa la condición cargada por Compras para cada proveedor.`); return new Map<string, { termino: string; nombre: string }>(); }),
     leerTerminos(EMPRESA_PRESUPUESTO).catch((e: unknown) => { avisos.push(`No se pudo leer el término de pago de los proveedores en la empresa Presupuesto de Odoo: ${e instanceof Error ? e.message : e}. La parte en menos usa el mismo término que la de más.`); return new Map<string, { termino: string; nombre: string }>(); }),
   ]);
   const condicionMenosDeInsumo: string[] = [];
@@ -510,24 +510,24 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const abastBase = abastecimientoDe(pol);
     const motivoExc = exc ? ` Motivo: «${exc.motivo}» (${exc.actualizadoPor ?? ''}).` : '';
 
-    const ltRefs = `Odoo: ${provOdoo ? `${fmt(provOdoo.delay)} días («Plazo de entrega» del proveedor ${provOdoo.nombre})` : 'sin proveedor cargado'} · Planilla: ${num(pol.lt) > 0 ? `${fmt(pol.lt!)} días` : 'sin dato propio'} · Política ${abastBase}: ${fmt(P.leadTimeDias[abastBase])} días.`;
+    const ltRefs = `Odoo: ${provOdoo ? `${fmt(provOdoo.delay)} días («Plazo de entrega» del proveedor ${provOdoo.nombre})` : 'sin proveedor cargado'} · Cargado por Compras: ${num(pol.lt) > 0 ? `${fmt(pol.lt!)} días` : 'sin dato propio'} · Política ${abastBase}: ${fmt(P.leadTimeDias[abastBase])} días.`;
     let leadTime: Fuente;
     // Orden (pedido de Compras 31/12/2026): excepción > «Plazo de entrega» del proveedor en Odoo (si es > 0) > lead time propio de la planilla > política por origen.
     if (exc?.leadTimeDias != null) { pol.lt = exc.leadTimeDias; leadTime = { de: 'Excepción', detalle: `${fmt(exc.leadTimeDias)} días, cargados como excepción.${motivoExc} ${ltRefs}` }; }
     else if (provOdoo && provOdoo.delay > 0) { pol.lt = provOdoo.delay; leadTime = { de: 'Odoo', detalle: `${fmt(provOdoo.delay)} días: «Plazo de entrega» de ${provOdoo.nombre} en la ficha del producto (pestaña Compra). ${ltRefs}` }; }
-    else if (num(pol.lt) > 0) leadTime = { de: 'Planilla', detalle: `${fmt(pol.lt!)} días: Odoo no tiene plazo de entrega para ${provOdoo?.nombre ?? 'el proveedor'}; se usa el lead time propio de la planilla. ${ltRefs}` };
-    else { pol.lt = undefined; leadTime = { de: 'Política', detalle: `${fmt(P.leadTimeDias[abastBase])} días: lead time de la política para ${abastBase} (Odoo no tiene plazo de entrega > 0 ni la planilla un lead time propio). ${ltRefs}` }; }
+    else if (num(pol.lt) > 0) leadTime = { de: 'Calculado', detalle: `${fmt(pol.lt!)} días: Odoo no tiene plazo de entrega para ${provOdoo?.nombre ?? 'el proveedor'}; se usa el lead time propio del insumo cargado por Compras. ${ltRefs}` };
+    else { pol.lt = undefined; leadTime = { de: 'Política', detalle: `${fmt(P.leadTimeDias[abastBase])} días: lead time de la política para ${abastBase} (Odoo no tiene plazo de entrega > 0 ni el insumo un lead time propio). ${ltRefs}` }; }
 
-    const muRefs = `Odoo: ${regla ? `múltiplo ${fmt(regla.multiplo)} en la regla de reabastecimiento` : 'sin regla de reabastecimiento'} · Planilla: ${num(pol.mu) > 0 ? fmt(pol.mu!) : 'sin múltiplo'}.`;
+    const muRefs = `Odoo: ${regla ? `múltiplo ${fmt(regla.multiplo)} en la regla de reabastecimiento` : 'sin regla de reabastecimiento'} · Cargado por Compras: ${num(pol.mu) > 0 ? fmt(pol.mu!) : 'sin múltiplo'}.`;
     let multiplo: Fuente;
     if (exc?.multiplo != null) { pol.mu = exc.multiplo; multiplo = { de: 'Excepción', detalle: `De a ${fmt(exc.multiplo)}, cargado como excepción.${motivoExc} ${muRefs}` }; }
     else if (regla && regla.multiplo > 1) { pol.mu = regla.multiplo; multiplo = { de: 'Odoo', detalle: `De a ${fmt(regla.multiplo)}: «Múltiplo de cantidad» de la regla de reabastecimiento en Odoo. ${muRefs}` }; }
-    else if (num(pol.mu) > 0) multiplo = { de: 'Planilla', detalle: `De a ${fmt(pol.mu!)}: múltiplo de la hoja ABC de la planilla (en Odoo la regla tiene múltiplo 1; al mandar el mín/máx a Odoo se manda también este múltiplo). ${muRefs}` };
+    else if (num(pol.mu) > 0) multiplo = { de: 'Calculado', detalle: `De a ${fmt(pol.mu!)}: múltiplo cargado por Compras para el insumo (en Odoo la regla tiene múltiplo 1; al mandar el mín/máx a Odoo se manda también este múltiplo). ${muRefs}` };
     else multiplo = { de: 'Política', detalle: `Sin múltiplo: se compra lo justo. ${muRefs}` };
 
     // El mínimo por compra ya no se toma de la planilla (pedido del 31/12/2026): la excepción de la web o la «Cantidad mínima» del proveedor en Odoo.
     const miPlanilla = num(pol.mi);
-    const miRefs = `Odoo: ${provOdoo ? `cantidad mínima ${fmt(provOdoo.minQty)} en el proveedor ${provOdoo.nombre}` : 'sin proveedor'}${miPlanilla > 0 ? ` · La planilla decía ${fmt(miPlanilla)} (ya no se usa).` : '.'}`;
+    const miRefs = `Odoo: ${provOdoo ? `cantidad mínima ${fmt(provOdoo.minQty)} en el proveedor ${provOdoo.nombre}` : 'sin proveedor'}${miPlanilla > 0 ? ` · Antes se usaba ${fmt(miPlanilla)} cargado a mano (ya no se usa).` : '.'}`;
     let minimoCompra: Fuente;
     if (exc?.minimoCompra != null) { pol.mi = exc.minimoCompra; minimoCompra = { de: 'Excepción', detalle: `Mínimo ${fmt(exc.minimoCompra)} por compra, cargado como excepción.${motivoExc} ${miRefs}` }; }
     else if (provOdoo && provOdoo.minQty > 1) { pol.mi = provOdoo.minQty; minimoCompra = { de: 'Odoo', detalle: `Mínimo ${fmt(provOdoo.minQty)} por compra: «Cantidad mínima» del proveedor ${provOdoo.nombre} en Odoo. ${miRefs}` }; }
@@ -551,7 +551,7 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     // Precio: el costo del producto en Odoo (el de la planilla si lo tiene). Se puede editar en la web, en pesos o en dólares
     // (los dólares se pasan a pesos con el dólar de Odoo). El respaldo local usa el mismo costo.
     const provOdooLista: ProveedorOdoo[] = i.proveedores.map((x) => ({ proveedor: x.nombre, precio: x.precio, moneda: esUsd(x.moneda) ? 'USD' : 'ARS', plazo: x.delay }));
-    const odooPrin: PrecioCompra['odoo'] = { precio: costoBase, moneda: 'ARS', detalle: pol.ca && pol.ca > 0 ? 'Costo de la planilla (hoja ABC).' : 'Costo del producto en Odoo.' };
+    const odooPrin: PrecioCompra['odoo'] = { precio: costoBase, moneda: 'ARS', detalle: pol.ca && pol.ca > 0 ? 'Costo cargado por Compras.' : 'Costo del producto en Odoo.' };
     const ed = edDe.get(`${i.productId}:principal`);
     const precioP: PrecioCompra = ed && (ed.moneda === 'ARS' || tipoCambioUsd)
       ? { proveedor: ed.proveedor || nombreProv, precio: ed.precio, moneda: ed.moneda, precioArs: aArs(ed.precio, ed.moneda), de: 'Editado', odoo: odooPrin, editado: { por: ed.actualizadoPor, en: ed.actualizadoEn, motivo: ed.motivo } }
@@ -584,9 +584,9 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
         provPago = { ...(provPago ?? {}), dias: t.dias, pe: t.anticipado ? 1 : 0 };
         condicionDeInsumo.push(`«${hitT.termino}» de la ficha de ${hitT.nombre} en Odoo → ${t.anticipado ? 'todo al emitir la OC' : t.dias === 0 ? 'al llegar' : `a ${t.dias} días de la llegada`}.`);
       } else if (provPago) {
-        condicionDeInsumo.push(`${hitT ? `El término «${hitT.termino}» de Odoo no se pudo leer; ` : 'Sin término de pago en la ficha del proveedor en Odoo; '}se usa la hoja Proveedores de la planilla.`);
+        condicionDeInsumo.push(`${hitT ? `El término «${hitT.termino}» de Odoo no se pudo leer; ` : 'Sin término de pago en la ficha del proveedor en Odoo; '}se usa la condición cargada por Compras para el proveedor.`);
       } else {
-        condicionDeInsumo.push('Sin término de pago en Odoo ni en la planilla: se usa el defecto por origen.');
+        condicionDeInsumo.push('Sin término de pago en Odoo ni cargado por Compras: se usa el defecto por origen.');
       }
       // Parte en menos: el término del proveedor en la empresa Presupuesto. «Pago sobre la OC» vale para las dos partes.
       const hitM = hitC ? undefined : cands.map((c) => terminoProvMenos.get(c.trim().toLowerCase())).find(Boolean);
@@ -658,14 +658,14 @@ async function calcular(editado?: PlanEditado): Promise<PlanComprasMp> {
     const clase: Fuente = exc?.claseFija && s.consumoHorizontePesos > 0 ? { de: 'Excepción', detalle: `Clase ${exc.claseFija} fija, cargada como excepción.${motivoExc} Calculada sería: ${claseDet}` } : { de: 'Calculado', detalle: claseDet };
     const segBase = s.clase === 'Sin consumo' || e.pol.h === 'No' ? null : P.seguridadSemanas[s.abastecimiento][(s.clase === 'Nuevo' ? 'C' : s.clase) as 'A' | 'B' | 'C'];
     const seguridad: Fuente = s.seguridadSem === 0 && segBase === null
-      ? { de: 'Política', detalle: e.pol.h === 'No' ? 'Cero: el insumo no se repone («Se compra» = No en la planilla).' : 'Cero: no tiene consumo proyectado.' }
+      ? { de: 'Política', detalle: e.pol.h === 'No' ? 'Cero: el insumo no se repone («Se compra» = No en la política del insumo).' : 'Cero: no tiene consumo proyectado.' }
       : exc?.seguridadSemanas != null
         ? { de: 'Excepción', detalle: `${fmt(s.seguridadSem)} semanas, cargadas como excepción.${motivoExc} La política diría ${segBase ?? 0} (${s.abastecimiento}, clase ${s.clase}). En unidades: ${fmt(s.seguridadU)}.` }
         : { de: 'Política', detalle: `${fmt(s.seguridadSem)} semanas: matriz de la política para ${s.abastecimiento}, clase ${s.clase}. En unidades = semanas × consumo semanal (${fmt(s.consumoSemanal)} u, consumo de ${etiqMesSig} ÷ 4,33) = ${fmt(s.seguridadU)}.` };
     const coeficiente: Fuente = exc?.coeficiente != null
       ? { de: 'Excepción', detalle: `${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })} por unidad del driver, cargado como excepción.${motivoExc}` }
       : pv.cmPlanilla > 0
-        ? { de: 'Planilla', detalle: `${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })}: cargado a mano por Compras en su planilla de Google «Presupuesto_MP_Compras» (hoja Datos), copiada a la web el 22/12/2026. Se usa porque el insumo todavía no tiene historia en Odoo (${etiqHistoria}: ${fmt(e.consumoHistorico)} en total); cuando tenga consumo en 3 de los últimos ${historiaMeses.length} meses se calcula solo. Para cambiarlo: botón «Ajustar» de Mín/máx a Odoo (coeficiente).` }
+        ? { de: 'Calculado', detalle: `${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })}: cargado a mano por Compras, copiado a la web el 22/12/2026. Se usa porque el insumo todavía no tiene historia en Odoo (${etiqHistoria}: ${fmt(e.consumoHistorico)} en total); cuando tenga consumo en 3 de los últimos ${historiaMeses.length} meses se calcula solo. Para cambiarlo: botón «Ajustar» de Mín/máx a Odoo (coeficiente).` }
         : { de: 'Calculado', detalle: `Consumo de ${etiqHistoria} en Odoo (${fmt(e.consumoHistorico)} u) ÷ ${e.pol.d === 'Mes' ? `${historiaMeses.length} meses` : `driver «${e.pol.d ?? ''}» de esos meses`} = ${s.coeficiente.toLocaleString('es-AR', { maximumFractionDigits: 6 })} por ${e.pol.d === 'Mes' ? 'mes' : 'unidad'}. El 1.º de cada mes entra el mes que cerró y sale el más viejo.` };
     // Lo que va a la regla de Odoo: el lote mínimo sube el máximo (Odoo no tiene «lote mínimo») y se redondea para arriba al múltiplo o al entero.
     // El estado (Exceso) y el inmovilizado siguen midiendo contra punto de pedido + 1 mes (s.stockMaximoU), no contra el máximo inflado por el lote.
