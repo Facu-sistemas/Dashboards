@@ -1,5 +1,6 @@
 import { searchRead } from './client';
 import { OdooError } from './types';
+import { desplazarFormula, type CambioHoja } from './formula-desplazar';
 
 /**
  * Generic reader for Odoo's embedded-spreadsheet ("Tableros"/Dashboards)
@@ -141,8 +142,20 @@ function desplazarCeldas(sheet: Sheet, dimension: 'ROW' | 'COL', desde: number, 
   sheet.cells = nuevas;
 }
 
+/** Corrige en todo el documento las fórmulas que apuntan a `sheet` después de insertar o borrar filas/columnas en ella. */
+function desplazarFormulas(doc: SheetDoc, sheet: Sheet, cambio: CambioHoja): void {
+  const nombre = (sheet.name ?? '').trim().toLowerCase();
+  for (const otra of doc.sheets) {
+    for (const [key, cell] of Object.entries(otra.cells ?? {})) {
+      if (!cell.content?.trim().startsWith('=')) continue;
+      const content = desplazarFormula(cell.content, cambio, (h) => (h === null ? otra === sheet : h.trim().toLowerCase() === nombre));
+      if (content !== cell.content) otra.cells![key] = { ...cell, content };
+    }
+  }
+}
+
 /** Borra las filas/columnas `elementos` de `sheet` y corre lo que había después. */
-function quitarElementos(sheet: Sheet, dimension: 'ROW' | 'COL', elementos: number[]): void {
+function quitarElementos(doc: SheetDoc, sheet: Sheet, dimension: 'ROW' | 'COL', elementos: number[]): void {
   for (const e of [...elementos].sort((a, b) => b - a)) {
     for (const key of Object.keys(sheet.cells ?? {})) {
       const m = /^([A-Z]+)(\d+)$/.exec(key);
@@ -151,6 +164,7 @@ function quitarElementos(sheet: Sheet, dimension: 'ROW' | 'COL', elementos: numb
       if (idx === e) delete sheet.cells![key];
     }
     desplazarCeldas(sheet, dimension, e + 1, -1);
+    desplazarFormulas(doc, sheet, { dimension, indice: e, cantidad: -1 });
   }
 }
 
@@ -236,12 +250,16 @@ async function applyPendingRevisions(doc: SheetDoc, dashboardId: number): Promis
       }
       if (cmd.type === 'ADD_COLUMNS_ROWS' && cmd.dimension && cmd.base !== undefined && cmd.quantity) {
         const hoja = sheetOf(cmd.sheetId);
-        if (hoja) desplazarCeldas(hoja, cmd.dimension, cmd.position === 'after' ? cmd.base + 1 : cmd.base, cmd.quantity);
+        const indice = cmd.position === 'after' ? cmd.base + 1 : cmd.base;
+        if (hoja) {
+          desplazarCeldas(hoja, cmd.dimension, indice, cmd.quantity);
+          desplazarFormulas(doc, hoja, { dimension: cmd.dimension, indice, cantidad: cmd.quantity });
+        }
         continue;
       }
       if (cmd.type === 'REMOVE_COLUMNS_ROWS' && cmd.dimension && cmd.elements) {
         const hoja = sheetOf(cmd.sheetId);
-        if (hoja) quitarElementos(hoja, cmd.dimension, cmd.elements);
+        if (hoja) quitarElementos(doc, hoja, cmd.dimension, cmd.elements);
         continue;
       }
       const sheet = sheetOf(cmd.sheetId);
